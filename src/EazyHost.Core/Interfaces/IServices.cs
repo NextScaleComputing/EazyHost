@@ -1,0 +1,32 @@
+using EazyHost.Core.Entities;
+using EazyHost.Core.Enums;
+using EazyHost.Core.Models;
+
+namespace EazyHost.Core.Interfaces;
+
+public interface IWalletService
+{
+    Task<decimal> GetBalanceAsync(string userId, CancellationToken ct = default);
+    Task<ServiceResult<WalletTransaction>> CreditAsync(string userId, decimal amount, WalletTransactionType type, string description, CancellationToken ct = default);
+    Task<ServiceResult<WalletTransaction>> DebitAsync(string userId, decimal amount, WalletTransactionType type, string description, CancellationToken ct = default);
+    Task<List<WalletTransaction>> GetTransactionsAsync(string userId, int take = 50, CancellationToken ct = default);
+}
+
+public interface IIpamService
+{
+    Task<IpAddress?> AllocateIpAsync(int proxmoxNodeId, int virtualMachineId, CancellationToken ct = default);
+    Task ReleaseIpAsync(int virtualMachineId, CancellationToken ct = default);
+    Task<int> BulkAddIpRangeAsync(int proxmoxNodeId, string startIp, string endIp, int cidrPrefix, string gateway, CancellationToken ct = default);
+}
+
+public interface IVmService
+{
+    Task<ServiceResult<VirtualMachine>> DeployVmAsync(string userId, VmDeployRequest request, CancellationToken ct = default);
+    Task<ServiceResult> RebuildVmAsync(string userId, int vmId, VmRebuildRequest request, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> DeleteVmAsync(string userId, int vmId, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> PowerActionAsync(string userId, int vmId, VmPowerAction action, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult<ProxmoxVmStats>> GetVmStatsAsync(string userId, int vmId, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult<VirtualMachineShare>> ShareVmAsync(string ownerOrAdminUserId, int vmId, string targetEmail, VmSharePermission permission, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> UnshareVmAsync(string ownerOrAdminUserId, int vmId, string targetUserId, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult<int>> ImportExistingVmsFromProxmoxAsync(string adminUserId, CancellationToken ct = default);
+}

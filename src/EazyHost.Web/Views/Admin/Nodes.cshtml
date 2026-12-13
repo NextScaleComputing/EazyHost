@@ -1,0 +1,132 @@
+@model List<EazyHost.Core.Entities.ProxmoxNode>
+@{
+    ViewData["Title"] = "Proxmox Nodes";
+}
+
+<partial name="_AdminNav" />
+
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <!-- Top Action Bar -->
+    <div class="bg-indigo-50 border border-indigo-200 rounded-xl px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+            <h2 class="text-sm font-bold text-indigo-950">Proxmox Cluster Sync</h2>
+            <p class="text-xs text-indigo-700">Scan your Proxmox nodes and import any untracked QEMU VMs under the Administrator account.</p>
+        </div>
+        <form asp-action="ImportProxmoxVms" method="post">
+            <button type="submit" class="px-4 py-2 rounded-lg bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold shadow-sm transition whitespace-nowrap">
+                Sync &amp; Import VMs
+            </button>
+        </form>
+    </div>
+
+    <!-- Nodes Data Grid -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">Proxmox Nodes (@Model.Count)</h2>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-xs">
+                <thead class="bg-slate-50 text-slate-500 uppercase text-[11px] font-semibold">
+                    <tr>
+                        <th class="px-4 py-2.5 text-left">Name</th>
+                        <th class="px-4 py-2.5 text-left">Node / Endpoint</th>
+                        <th class="px-4 py-2.5 text-left">Storage / Bridge</th>
+                        <th class="px-4 py-2.5 text-left">Auth</th>
+                        <th class="px-4 py-2.5 text-center">VMs</th>
+                        <th class="px-4 py-2.5 text-center">IPs</th>
+                        <th class="px-4 py-2.5 text-left">Status</th>
+                        <th class="px-4 py-2.5 text-left">Live Telemetry</th>
+                        <th class="px-4 py-2.5 text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @foreach (var node in Model)
+                    {
+                        <tr class="hover:bg-slate-50/80 transition">
+                            <td class="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">@node.Name</td>
+                            <td class="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">
+                                <span class="font-semibold text-slate-800">@node.NodeName</span> &bull; @node.Host:@node.Port
+                            </td>
+                            <td class="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">@node.StoragePool / @node.BridgeName</td>
+                            <td class="px-4 py-2.5 whitespace-nowrap">
+                                <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium text-[11px]">
+                                    @(!string.IsNullOrEmpty(node.ApiTokenId) ? "API Token" : "Ticket Auth")
+                                </span>
+                            </td>
+                            <td class="px-4 py-2.5 text-center font-semibold text-slate-700">@node.VirtualMachines.Count</td>
+                            <td class="px-4 py-2.5 text-center">
+                                <a asp-action="IpPool" asp-route-nodeId="@node.Id" class="font-semibold text-brand-600 hover:underline">@node.IpAddresses.Count</a>
+                            </td>
+                            <td class="px-4 py-2.5 whitespace-nowrap">
+                                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold @(node.IsActive ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500")">
+                                    @(node.IsActive ? "Active" : "Disabled")
+                                </span>
+                            </td>
+                            <td id="test-result-@node.Id" class="px-4 py-2.5 text-[11px] text-slate-400 whitespace-nowrap">
+                                —
+                            </td>
+                            <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
+                                <button type="button" onclick="testNode(@node.Id)"
+                                        class="px-2.5 py-1 rounded-md bg-brand-50 hover:bg-brand-100 text-brand-700 font-semibold transition">
+                                    Test
+                                </button>
+                                <form asp-action="ToggleNode" method="post" class="inline">
+                                    <input type="hidden" name="id" value="@node.Id" />
+                                    <button type="submit" class="px-2.5 py-1 rounded-md border border-slate-200 hover:bg-slate-100 text-slate-600 font-medium transition">
+                                        @(node.IsActive ? "Disable" : "Enable")
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Add Node Form -->
+    <div class="bg-white rounded-xl border border-slate-200 p-5">
+        <h2 class="text-sm font-bold text-slate-900 mb-3">Add Proxmox Node</h2>
+        <form asp-action="AddNode" method="post" class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
+            <input name="Name" required class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Display Name (Cluster01 - pve-04)" />
+            <input name="Host" required class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Host / IP (172.18.101.4)" />
+            <input name="NodeName" required class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Node Name (pve-04)" />
+            <input name="Username" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Username (root@pam)" />
+            <input name="Password" type="password" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Password" />
+            <input name="StoragePool" value="MAIN_POOL" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Storage Pool" />
+            <input name="BridgeName" value="vmbr0" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Bridge" />
+            <input name="ApiTokenId" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="API Token ID (optional)" />
+            <input name="ApiTokenSecret" type="password" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="API Token Secret" />
+            <button type="submit" class="py-2 px-4 rounded-lg bg-brand-500 hover:bg-brand-600 text-white font-semibold transition">
+                + Add Node
+            </button>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+async function testNode(id) {
+    const el = document.getElementById('test-result-' + id);
+    el.className = 'px-4 py-2.5 text-[11px] text-slate-500 whitespace-nowrap';
+    el.textContent = 'Probing...';
+
+    try {
+        const resp = await fetch('/Admin/TestNode/' + id);
+        const data = await resp.json();
+        if (data.isOnline) {
+            const usedGb = (data.memoryUsedBytes / (1024 ** 3)).toFixed(1);
+            const totalGb = (data.memoryTotalBytes / (1024 ** 3)).toFixed(1);
+            el.className = 'px-4 py-2.5 text-[11px] text-emerald-700 font-medium whitespace-nowrap';
+            el.textContent = `PVE ${data.version} | CPU ${data.cpuUsagePercent}% | RAM ${usedGb}/${totalGb} GB`;
+        } else {
+            el.className = 'px-4 py-2.5 text-[11px] text-rose-600 font-medium whitespace-nowrap';
+            el.textContent = 'Offline: ' + (data.errorMessage || 'Error');
+        }
+    } catch (e) {
+        el.className = 'px-4 py-2.5 text-[11px] text-rose-600 font-medium whitespace-nowrap';
+        el.textContent = 'Error: ' + e.message;
+    }
+}
+</script>
+}

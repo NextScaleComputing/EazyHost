@@ -1,0 +1,232 @@
+@model EazyHost.Web.Models.VmListViewModel
+@using EazyHost.Core.Enums
+@{
+    ViewData["Title"] = "Virtual Machines";
+    string StatusBadge(VmStatus status) => status switch
+    {
+        VmStatus.Running => "bg-emerald-100 text-emerald-800 border-emerald-200",
+        VmStatus.Stopped => "bg-slate-100 text-slate-700 border-slate-200",
+        VmStatus.Provisioning or VmStatus.Pending or VmStatus.Rebuilding => "bg-indigo-100 text-indigo-800 border-indigo-200 animate-pulse",
+        VmStatus.Error => "bg-rose-100 text-rose-800 border-rose-200",
+        _ => "bg-amber-100 text-amber-800 border-amber-200"
+    };
+    string StatusDot(VmStatus status) => status switch
+    {
+        VmStatus.Running => "bg-emerald-500",
+        VmStatus.Stopped => "bg-slate-400",
+        VmStatus.Error => "bg-rose-500",
+        _ => "bg-indigo-500"
+    };
+}
+
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <!-- Toolbar -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+            <h1 class="text-xl font-bold text-slate-900">Virtual Machines</h1>
+            <p class="text-xs text-slate-500">
+                @Model.OwnedVms.Count owned &bull; @Model.SharedWithMe.Count shared with you &bull;
+                @Model.OwnedVms.Count(v => v.Status == VmStatus.Running) running
+            </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <input id="vm-search" type="search" placeholder="Filter hostname, VMID, node, IP..."
+                   class="w-60 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-brand-500 focus:ring-2 focus:ring-brand-100 outline-none" />
+            <select id="vm-status-filter" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700">
+                <option value="">All Status</option>
+                <option value="running">Running</option>
+                <option value="stopped">Stopped</option>
+                <option value="provisioning">Provisioning</option>
+                <option value="error">Error</option>
+            </select>
+            <a asp-action="Deploy" class="px-4 py-1.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold shadow-sm transition">
+                + Deploy VM
+            </a>
+        </div>
+    </div>
+
+    <!-- Owned VMs Grid -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">My Owned VMs (@Model.OwnedVms.Count)</h2>
+            <span id="owned-count-label" class="text-[11px] text-slate-400"></span>
+        </div>
+
+        @if (!Model.OwnedVms.Any())
+        {
+            <div class="p-10 text-center text-sm text-slate-500">
+                No virtual machines yet. <a asp-action="Deploy" class="text-brand-600 font-semibold hover:underline">Deploy your first VM</a>.
+            </div>
+        }
+        else
+        {
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-slate-200 text-xs">
+                    <thead class="bg-slate-50 text-slate-500 uppercase text-[11px] font-semibold">
+                        <tr>
+                            <th class="px-4 py-2.5 text-left w-20">VMID</th>
+                            <th class="px-4 py-2.5 text-left">Hostname</th>
+                            <th class="px-4 py-2.5 text-left">Status</th>
+                            <th class="px-4 py-2.5 text-left">Node</th>
+                            <th class="px-4 py-2.5 text-left">IPv4</th>
+                            <th class="px-4 py-2.5 text-left">Plan / Specs</th>
+                            <th class="px-4 py-2.5 text-left">Shared</th>
+                            <th class="px-4 py-2.5 text-right">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="owned-vm-tbody" class="divide-y divide-slate-100 bg-white">
+                        @foreach (var vm in Model.OwnedVms)
+                        {
+                            var searchText = $"{vm.ProxmoxVmId} {vm.Hostname} {vm.ProxmoxNode.NodeName} {vm.AssignedIp?.Address} {vm.VmPlan.Name}".ToLowerInvariant();
+                            <tr class="vm-row hover:bg-slate-50/80 transition" data-search="@searchText" data-status="@vm.Status.ToString().ToLowerInvariant()">
+                                <td class="px-4 py-2.5 font-mono font-semibold text-slate-600">
+                                    @(vm.ProxmoxVmId?.ToString() ?? "—")
+                                </td>
+                                <td class="px-4 py-2.5">
+                                    <a asp-action="Details" asp-route-id="@vm.Id" class="font-semibold text-slate-900 hover:text-brand-600">
+                                        @vm.Hostname
+                                    </a>
+                                    @if (vm.IsImported)
+                                    {
+                                        <span class="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-medium">Imported</span>
+                                    }
+                                </td>
+                                <td class="px-4 py-2.5 whitespace-nowrap">
+                                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border @StatusBadge(vm.Status)">
+                                        <span class="w-1.5 h-1.5 rounded-full @StatusDot(vm.Status)"></span>
+                                        @vm.Status
+                                    </span>
+                                </td>
+                                <td class="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">@vm.ProxmoxNode.NodeName</td>
+                                <td class="px-4 py-2.5 font-mono text-slate-700 whitespace-nowrap">@(vm.AssignedIp?.Address ?? "—")</td>
+                                <td class="px-4 py-2.5 text-slate-600 whitespace-nowrap">
+                                    <span class="font-medium text-slate-800">@vm.VmPlan.Name</span>
+                                    <span class="text-slate-400 ml-1">@vm.VmPlan.CpuCores vCPU / @(vm.VmPlan.MemoryMb / 1024)GB / @(vm.VmPlan.DiskGb)GB</span>
+                                </td>
+                                <td class="px-4 py-2.5 whitespace-nowrap">
+                                    @if (vm.Shares.Any())
+                                    {
+                                        <span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold text-[11px]">@vm.Shares.Count user@(vm.Shares.Count == 1 ? "" : "s")</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-slate-400">—</span>
+                                    }
+                                </td>
+                                <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
+                                    @if (vm.ProxmoxVmId.HasValue && vm.Status == VmStatus.Running)
+                                    {
+                                        <a asp-action="Console" asp-route-id="@vm.Id" target="_blank"
+                                           class="inline-flex items-center px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-medium transition">
+                                            Console
+                                        </a>
+                                    }
+                                    <a asp-action="Details" asp-route-id="@vm.Id"
+                                       class="inline-flex items-center px-2.5 py-1 rounded-md bg-brand-500 hover:bg-brand-600 text-white font-semibold transition">
+                                        Manage
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    <!-- Shared With Me Grid -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-200 bg-indigo-50/50 flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-indigo-900">Shared With Me (@Model.SharedWithMe.Count)</h2>
+        </div>
+
+        @if (!Model.SharedWithMe.Any())
+        {
+            <div class="p-6 text-center text-xs text-slate-400">
+                No virtual machines have been shared with you yet.
+            </div>
+        }
+        else
+        {
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-slate-200 text-xs">
+                    <thead class="bg-slate-50 text-slate-500 uppercase text-[11px] font-semibold">
+                        <tr>
+                            <th class="px-4 py-2.5 text-left w-20">VMID</th>
+                            <th class="px-4 py-2.5 text-left">Hostname</th>
+                            <th class="px-4 py-2.5 text-left">Status</th>
+                            <th class="px-4 py-2.5 text-left">Owner</th>
+                            <th class="px-4 py-2.5 text-left">My Role</th>
+                            <th class="px-4 py-2.5 text-left">Node</th>
+                            <th class="px-4 py-2.5 text-left">IPv4</th>
+                            <th class="px-4 py-2.5 text-right">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 bg-white">
+                        @foreach (var share in Model.SharedWithMe)
+                        {
+                            var vm = share.VirtualMachine;
+                            var searchText = $"{vm.ProxmoxVmId} {vm.Hostname} {vm.ProxmoxNode.NodeName} {vm.User.Email} {vm.AssignedIp?.Address}".ToLowerInvariant();
+                            <tr class="vm-row hover:bg-slate-50/80 transition" data-search="@searchText" data-status="@vm.Status.ToString().ToLowerInvariant()">
+                                <td class="px-4 py-2.5 font-mono font-semibold text-slate-600">@(vm.ProxmoxVmId?.ToString() ?? "—")</td>
+                                <td class="px-4 py-2.5 font-semibold text-slate-900">
+                                    <a asp-action="Details" asp-route-id="@vm.Id" class="hover:text-brand-600">@vm.Hostname</a>
+                                </td>
+                                <td class="px-4 py-2.5 whitespace-nowrap">
+                                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border @StatusBadge(vm.Status)">
+                                        <span class="w-1.5 h-1.5 rounded-full @StatusDot(vm.Status)"></span>
+                                        @vm.Status
+                                    </span>
+                                </td>
+                                <td class="px-4 py-2.5 text-slate-600">@vm.User.FullName <span class="text-slate-400">(@vm.User.Email)</span></td>
+                                <td class="px-4 py-2.5">
+                                    <span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold text-[11px]">@share.Permission</span>
+                                </td>
+                                <td class="px-4 py-2.5 font-mono text-slate-600">@vm.ProxmoxNode.NodeName</td>
+                                <td class="px-4 py-2.5 font-mono text-slate-700">@(vm.AssignedIp?.Address ?? "—")</td>
+                                <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
+                                    @if (vm.ProxmoxVmId.HasValue && vm.Status == VmStatus.Running && share.Permission != VmSharePermission.Viewer)
+                                    {
+                                        <a asp-action="Console" asp-route-id="@vm.Id" target="_blank"
+                                           class="inline-flex items-center px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-medium transition">
+                                            Console
+                                        </a>
+                                    }
+                                    <a asp-action="Details" asp-route-id="@vm.Id"
+                                       class="inline-flex items-center px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-semibold transition">
+                                        Open
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+@section Scripts {
+<script>
+const searchInput = document.getElementById('vm-search');
+const statusSelect = document.getElementById('vm-status-filter');
+
+function filterRows() {
+    const q = (searchInput.value || '').trim().toLowerCase();
+    const st = (statusSelect.value || '').toLowerCase();
+    let visibleOwned = 0;
+    document.querySelectorAll('.vm-row').forEach(row => {
+        const matchQ = !q || row.dataset.search.includes(q);
+        const matchSt = !st || row.dataset.status === st;
+        const show = matchQ && matchSt;
+        row.style.display = show ? '' : 'none';
+        if (show && row.closest('#owned-vm-tbody')) visibleOwned++;
+    });
+    const lbl = document.getElementById('owned-count-label');
+    if (lbl) lbl.textContent = (q || st) ? `Showing ${visibleOwned}` : '';
+}
+
+searchInput?.addEventListener('input', filterRows);
+statusSelect?.addEventListener('change', filterRows);
+</script>
+}

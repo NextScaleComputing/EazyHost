@@ -1,0 +1,105 @@
+@model EazyHost.Web.Models.AdminIpPoolViewModel
+@{
+    ViewData["Title"] = "IP Pool (IPAM)";
+}
+
+<partial name="_AdminNav" />
+
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    <!-- Bulk Import -->
+    <div class="bg-white rounded-2xl border border-slate-200 p-6">
+        <h2 class="text-base font-bold text-slate-900 mb-1">Bulk Import IPv4 Range</h2>
+        <p class="text-xs text-slate-500 mb-4">Add a contiguous range of static IPs for Cloud-Init assignment (e.g. 172.18.200.10 to 172.18.200.50, CIDR /16, Gateway 172.18.0.1).</p>
+        <form asp-action="BulkAddIps" method="post" class="grid grid-cols-1 md:grid-cols-6 gap-4 text-sm">
+            <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Proxmox Node</label>
+                <select name="proxmoxNodeId" required class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    @foreach (var n in Model.Nodes)
+                    {
+                        <option value="@n.Id" selected="@(Model.SelectedNodeId == n.Id)">@n.Name</option>
+                    }
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Start IP</label>
+                <input name="startIp" required class="w-full rounded-xl border border-slate-300 px-3 py-2" placeholder="172.18.200.10" />
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">End IP</label>
+                <input name="endIp" required class="w-full rounded-xl border border-slate-300 px-3 py-2" placeholder="172.18.200.30" />
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">CIDR Prefix</label>
+                <input name="cidrPrefix" type="number" value="16" min="8" max="32" required class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+            </div>
+            <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Gateway</label>
+                <input name="gateway" value="172.18.0.1" required class="w-full rounded-xl border border-slate-300 px-3 py-2" />
+            </div>
+            <div class="flex items-end">
+                <button type="submit" class="w-full py-2 px-4 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-semibold transition">
+                    Import Range
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- IP Table -->
+    <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+            <h2 class="text-base font-bold text-slate-900">IP Addresses (@Model.IpAddresses.Count)</h2>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
+                    <tr>
+                        <th class="px-6 py-3 text-left">IP / CIDR</th>
+                        <th class="px-6 py-3 text-left">Gateway</th>
+                        <th class="px-6 py-3 text-left">Node</th>
+                        <th class="px-6 py-3 text-left">Status</th>
+                        <th class="px-6 py-3 text-left">Assigned VM</th>
+                        <th class="px-6 py-3 text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    @if (!Model.IpAddresses.Any())
+                    {
+                        <tr><td colspan="6" class="px-6 py-8 text-center text-slate-400">No IP addresses in pool yet. Use the form above to import a range.</td></tr>
+                    }
+                    @foreach (var ip in Model.IpAddresses)
+                    {
+                        <tr>
+                            <td class="px-6 py-3 font-mono font-medium text-slate-900">@ip.Address/@ip.CidrPrefix</td>
+                            <td class="px-6 py-3 font-mono text-slate-600">@ip.Gateway</td>
+                            <td class="px-6 py-3 text-slate-600">@ip.ProxmoxNode.NodeName</td>
+                            <td class="px-6 py-3">
+                                @if (ip.VirtualMachineId != null)
+                                {
+                                    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-700">Assigned</span>
+                                }
+                                else if (ip.IsReserved)
+                                {
+                                    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-700">Reserved</span>
+                                }
+                                else
+                                {
+                                    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">Available</span>
+                                }
+                            </td>
+                            <td class="px-6 py-3 text-slate-600">@(ip.VirtualMachine?.Hostname ?? "-")</td>
+                            <td class="px-6 py-3 text-right">
+                                @if (ip.VirtualMachineId == null)
+                                {
+                                    <form asp-action="DeleteIp" method="post" class="inline">
+                                        <input type="hidden" name="id" value="@ip.Id" />
+                                        <button type="submit" class="text-xs text-rose-600 hover:underline">Delete</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

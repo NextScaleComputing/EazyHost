@@ -1,0 +1,22 @@
+using System.Net.WebSockets;
+using EazyHost.Core.Entities;
+using EazyHost.Core.Enums;
+using EazyHost.Core.Models;
+
+namespace EazyHost.Core.Interfaces;
+
+public interface IProxmoxService
+{
+    Task<ProxmoxNodeStatus> TestConnectionAsync(ProxmoxNode node, CancellationToken ct = default);
+    Task<int> GetNextAvailableVmIdAsync(ProxmoxNode node, CancellationToken ct = default);
+    Task<string> CloneTemplateAsync(ProxmoxNode node, int templateVmId, int newVmId, string name, CancellationToken ct = default);
+    Task ConfigureVmAsync(ProxmoxNode node, int vmId, int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, CancellationToken ct = default);
+    Task ResizeDiskAsync(ProxmoxNode node, int vmId, string diskName, int sizeGb, CancellationToken ct = default);
+    Task<string> PowerActionAsync(ProxmoxNode node, int vmId, VmPowerAction action, CancellationToken ct = default);
+    Task<string> DeleteVmAsync(ProxmoxNode node, int vmId, CancellationToken ct = default);
+    Task WaitForTaskAsync(ProxmoxNode node, string upid, CancellationToken ct = default);
+    Task<ProxmoxVmStats> GetVmStatsAsync(ProxmoxNode node, int vmId, CancellationToken ct = default);
+    Task<ProxmoxConsoleTicket> CreateVncTicketAsync(ProxmoxNode node, int vmId, CancellationToken ct = default);
+    Task<ClientWebSocket> ConnectVncWebSocketAsync(ProxmoxNode node, int vmId, ProxmoxConsoleTicket ticket, CancellationToken ct = default);
+    Task<List<ProxmoxClusterVmInfo>> ListClusterVmsAsync(ProxmoxNode node, CancellationToken ct = default);
+}

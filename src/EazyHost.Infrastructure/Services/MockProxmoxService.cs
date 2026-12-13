@@ -1,0 +1,131 @@
+using System.Collections.Concurrent;
+using System.Net.WebSockets;
+using EazyHost.Core.Entities;
+using EazyHost.Core.Enums;
+using EazyHost.Core.Interfaces;
+using EazyHost.Core.Models;
+using Microsoft.Extensions.Logging;
+
+namespace EazyHost.Infrastructure.Services;
+
+public class MockProxmoxService : IProxmoxService
+{
+    private readonly ILogger<MockProxmoxService> _logger;
+    private static readonly ConcurrentDictionary<int, string> VmStates = new();
+    private static int _nextVmId = 200;
+
+    public MockProxmoxService(ILogger<MockProxmoxService> logger)
+    {
+        _logger = logger;
+    }
+
+    public Task<ProxmoxNodeStatus> TestConnectionAsync(ProxmoxNode node, CancellationToken ct = default)
+    {
+        _logger.LogInformation("[MockProxmox] Testing connection to {Host}:{Port} ({Node})", node.Host, node.Port, node.NodeName);
+        return Task.FromResult(new ProxmoxNodeStatus
+        {
+            IsOnline = true,
+            Version = "8.3.0 (Mock Mode)",
+            CpuUsagePercent = 14.5,
+            MemoryUsedBytes = 12L * 1024 * 1024 * 1024,
+            MemoryTotalBytes = 64L * 1024 * 1024 * 1024,
+            UptimeSeconds = 86400 * 18
+        });
+    }
+
+    public Task<int> GetNextAvailableVmIdAsync(ProxmoxNode node, CancellationToken ct = default)
+    {
+        var id = Interlocked.Increment(ref _nextVmId);
+        if (id < node.VmIdStart) id = node.VmIdStart;
+        return Task.FromResult(id);
+    }
+
+    public async Task<string> CloneTemplateAsync(ProxmoxNode node, int templateVmId, int newVmId, string name, CancellationToken ct = default)
+    {
+        _logger.LogInformation("[MockProxmox] Cloning template {TemplateId} -> VM {VmId} ({Name})", templateVmId, newVmId, name);
+        await Task.Delay(1200, ct);
+        VmStates[newVmId] = "stopped";
+        return $"UPID:{node.NodeName}:00001234:0000ABCD:67890000:qmclone:{newVmId}:root@pam:";
+    }
+
+    public async Task ConfigureVmAsync(ProxmoxNode node, int vmId, int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, CancellationToken ct = default)
+    {
+        _logger.LogInformation("[MockProxmox] Configuring VM {VmId}: {Cores} vCPU, {Mem}MB RAM, IP={Ip}, GW={Gw}", vmId, cpuCores, memoryMb, ipCidr, gateway);
+        await Task.Delay(600, ct);
+    }
+
+    public async Task ResizeDiskAsync(ProxmoxNode node, int vmId, string diskName, int sizeGb, CancellationToken ct = default)
+    {
+        _logger.LogInformation("[MockProxmox] Resizing VM {VmId} disk {Disk} to {Size}G", vmId, diskName, sizeGb);
+        await Task.Delay(500, ct);
+    }
+
+    public async Task<string> PowerActionAsync(ProxmoxNode node, int vmId, VmPowerAction action, CancellationToken ct = default)
+    {
+        _logger.LogInformation("[MockProxmox] Power action {Action} on VM {VmId}", action, vmId);
+        await Task.Delay(400, ct);
+
+        VmStates[vmId] = action switch
+        {
+            VmPowerAction.Start or VmPowerAction.Reboot => "running",
+            VmPowerAction.Stop or VmPowerAction.Shutdown => "stopped",
+            _ => "running"
+        };
+
+        return $"UPID:{node.NodeName}:00001235:0000ABCE:67890001:qm{action.ToString().ToLowerInvariant()}:{vmId}:root@pam:";
+    }
+
+    public async Task<string> DeleteVmAsync(ProxmoxNode node, int vmId, CancellationToken ct = default)
+    {
+        _logger.LogInformation("[MockProxmox] Deleting VM {VmId}", vmId);
+        await Task.Delay(800, ct);
+        VmStates.TryRemove(vmId, out _);
+        return $"UPID:{node.NodeName}:00001236:0000ABCF:67890002:qmdestroy:{vmId}:root@pam:";
+    }
+
+    public async Task WaitForTaskAsync(ProxmoxNode node, string upid, CancellationToken ct = default)
+    {
+        await Task.Delay(400, ct);
+    }
+
+    public Task<ProxmoxVmStats> GetVmStatsAsync(ProxmoxNode node, int vmId, CancellationToken ct = default)
+    {
+        var state = VmStates.GetValueOrDefault(vmId, "running");
+        var isRunning = state == "running";
+        var rnd = Random.Shared;
+
+        return Task.FromResult(new ProxmoxVmStats
+        {
+            Status = state,
+            CpuUsagePercent = isRunning ? Math.Round(3.0 + rnd.NextDouble() * 22.0, 1) : 0,
+            MemoryUsedBytes = isRunning ? (long)(1.2 * 1024 * 1024 * 1024) + rnd.Next(0, 300 * 1024 * 1024) : 0,
+            MemoryMaxBytes = 4L * 1024 * 1024 * 1024,
+            DiskUsedBytes = 8L * 1024 * 1024 * 1024,
+            DiskMaxBytes = 50L * 1024 * 1024 * 1024,
+            NetInBytes = isRunning ? 150_000_000 + rnd.Next(0, 5_000_000) : 0,
+            NetOutBytes = isRunning ? 85_000_000 + rnd.Next(0, 5_000_000) : 0,
+            UptimeSeconds = isRunning ? 3600 * 12 + rnd.Next(0, 300) : 0
+        });
+    }
+
+    public Task<ProxmoxConsoleTicket> CreateVncTicketAsync(ProxmoxNode node, int vmId, CancellationToken ct = default)
+    {
+        return Task.FromResult(new ProxmoxConsoleTicket
+        {
+            Ticket = $"MOCK-VNC-TICKET-{vmId}-{Guid.NewGuid():N}",
+            Port = 5900,
+            User = "root@pam",
+            Upid = $"UPID:{node.NodeName}:mock:vncproxy:{vmId}"
+        });
+    }
+
+    public Task<ClientWebSocket> ConnectVncWebSocketAsync(ProxmoxNode node, int vmId, ProxmoxConsoleTicket ticket, CancellationToken ct = default)
+    {
+        throw new NotSupportedException("Live VNC WebSocket requires UseMockProxmox=false with a real Proxmox node.");
+    }
+
+    public Task<List<ProxmoxClusterVmInfo>> ListClusterVmsAsync(ProxmoxNode node, CancellationToken ct = default)
+    {
+        return Task.FromResult(new List<ProxmoxClusterVmInfo>());
+    }
+}

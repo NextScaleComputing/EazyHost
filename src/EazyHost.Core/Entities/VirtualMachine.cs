@@ -1,0 +1,34 @@
+using EazyHost.Core.Enums;
+
+namespace EazyHost.Core.Entities;
+
+public class VirtualMachine
+{
+    public int Id { get; set; }
+    public string UserId { get; set; } = string.Empty;
+    public ApplicationUser User { get; set; } = null!;
+
+    public int ProxmoxNodeId { get; set; }
+    public ProxmoxNode ProxmoxNode { get; set; } = null!;
+
+    public int VmPlanId { get; set; }
+    public VmPlan VmPlan { get; set; } = null!;
+
+    public int OsTemplateId { get; set; }
+    public OsTemplate OsTemplate { get; set; } = null!;
+
+    public int? ProxmoxVmId { get; set; }
+    public string Hostname { get; set; } = string.Empty;
+    public VmStatus Status { get; set; } = VmStatus.Pending;
+    public string RootUsername { get; set; } = "root";
+    public string? SshPublicKey { get; set; }
+    public string? LastError { get; set; }
+
+    public IpAddress? AssignedIp { get; set; }
+    public ICollection<ProvisioningJob> ProvisioningJobs { get; set; } = new List<ProvisioningJob>();
+    public ICollection<VirtualMachineShare> Shares { get; set; } = new List<VirtualMachineShare>();
+
+    public bool IsImported { get; set; } = false;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}

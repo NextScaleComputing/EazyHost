@@ -1,0 +1,29 @@
+services:
+  eazyhost-web:
+    image: bitengine/eazyhost-web:latest
+    container_name: eazyhost-web
+    restart: unless-stopped
+    ports:
+      - "5013:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      EnableHttpsRedirection: "false"
+      ConnectionStrings__DefaultConnection: "Server=172.18.0.5;Port=3306;Database=EazyHost;User=root;Password=${DB_PASSWORD};AllowPublicKeyRetrieval=True;"
+      Proxmox__UseMockProxmox: "false"
+
+  eazyhost-api:
+    image: bitengine/eazyhost-api:latest
+    container_name: eazyhost-api
+    restart: unless-stopped
+    ports:
+      - "5095:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      EnableHttpsRedirection: "false"
+      ConnectionStrings__DefaultConnection: "Server=172.18.0.5;Port=3306;Database=EazyHost;User=root;Password=${DB_PASSWORD};AllowPublicKeyRetrieval=True;"
+      Proxmox__UseMockProxmox: "false"
+      Proxmox__RunProvisioningWorker: "false"
+      Jwt__Issuer: "EazyHost.Api"
+      Jwt__Audience: "EazyHost.Clients"
+      Jwt__SecretKey: "${JWT_SECRET_KEY}"
+      Jwt__ExpiryMinutes: "1440"

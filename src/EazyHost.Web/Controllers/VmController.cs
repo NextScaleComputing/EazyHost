@@ -1,0 +1,352 @@
+using System.Net.WebSockets;
+using System.Security.Claims;
+using EazyHost.Core.Enums;
+using EazyHost.Core.Interfaces;
+using EazyHost.Core.Models;
+using EazyHost.Infrastructure.Data;
+using EazyHost.Web.Models;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace EazyHost.Web.Controllers;
+
+[Authorize]
+public class VmController : Controller
+{
+    private readonly EazyHostDbContext _db;
+    private readonly IVmService _vmService;
+    private readonly IWalletService _wallet;
+    private readonly IProxmoxService _proxmox;
+    private readonly ILogger<VmController> _logger;
+
+    public VmController(EazyHostDbContext db, IVmService vmService, IWalletService wallet, IProxmoxService proxmox, ILogger<VmController> logger)
+    {
+        _db = db;
+        _vmService = vmService;
+        _wallet = wallet;
+        _proxmox = proxmox;
+        _logger = logger;
+    }
+
+    private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+    private bool IsAdmin => User.IsInRole(DbSeeder.AdminRole);
+
+    public async Task<IActionResult> Index()
+    {
+        var ownedVms = await _db.VirtualMachines
+            .Include(v => v.VmPlan)
+            .Include(v => v.OsTemplate)
+            .Include(v => v.AssignedIp)
+            .Include(v => v.ProxmoxNode)
+            .Include(v => v.Shares)
+            .Where(v => v.UserId == UserId && v.Status != VmStatus.Deleted)
+            .OrderByDescending(v => v.CreatedAt)
+            .ToListAsync();
+
+        var sharedWithMe = await _db.VirtualMachineShares
+            .Include(s => s.VirtualMachine).ThenInclude(v => v.User)
+            .Include(s => s.VirtualMachine).ThenInclude(v => v.VmPlan)
+            .Include(s => s.VirtualMachine).ThenInclude(v => v.OsTemplate)
+            .Include(s => s.VirtualMachine).ThenInclude(v => v.AssignedIp)
+            .Include(s => s.VirtualMachine).ThenInclude(v => v.ProxmoxNode)
+            .Where(s => s.SharedWithUserId == UserId && s.VirtualMachine.Status != VmStatus.Deleted)
+            .OrderByDescending(s => s.SharedAt)
+            .ToListAsync();
+
+        return View(new VmListViewModel
+        {
+            OwnedVms = ownedVms,
+            SharedWithMe = sharedWithMe
+        });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Deploy(int? planId = null)
+    {
+        var plans = await _db.VmPlans.Where(p => p.IsActive).OrderBy(p => p.SortOrder).ToListAsync();
+        var templates = await _db.OsTemplates.Where(t => t.IsActive).OrderBy(t => t.SortOrder).ToListAsync();
+
+        var model = new VmDeployViewModel
+        {
+            VmPlanId = planId ?? plans.FirstOrDefault(p => p.IsPopular)?.Id ?? plans.FirstOrDefault()?.Id ?? 0,
+            OsTemplateId = templates.FirstOrDefault()?.Id ?? 0,
+            Hostname = $"vm-{Random.Shared.Next(1000, 9999)}.eazyhost.local",
+            UserBalance = await _wallet.GetBalanceAsync(UserId),
+            Plans = plans,
+            Templates = templates
+        };
+
+        return View(model);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Deploy(VmDeployViewModel model)
+    {
+        if (!ModelState.IsValid)
+        {
+            model.Plans = await _db.VmPlans.Where(p => p.IsActive).OrderBy(p => p.SortOrder).ToListAsync();
+            model.Templates = await _db.OsTemplates.Where(t => t.IsActive).OrderBy(t => t.SortOrder).ToListAsync();
+            model.UserBalance = await _wallet.GetBalanceAsync(UserId);
+            return View(model);
+        }
+
+        var result = await _vmService.DeployVmAsync(UserId, new VmDeployRequest
+        {
+            VmPlanId = model.VmPlanId,
+            OsTemplateId = model.OsTemplateId,
+            Hostname = model.Hostname,
+            RootPassword = model.RootPassword,
+            SshPublicKey = model.SshPublicKey
+        });
+
+        if (!result.Success)
+        {
+            ModelState.AddModelError(string.Empty, result.Error!);
+            model.Plans = await _db.VmPlans.Where(p => p.IsActive).OrderBy(p => p.SortOrder).ToListAsync();
+            model.Templates = await _db.OsTemplates.Where(t => t.IsActive).OrderBy(t => t.SortOrder).ToListAsync();
+            model.UserBalance = await _wallet.GetBalanceAsync(UserId);
+            return View(model);
+        }
+
+        TempData["Success"] = $"Provisioning started for {result.Data!.Hostname}! Your VM will be ready shortly.";
+        return RedirectToAction(nameof(Details), new { id = result.Data.Id });
+    }
+
+    public async Task<IActionResult> Details(int id)
+    {
+        var vm = await _db.VirtualMachines
+            .Include(v => v.User)
+            .Include(v => v.VmPlan)
+            .Include(v => v.OsTemplate)
+            .Include(v => v.AssignedIp)
+            .Include(v => v.ProxmoxNode)
+            .Include(v => v.Shares).ThenInclude(s => s.SharedWithUser)
+            .FirstOrDefaultAsync(v => v.Id == id && (IsAdmin || v.UserId == UserId || v.Shares.Any(s => s.SharedWithUserId == UserId)));
+
+        if (vm == null) return NotFound();
+
+        var isOwnerOrAdmin = IsAdmin || vm.UserId == UserId;
+        var myShare = vm.Shares.FirstOrDefault(s => s.SharedWithUserId == UserId);
+
+        var model = new VmDetailsViewModel
+        {
+            Vm = vm,
+            IsOwnerOrAdmin = isOwnerOrAdmin,
+            MySharePermission = myShare?.Permission,
+            Shares = vm.Shares.OrderBy(s => s.SharedAt).ToList(),
+            Templates = await _db.OsTemplates.Where(t => t.IsActive).OrderBy(t => t.SortOrder).ToListAsync(),
+            RecentJobs = await _db.ProvisioningJobs
+                .Where(j => j.VirtualMachineId == vm.Id)
+                .OrderByDescending(j => j.CreatedAt)
+                .Take(10)
+                .ToListAsync()
+        };
+
+        return View(model);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Share(int id, string email, VmSharePermission permission)
+    {
+        var res = await _vmService.ShareVmAsync(UserId, id, email, permission, IsAdmin);
+        if (res.Success)
+            TempData["Success"] = $"Shared VM with {email} ({permission}).";
+        else
+            TempData["Error"] = res.Error;
+
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Unshare(int id, string targetUserId)
+    {
+        var res = await _vmService.UnshareVmAsync(UserId, id, targetUserId, IsAdmin);
+        if (res.Success)
+            TempData["Success"] = "Revoked shared access.";
+        else
+            TempData["Error"] = res.Error;
+
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Stats(int id)
+    {
+        var vm = await _db.VirtualMachines
+            .Include(v => v.AssignedIp)
+            .Include(v => v.Shares)
+            .FirstOrDefaultAsync(v => v.Id == id && (IsAdmin || v.UserId == UserId || v.Shares.Any(s => s.SharedWithUserId == UserId)));
+
+        if (vm == null) return NotFound();
+
+        if (vm.ProxmoxVmId == null || vm.Status is VmStatus.Pending or VmStatus.Provisioning or VmStatus.Rebuilding or VmStatus.Deleting or VmStatus.Deleted)
+        {
+            return Json(new
+            {
+                dbStatus = vm.Status.ToString(),
+                proxmoxVmId = vm.ProxmoxVmId,
+                ipAddress = vm.AssignedIp?.Address,
+                lastError = vm.LastError,
+                stats = (object?)null
+            });
+        }
+
+        var statsResult = await _vmService.GetVmStatsAsync(UserId, id, IsAdmin);
+        return Json(new
+        {
+            dbStatus = vm.Status.ToString(),
+            proxmoxVmId = vm.ProxmoxVmId,
+            ipAddress = vm.AssignedIp?.Address,
+            lastError = vm.LastError,
+            stats = statsResult.Success ? statsResult.Data : null,
+            statsError = statsResult.Error
+        });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Power(int id, VmPowerAction action)
+    {
+        var res = await _vmService.PowerActionAsync(UserId, id, action, IsAdmin);
+        if (res.Success)
+            TempData["Success"] = $"Sent '{action}' command to VM.";
+        else
+            TempData["Error"] = res.Error;
+
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Rebuild(int id, int osTemplateId, string rootPassword, string? sshPublicKey)
+    {
+        var res = await _vmService.RebuildVmAsync(UserId, id, new VmRebuildRequest
+        {
+            OsTemplateId = osTemplateId,
+            RootPassword = rootPassword,
+            SshPublicKey = sshPublicKey
+        }, IsAdmin);
+
+        if (res.Success)
+            TempData["Success"] = "OS Rebuild queued! Your VM will be freshly re-imaged with the same IP.";
+        else
+            TempData["Error"] = res.Error;
+
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Delete(int id)
+    {
+        var res = await _vmService.DeleteVmAsync(UserId, id, IsAdmin);
+        if (res.Success)
+            TempData["Success"] = "VM deletion queued. The VM will be destroyed and its IP released.";
+        else
+            TempData["Error"] = res.Error;
+
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Console(int id)
+    {
+        var vm = await _db.VirtualMachines
+            .Include(v => v.ProxmoxNode)
+            .Include(v => v.AssignedIp)
+            .Include(v => v.Shares)
+            .FirstOrDefaultAsync(v => v.Id == id && (IsAdmin || v.UserId == UserId || v.Shares.Any(s => s.SharedWithUserId == UserId && s.Permission != VmSharePermission.Viewer)));
+
+        if (vm == null || vm.ProxmoxVmId == null)
+        {
+            TempData["Error"] = "Console is unavailable or requires Operator/CoAdmin access.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        try
+        {
+            var ticket = await _proxmox.CreateVncTicketAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value);
+            ViewBag.VncTicket = ticket.Ticket;
+            ViewBag.VncPort = ticket.Port;
+            return View(vm);
+        }
+        catch (Exception ex)
+        {
+            TempData["Error"] = $"Failed to initialize VNC console: {ex.Message}";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+    }
+
+    [Route("/Vm/VncWebSocket/{id:int}")]
+    public async Task VncWebSocket(int id, string ticket, int port)
+    {
+        if (!HttpContext.WebSockets.IsWebSocketRequest)
+        {
+            HttpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
+        var vm = await _db.VirtualMachines
+            .Include(v => v.ProxmoxNode)
+            .Include(v => v.Shares)
+            .FirstOrDefaultAsync(v => v.Id == id && (IsAdmin || v.UserId == UserId || v.Shares.Any(s => s.SharedWithUserId == UserId && s.Permission != VmSharePermission.Viewer)));
+
+        if (vm == null || vm.ProxmoxVmId == null)
+        {
+            HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        try
+        {
+            using var proxmoxWs = await _proxmox.ConnectVncWebSocketAsync(
+                vm.ProxmoxNode,
+                vm.ProxmoxVmId.Value,
+                new ProxmoxConsoleTicket { Ticket = ticket, Port = port },
+                HttpContext.RequestAborted);
+
+            var requestedProtocol = HttpContext.WebSockets.WebSocketRequestedProtocols.FirstOrDefault();
+            using var browserWs = requestedProtocol != null
+                ? await HttpContext.WebSockets.AcceptWebSocketAsync(requestedProtocol)
+                : await HttpContext.WebSockets.AcceptWebSocketAsync();
+
+            var ct = HttpContext.RequestAborted;
+            var t1 = PumpWebSocketAsync(browserWs, proxmoxWs, ct);
+            var t2 = PumpWebSocketAsync(proxmoxWs, browserWs, ct);
+            await Task.WhenAny(t1, t2);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "VNC WebSocket proxy failed for VM {VmId} (PVE VMID {ProxmoxVmId})", vm.Id, vm.ProxmoxVmId);
+            if (!HttpContext.Response.HasStarted)
+                HttpContext.Response.StatusCode = StatusCodes.Status502BadGateway;
+        }
+    }
+
+    private static async Task PumpWebSocketAsync(WebSocket source, WebSocket destination, CancellationToken ct)
+    {
+        var buffer = new byte[16 * 1024];
+        try
+        {
+            while (source.State == WebSocketState.Open && destination.State == WebSocketState.Open && !ct.IsCancellationRequested)
+            {
+                var result = await source.ReceiveAsync(buffer, ct);
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    await destination.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closed", ct);
+                    break;
+                }
+
+                await destination.SendAsync(new ArraySegment<byte>(buffer, 0, result.Count), result.MessageType, result.EndOfMessage, ct);
+            }
+        }
+        catch
+        {
+            // Connection closed by client or Proxmox
+        }
+    }
+}

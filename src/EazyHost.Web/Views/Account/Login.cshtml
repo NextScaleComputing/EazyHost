@@ -1,0 +1,44 @@
+@model EazyHost.Web.Models.LoginViewModel
+@{
+    ViewData["Title"] = "Log in";
+}
+
+<div class="max-w-md mx-auto mt-14 px-4">
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
+        <h1 class="text-2xl font-bold text-slate-900">Sign in to EazyHost</h1>
+        <p class="text-sm text-slate-500 mt-1">Manage your KVM virtual machines and cloud resources.</p>
+
+        <form asp-action="Login" method="post" class="mt-6 space-y-4">
+            <input type="hidden" asp-for="ReturnUrl" />
+            <div asp-validation-summary="ModelOnly" class="text-sm text-rose-600 bg-rose-50 p-3 rounded-lg"></div>
+
+            <div>
+                <label asp-for="Email" class="block text-sm font-medium text-slate-700 mb-1"></label>
+                <input asp-for="Email" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-100 outline-none" placeholder="you@example.com" />
+                <span asp-validation-for="Email" class="text-xs text-rose-600"></span>
+            </div>
+
+            <div>
+                <label asp-for="Password" class="block text-sm font-medium text-slate-700 mb-1"></label>
+                <input asp-for="Password" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-100 outline-none" placeholder="••••••••" />
+                <span asp-validation-for="Password" class="text-xs text-rose-600"></span>
+            </div>
+
+            <div class="flex items-center justify-between">
+                <label class="inline-flex items-center gap-2 text-sm text-slate-600">
+                    <input asp-for="RememberMe" class="rounded border-slate-300 text-brand-500 focus:ring-brand-500" />
+                    Remember me
+                </label>
+            </div>
+
+            <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-semibold text-sm shadow-sm transition">
+                Sign in
+            </button>
+        </form>
+
+        <p class="mt-6 text-center text-sm text-slate-500">
+            Don't have an account?
+            <a asp-action="Register" class="font-semibold text-brand-500 hover:text-brand-600">Create one</a>
+        </p>
+    </div>
+</div>

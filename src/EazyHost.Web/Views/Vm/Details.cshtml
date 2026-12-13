@@ -1,0 +1,314 @@
+@model EazyHost.Web.Models.VmDetailsViewModel
+@using EazyHost.Core.Enums
+@{
+    var vm = Model.Vm;
+    var canPower = Model.IsOwnerOrAdmin || Model.MySharePermission is VmSharePermission.Operator or VmSharePermission.CoAdmin;
+    var canRebuild = Model.IsOwnerOrAdmin || Model.MySharePermission == VmSharePermission.CoAdmin;
+    ViewData["Title"] = $"Manage {vm.Hostname}";
+}
+
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <!-- Top Header -->
+    <div class="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+            <div class="flex flex-wrap items-center gap-2.5">
+                <h1 class="text-2xl font-bold text-slate-900">@vm.Hostname</h1>
+                <span id="vm-status-badge" class="px-3 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-700">@vm.Status</span>
+                @if (!Model.IsOwnerOrAdmin && Model.MySharePermission.HasValue)
+                {
+                    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Shared (@Model.MySharePermission)</span>
+                }
+            </div>
+            <p class="text-sm text-slate-500 mt-1">
+                Owner: <strong>@vm.User.FullName</strong> (@vm.User.Email) &bull; @vm.VmPlan.Name &bull; @vm.ProxmoxNode.NodeName
+            </p>
+        </div>
+
+        <!-- Power Controls -->
+        <div class="flex flex-wrap items-center gap-2">
+            @if (vm.ProxmoxVmId.HasValue && canPower)
+            {
+                <a asp-action="Console" asp-route-id="@vm.Id" target="_blank"
+                   class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">
+                    Open Web Console (noVNC)
+                </a>
+                <form asp-action="Power" method="post" class="inline">
+                    <input type="hidden" name="id" value="@vm.Id" />
+                    <input type="hidden" name="action" value="@VmPowerAction.Start" />
+                    <button type="submit" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">Start</button>
+                </form>
+                <form asp-action="Power" method="post" class="inline">
+                    <input type="hidden" name="id" value="@vm.Id" />
+                    <input type="hidden" name="action" value="@VmPowerAction.Reboot" />
+                    <button type="submit" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold transition">Reboot</button>
+                </form>
+                <form asp-action="Power" method="post" class="inline">
+                    <input type="hidden" name="id" value="@vm.Id" />
+                    <input type="hidden" name="action" value="@VmPowerAction.Shutdown" />
+                    <button type="submit" class="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition">Shutdown</button>
+                </form>
+                <form asp-action="Power" method="post" class="inline">
+                    <input type="hidden" name="id" value="@vm.Id" />
+                    <input type="hidden" name="action" value="@VmPowerAction.Stop" />
+                    <button type="submit" class="px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition">Force Stop</button>
+                </form>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(vm.LastError))
+    {
+        <div class="rounded-2xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-800">
+            <strong>Last Error:</strong> @vm.LastError
+        </div>
+    }
+
+    <!-- Live Metrics + Connection Info -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-6 space-y-5">
+            <div class="flex justify-between items-center">
+                <h2 class="text-base font-bold text-slate-900">Live Resource Monitor</h2>
+                <span id="stats-uptime" class="text-xs text-slate-400">Polling live stats...</span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div>
+                    <div class="flex justify-between text-xs font-medium text-slate-600 mb-1.5">
+                        <span>CPU Usage</span>
+                        <span id="stat-cpu-text">--%</span>
+                    </div>
+                    <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
+                        <div id="stat-cpu-bar" class="bg-brand-500 h-2.5 rounded-full transition-all" style="width: 0%"></div>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between text-xs font-medium text-slate-600 mb-1.5">
+                        <span>Memory Usage</span>
+                        <span id="stat-ram-text">-- / @(vm.VmPlan.MemoryMb / 1024) GB</span>
+                    </div>
+                    <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
+                        <div id="stat-ram-bar" class="bg-emerald-500 h-2.5 rounded-full transition-all" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 text-xs">
+                <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                    <span class="text-slate-400 block">Proxmox Node</span>
+                    <strong class="text-slate-800">@vm.ProxmoxNode.NodeName</strong>
+                </div>
+                <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                    <span class="text-slate-400 block">Proxmox VMID</span>
+                    <strong id="stat-vmid" class="font-mono text-slate-800">@(vm.ProxmoxVmId?.ToString() ?? "Pending")</strong>
+                </div>
+                <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                    <span class="text-slate-400 block">Network In</span>
+                    <strong id="stat-netin" class="text-slate-800">--</strong>
+                </div>
+                <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                    <span class="text-slate-400 block">Network Out</span>
+                    <strong id="stat-netout" class="text-slate-800">--</strong>
+                </div>
+            </div>
+        </div>
+
+        <!-- SSH & Access Info -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+            <h2 class="text-base font-bold text-slate-900">Connection Details</h2>
+            <div class="space-y-3 text-xs">
+                <div>
+                    <span class="text-slate-400 block">Static IPv4 Address</span>
+                    <span class="font-mono text-sm font-bold text-slate-900">@(vm.AssignedIp?.Address ?? "Allocating...")</span>
+                </div>
+                <div>
+                    <span class="text-slate-400 block">Gateway / Subnet</span>
+                    <span class="font-mono text-slate-700">@(vm.AssignedIp != null ? $"{vm.AssignedIp.Gateway} (/{vm.AssignedIp.CidrPrefix})" : "-")</span>
+                </div>
+                <div>
+                    <span class="text-slate-400 block">SSH Login Command</span>
+                    <div class="mt-1 flex items-center gap-2 bg-slate-900 text-emerald-300 font-mono p-2.5 rounded-xl">
+                        <code id="ssh-cmd" class="flex-1 truncate">ssh @vm.RootUsername@@@(vm.AssignedIp?.Address ?? "pending")</code>
+                        <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('ssh-cmd').textContent)" class="text-[11px] bg-white/10 hover:bg-white/20 px-2 py-1 rounded text-white">Copy</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Shared Access Panel (Owner / Admin) -->
+    @if (Model.IsOwnerOrAdmin)
+    {
+        <div class="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+            <div>
+                <h2 class="text-base font-bold text-slate-900">Shared Access</h2>
+                <p class="text-xs text-slate-500 mt-0.5">Grant other users access to this VM while you remain the single primary owner.</p>
+            </div>
+
+            <form asp-action="Share" method="post" class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-sm">
+                <input type="hidden" name="id" value="@vm.Id" />
+                <input name="email" type="email" required class="sm:col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-xs" placeholder="User email address (e.g. dev@company.com)" />
+                <select name="permission" class="rounded-xl border border-slate-300 px-3 py-2 text-xs">
+                    <option value="@VmSharePermission.Viewer">Viewer (Stats Only)</option>
+                    <option value="@VmSharePermission.Operator" selected>Operator (Power + Console)</option>
+                    <option value="@VmSharePermission.CoAdmin">CoAdmin (Power + Console + Rebuild)</option>
+                </select>
+                <button type="submit" class="py-2 px-4 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-semibold text-xs transition">
+                    Share VM
+                </button>
+            </form>
+
+            @if (Model.Shares.Any())
+            {
+                <div class="divide-y divide-slate-100 border-t border-slate-100 pt-2">
+                    @foreach (var s in Model.Shares)
+                    {
+                        <div class="py-2.5 flex items-center justify-between text-xs">
+                            <div>
+                                <span class="font-semibold text-slate-800">@s.SharedWithUser.FullName</span>
+                                <span class="text-slate-500 ml-1">(@s.SharedWithUser.Email)</span>
+                                <span class="ml-2 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">@s.Permission</span>
+                            </div>
+                            <form asp-action="Unshare" method="post" class="inline">
+                                <input type="hidden" name="id" value="@vm.Id" />
+                                <input type="hidden" name="targetUserId" value="@s.SharedWithUserId" />
+                                <button type="submit" class="text-rose-600 hover:underline font-medium">Revoke</button>
+                            </form>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+
+    <!-- Rebuild OS & Danger Zone -->
+    @if (canRebuild || Model.IsOwnerOrAdmin)
+    {
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            @if (canRebuild)
+            {
+                <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-6">
+                    <h2 class="text-base font-bold text-slate-900">OS Reinstall / Rebuild</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">Re-image this VM from a fresh Cloud-Init template while keeping your static IP address. <strong>All existing disk data will be wiped.</strong></p>
+
+                    <form asp-action="Rebuild" method="post" class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm" onsubmit="return confirm('Rebuild this VM? All data on its disk will be erased.');">
+                        <input type="hidden" name="id" value="@vm.Id" />
+                        <select name="osTemplateId" class="rounded-xl border border-slate-300 px-3 py-2 text-xs">
+                            @foreach (var t in Model.Templates)
+                            {
+                                <option value="@t.Id" selected="@(t.Id == vm.OsTemplateId)">@t.Name (VMID @t.ProxmoxTemplateVmId)</option>
+                            }
+                        </select>
+                        <input name="rootPassword" type="password" required minlength="8" class="rounded-xl border border-slate-300 px-3 py-2 text-xs" placeholder="New root password (min 8 chars)" />
+                        <button type="submit" class="py-2 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs transition">
+                            Rebuild OS
+                        </button>
+                    </form>
+                </div>
+            }
+
+            @if (Model.IsOwnerOrAdmin)
+            {
+                <div class="bg-white rounded-2xl border border-rose-200 p-6 flex flex-col justify-between">
+                    <div>
+                        <h2 class="text-base font-bold text-rose-700">Danger Zone</h2>
+                        <p class="text-xs text-slate-500 mt-1">Permanently destroy this VM on Proxmox and release its IPv4 address back to the pool.</p>
+                    </div>
+                    <form asp-action="Delete" method="post" class="mt-4" onsubmit="return confirm('Permanently destroy @vm.Hostname? This cannot be undone.');">
+                        <input type="hidden" name="id" value="@vm.Id" />
+                        <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs transition">
+                            Destroy Virtual Machine
+                        </button>
+                    </form>
+                </div>
+            }
+        </div>
+    }
+
+    <!-- Job History -->
+    <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-200 font-bold text-sm text-slate-900">Provisioning Activity</div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-100 text-xs">
+                <thead class="bg-slate-50 text-slate-500 uppercase">
+                    <tr>
+                        <th class="px-6 py-2.5 text-left">Type</th>
+                        <th class="px-6 py-2.5 text-left">Status</th>
+                        <th class="px-6 py-2.5 text-left">Proxmox UPID / Message</th>
+                        <th class="px-6 py-2.5 text-left">Time</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    @foreach (var job in Model.RecentJobs)
+                    {
+                        <tr>
+                            <td class="px-6 py-2.5 font-semibold">@job.JobType</td>
+                            <td class="px-6 py-2.5">@job.Status</td>
+                            <td class="px-6 py-2.5 font-mono text-slate-500">@(job.ErrorMessage ?? job.ProxmoxUpid ?? "-")</td>
+                            <td class="px-6 py-2.5 text-slate-400">@job.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+const vmId = @vm.Id;
+let lastDbStatus = "@vm.Status";
+
+function fmtBytes(b) {
+    if (!b) return "0 MB";
+    if (b >= 1024 ** 3) return (b / (1024 ** 3)).toFixed(2) + " GB";
+    return (b / (1024 ** 2)).toFixed(1) + " MB";
+}
+
+function fmtUptime(sec) {
+    if (!sec) return "Offline";
+    const d = Math.floor(sec / 86400);
+    const h = Math.floor((sec % 86400) / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    return `Uptime: ${d}d ${h}h ${m}m`;
+}
+
+async function pollStats() {
+    try {
+        const res = await fetch(`/Vm/Stats/${vmId}`);
+        if (!res.ok) return;
+        const data = await res.json();
+
+        document.getElementById('vm-status-badge').textContent = data.dbStatus;
+        if (data.proxmoxVmId) document.getElementById('stat-vmid').textContent = data.proxmoxVmId;
+
+        if ((lastDbStatus === "Pending" || lastDbStatus === "Provisioning" || lastDbStatus === "Rebuilding") && data.dbStatus === "Running") {
+            window.location.reload();
+            return;
+        }
+        lastDbStatus = data.dbStatus;
+
+        if (data.stats) {
+            const s = data.stats;
+            const cpu = Math.min(100, Math.max(0, s.cpuUsagePercent || 0));
+            document.getElementById('stat-cpu-text').textContent = cpu.toFixed(1) + "%";
+            document.getElementById('stat-cpu-bar').style.width = cpu + "%";
+
+            const ramPct = s.memoryMaxBytes > 0 ? Math.min(100, (s.memoryUsedBytes / s.memoryMaxBytes) * 100) : 0;
+            document.getElementById('stat-ram-text').textContent = `${fmtBytes(s.memoryUsedBytes)} / ${fmtBytes(s.memoryMaxBytes)}`;
+            document.getElementById('stat-ram-bar').style.width = ramPct.toFixed(1) + "%";
+
+            document.getElementById('stat-netin').textContent = fmtBytes(s.netInBytes);
+            document.getElementById('stat-netout').textContent = fmtBytes(s.netOutBytes);
+            document.getElementById('stats-uptime').textContent = fmtUptime(s.uptimeSeconds);
+        } else {
+            document.getElementById('stats-uptime').textContent = data.dbStatus === "Error" ? "Error" : `Status: ${data.dbStatus}`;
+        }
+    } catch (e) {
+        console.error(e);
+    }
+}
+
+pollStats();
+setInterval(pollStats, 3000);
+</script>
+}

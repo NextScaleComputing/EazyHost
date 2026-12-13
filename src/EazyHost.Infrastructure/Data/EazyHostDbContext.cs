@@ -1,0 +1,167 @@
+using EazyHost.Core.Entities;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+
+namespace EazyHost.Infrastructure.Data;
+
+public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
+{
+    public EazyHostDbContext(DbContextOptions<EazyHostDbContext> options) : base(options)
+    {
+    }
+
+    public DbSet<ProxmoxNode> ProxmoxNodes => Set<ProxmoxNode>();
+    public DbSet<OsTemplate> OsTemplates => Set<OsTemplate>();
+    public DbSet<VmPlan> VmPlans => Set<VmPlan>();
+    public DbSet<IpAddress> IpAddresses => Set<IpAddress>();
+    public DbSet<VirtualMachine> VirtualMachines => Set<VirtualMachine>();
+    public DbSet<VirtualMachineShare> VirtualMachineShares => Set<VirtualMachineShare>();
+    public DbSet<ProvisioningJob> ProvisioningJobs => Set<ProvisioningJob>();
+    public DbSet<WalletTransaction> WalletTransactions => Set<WalletTransaction>();
+    public DbSet<Order> Orders => Set<Order>();
+
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        base.OnModelCreating(builder);
+
+        builder.Entity<ApplicationUser>(e =>
+        {
+            e.Property(u => u.FullName).HasMaxLength(150);
+            e.Property(u => u.CreditBalance).HasPrecision(18, 2);
+        });
+
+        builder.Entity<ProxmoxNode>(e =>
+        {
+            e.Property(n => n.Name).HasMaxLength(100).IsRequired();
+            e.Property(n => n.Host).HasMaxLength(255).IsRequired();
+            e.Property(n => n.NodeName).HasMaxLength(64).IsRequired();
+            e.Property(n => n.Username).HasMaxLength(128);
+            e.Property(n => n.Password).HasMaxLength(255);
+            e.Property(n => n.ApiTokenId).HasMaxLength(200);
+            e.Property(n => n.ApiTokenSecret).HasMaxLength(255);
+            e.Property(n => n.StoragePool).HasMaxLength(100);
+            e.Property(n => n.BridgeName).HasMaxLength(64);
+        });
+
+        builder.Entity<OsTemplate>(e =>
+        {
+            e.Property(t => t.Name).HasMaxLength(100).IsRequired();
+            e.Property(t => t.Slug).HasMaxLength(100).IsRequired();
+            e.HasIndex(t => t.Slug).IsUnique();
+            e.Property(t => t.DefaultUsername).HasMaxLength(64);
+            e.Property(t => t.IconKey).HasMaxLength(64);
+        });
+
+        builder.Entity<VmPlan>(e =>
+        {
+            e.Property(p => p.Name).HasMaxLength(100).IsRequired();
+            e.Property(p => p.Slug).HasMaxLength(100).IsRequired();
+            e.HasIndex(p => p.Slug).IsUnique();
+            e.Property(p => p.MonthlyPrice).HasPrecision(18, 2);
+        });
+
+        builder.Entity<IpAddress>(e =>
+        {
+            e.Property(ip => ip.Address).HasMaxLength(45).IsRequired();
+            e.Property(ip => ip.Gateway).HasMaxLength(45).IsRequired();
+            e.HasIndex(ip => ip.Address).IsUnique();
+
+            e.HasOne(ip => ip.ProxmoxNode)
+                .WithMany(n => n.IpAddresses)
+                .HasForeignKey(ip => ip.ProxmoxNodeId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            e.HasOne(ip => ip.VirtualMachine)
+                .WithOne(vm => vm.AssignedIp)
+                .HasForeignKey<IpAddress>(ip => ip.VirtualMachineId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<VirtualMachine>(e =>
+        {
+            e.Property(vm => vm.Hostname).HasMaxLength(128).IsRequired();
+            e.Property(vm => vm.RootUsername).HasMaxLength(64);
+            e.Property(vm => vm.LastError).HasMaxLength(1000);
+
+            e.HasOne(vm => vm.User)
+                .WithMany(u => u.VirtualMachines)
+                .HasForeignKey(vm => vm.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(vm => vm.ProxmoxNode)
+                .WithMany(n => n.VirtualMachines)
+                .HasForeignKey(vm => vm.ProxmoxNodeId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(vm => vm.VmPlan)
+                .WithMany()
+                .HasForeignKey(vm => vm.VmPlanId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(vm => vm.OsTemplate)
+                .WithMany()
+                .HasForeignKey(vm => vm.OsTemplateId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<VirtualMachineShare>(e =>
+        {
+            e.HasIndex(s => new { s.VirtualMachineId, s.SharedWithUserId }).IsUnique();
+
+            e.HasOne(s => s.VirtualMachine)
+                .WithMany(vm => vm.Shares)
+                .HasForeignKey(s => s.VirtualMachineId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            e.HasOne(s => s.SharedWithUser)
+                .WithMany()
+                .HasForeignKey(s => s.SharedWithUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<ProvisioningJob>(e =>
+        {
+            e.Property(j => j.ProxmoxUpid).HasMaxLength(255);
+            e.Property(j => j.ErrorMessage).HasMaxLength(2000);
+
+            e.HasOne(j => j.VirtualMachine)
+                .WithMany(vm => vm.ProvisioningJobs)
+                .HasForeignKey(j => j.VirtualMachineId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<WalletTransaction>(e =>
+        {
+            e.Property(t => t.Amount).HasPrecision(18, 2);
+            e.Property(t => t.BalanceAfter).HasPrecision(18, 2);
+            e.Property(t => t.Description).HasMaxLength(255);
+
+            e.HasOne(t => t.User)
+                .WithMany(u => u.WalletTransactions)
+                .HasForeignKey(t => t.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<Order>(e =>
+        {
+            e.Property(o => o.OrderNumber).HasMaxLength(50).IsRequired();
+            e.HasIndex(o => o.OrderNumber).IsUnique();
+            e.Property(o => o.Amount).HasPrecision(18, 2);
+
+            e.HasOne(o => o.User)
+                .WithMany(u => u.Orders)
+                .HasForeignKey(o => o.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(o => o.VmPlan)
+                .WithMany()
+                .HasForeignKey(o => o.VmPlanId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(o => o.VirtualMachine)
+                .WithMany()
+                .HasForeignKey(o => o.VirtualMachineId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+    }
+}

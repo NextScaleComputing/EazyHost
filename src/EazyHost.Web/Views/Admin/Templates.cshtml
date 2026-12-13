@@ -1,0 +1,58 @@
+@model List<EazyHost.Core.Entities.OsTemplate>
+@{
+    ViewData["Title"] = "OS Templates";
+}
+
+<partial name="_AdminNav" />
+
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <table class="min-w-full divide-y divide-slate-200 text-sm">
+            <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
+                <tr>
+                    <th class="px-6 py-3 text-left">Template</th>
+                    <th class="px-6 py-3 text-left">Proxmox VMID</th>
+                    <th class="px-6 py-3 text-left">Default User</th>
+                    <th class="px-6 py-3 text-left">Status</th>
+                    <th class="px-6 py-3 text-right">Action</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+                @foreach (var t in Model)
+                {
+                    <tr>
+                        <td class="px-6 py-3">
+                            <div class="font-bold text-slate-900">@t.Name</div>
+                            <div class="text-xs text-slate-500">@t.Description</div>
+                        </td>
+                        <td class="px-6 py-3 font-mono font-semibold text-brand-600">@t.ProxmoxTemplateVmId</td>
+                        <td class="px-6 py-3 font-mono text-slate-600">@t.DefaultUsername</td>
+                        <td class="px-6 py-3">
+                            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold @(t.IsActive ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500")">
+                                @(t.IsActive ? "Active" : "Hidden")
+                            </span>
+                        </td>
+                        <td class="px-6 py-3 text-right">
+                            <form asp-action="ToggleTemplate" method="post" class="inline">
+                                <input type="hidden" name="id" value="@t.Id" />
+                                <button type="submit" class="text-xs font-semibold text-brand-600 hover:underline">@(t.IsActive ? "Disable" : "Enable")</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="bg-white rounded-2xl border border-slate-200 p-6">
+        <h2 class="text-base font-bold text-slate-900 mb-4">Add Cloud-Init OS Template</h2>
+        <form asp-action="CreateTemplate" method="post" class="grid grid-cols-1 md:grid-cols-6 gap-4 text-sm">
+            <input name="Name" required class="rounded-xl border border-slate-300 px-3 py-2" placeholder="Ubuntu 24.04 LTS" />
+            <input name="Slug" required class="rounded-xl border border-slate-300 px-3 py-2" placeholder="ubuntu-24-04" />
+            <input name="ProxmoxTemplateVmId" type="number" required class="rounded-xl border border-slate-300 px-3 py-2" placeholder="VMID (e.g. 9000)" />
+            <input name="DefaultUsername" value="ubuntu" required class="rounded-xl border border-slate-300 px-3 py-2" placeholder="Default User" />
+            <input name="Description" class="rounded-xl border border-slate-300 px-3 py-2" placeholder="Description" />
+            <button type="submit" class="py-2 px-4 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-semibold transition">Add Template</button>
+        </form>
+    </div>
+</div>
