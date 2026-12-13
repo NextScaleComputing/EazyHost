@@ -5,19 +5,54 @@ namespace EazyHost.Web.Models;
 
 public class AdminDashboardViewModel
 {
+    public int TotalClusters { get; set; }
     public int TotalUsers { get; set; }
     public int ActiveVms { get; set; }
+    public int RunningVms { get; set; }
+    public int StoppedVms { get; set; }
+    public int ProxmoxVms { get; set; }
+    public int HyperVVms { get; set; }
     public int ActiveNodes { get; set; }
     public int FreeIps { get; set; }
+    public int AssignedIps { get; set; }
+    public int ReservedIps { get; set; }
     public int TotalIps { get; set; }
     public int QueuedJobs { get; set; }
+    public List<ProxmoxCluster> Clusters { get; set; } = new();
     public List<ProvisioningJob> RecentJobs { get; set; } = new();
+}
+
+public class AdminClusterDetailsViewModel
+{
+    public ProxmoxCluster Cluster { get; set; } = null!;
+    public List<ProxmoxNode> Nodes { get; set; } = new();
+    public List<VirtualMachine> Vms { get; set; } = new();
+    public List<OsTemplate> Templates { get; set; } = new();
+    public int FreeIpCount { get; set; }
+    public int TotalIpCount { get; set; }
+}
+
+public class AdminNodesViewModel
+{
+    public List<ProxmoxNode> Nodes { get; set; } = new();
+    public List<ProxmoxCluster> Clusters { get; set; } = new();
+    public int? SelectedClusterId { get; set; }
+    public ProxmoxCluster? SelectedCluster { get; set; }
+}
+
+public class AdminTemplatesViewModel
+{
+    public List<OsTemplate> Templates { get; set; } = new();
+    public List<ProxmoxCluster> Clusters { get; set; } = new();
 }
 
 public class AdminIpPoolViewModel
 {
+    public List<ProxmoxCluster> Clusters { get; set; } = new();
     public List<ProxmoxNode> Nodes { get; set; } = new();
     public List<IpAddress> IpAddresses { get; set; } = new();
+    public List<VirtualMachine> AssignableVms { get; set; } = new();
+    public int? SelectedClusterId { get; set; }
     public int? SelectedNodeId { get; set; }
 }
 
@@ -28,7 +63,6 @@ public class AdminUserRow
     public string FullName { get; set; } = string.Empty;
     public string Role { get; set; } = "User";
     public int VmCount { get; set; }
-    public bool HasActiveClusterAccess { get; set; }
     public DateTime CreatedAt { get; set; }
 }
 

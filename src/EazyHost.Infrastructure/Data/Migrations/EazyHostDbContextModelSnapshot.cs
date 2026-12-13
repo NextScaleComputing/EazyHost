@@ -153,7 +153,10 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Property<string>("Notes")
                         .HasColumnType("longtext");
 
-                    b.Property<int>("ProxmoxNodeId")
+                    b.Property<int?>("ProxmoxClusterId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ProxmoxNodeId")
                         .HasColumnType("int");
 
                     b.Property<int?>("VirtualMachineId")
@@ -161,10 +164,14 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("VirtualMachineId")
+                    b.HasIndex("Address")
                         .IsUnique();
 
-                    b.HasIndex("ProxmoxNodeId", "Address")
+                    b.HasIndex("ProxmoxClusterId");
+
+                    b.HasIndex("ProxmoxNodeId");
+
+                    b.HasIndex("VirtualMachineId")
                         .IsUnique();
 
                     b.ToTable("IpAddresses");
@@ -790,16 +797,22 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.IpAddress", b =>
                 {
+                    b.HasOne("EazyHost.Core.Entities.ProxmoxCluster", "ProxmoxCluster")
+                        .WithMany()
+                        .HasForeignKey("ProxmoxClusterId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("EazyHost.Core.Entities.ProxmoxNode", "ProxmoxNode")
                         .WithMany("IpAddresses")
                         .HasForeignKey("ProxmoxNodeId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("EazyHost.Core.Entities.VirtualMachine", "VirtualMachine")
                         .WithOne("AssignedIp")
                         .HasForeignKey("EazyHost.Core.Entities.IpAddress", "VirtualMachineId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("ProxmoxCluster");
 
                     b.Navigation("ProxmoxNode");
 

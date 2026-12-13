@@ -1,28 +1,28 @@
-﻿@model ErrorViewModel
+@model ErrorViewModel
 @{
     ViewData["Title"] = "Error";
 }
 
-<div class="flex-1 flex items-center justify-center px-4 py-16">
+<div class="flex-1 flex items-center justify-center px-5 py-16">
     <div class="w-full max-w-md bg-white rounded-xl border border-slate-200 p-8 text-center">
-        <div class="w-11 h-11 mx-auto rounded-lg bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center">
-            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <div class="w-12 h-12 mx-auto rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center">
+            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="10" />
                 <line x1="12" y1="8" x2="12" y2="12" />
                 <line x1="12" y1="16" x2="12.01" y2="16" />
             </svg>
         </div>
-        <h1 class="mt-4 text-lg font-bold text-slate-900">Something went wrong</h1>
-        <p class="mt-1.5 text-xs text-slate-600">An unexpected error occurred while processing your request.</p>
+        <h1 class="mt-4 text-xl font-bold text-slate-900">Something went wrong</h1>
+        <p class="mt-2 text-sm text-slate-600">An unexpected error occurred while processing your request.</p>
         @if (Model.ShowRequestId)
         {
-            <div class="mt-4 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono text-slate-600">
-                Request ID: <span class="text-slate-900 font-medium">@Model.RequestId</span>
+            <div class="mt-4 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-mono text-slate-600">
+                Request ID: <span class="text-slate-900 font-semibold">@Model.RequestId</span>
             </div>
         }
         <div class="mt-6">
-            <a asp-controller="Vm" asp-action="Index"
-               class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors duration-150 cursor-pointer">
+            <a href="/Vms"
+               class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer">
                 Return to Virtual Machines
             </a>
         </div>

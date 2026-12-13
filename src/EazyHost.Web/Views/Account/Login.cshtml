@@ -1,80 +1,137 @@
 @model EazyHost.Web.Models.LoginViewModel
+@using EazyHost.Core.Enums
 @{
     ViewData["Title"] = "Sign in";
 }
 
-<div class="flex-1 flex items-center justify-center px-4 py-12">
-    <div class="w-full max-w-sm">
-        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6 sm:p-8">
-            <!-- Brand Header -->
-            <div class="flex items-center gap-2.5 mb-6">
-                <div class="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="2" y="3" width="20" height="7" rx="1.5" />
-                        <rect x="2" y="14" width="20" height="7" rx="1.5" />
-                        <line x1="6" y1="6.5" x2="6.01" y2="6.5" />
-                        <line x1="6" y1="17.5" x2="6.01" y2="17.5" />
-                    </svg>
-                </div>
-                <div>
-                    <h1 class="text-base font-bold tracking-tight text-slate-900 leading-tight">EazyHost Enterprise</h1>
-                    <p class="text-xs text-slate-500">Proxmox KVM Control Plane</p>
-                </div>
+<div class="flex-1 flex min-h-screen bg-white">
+    <!-- Left Architectural Visual Panel -->
+    <div class="hidden lg:flex lg:w-1/2 xl:w-[54%] bg-slate-50 border-r border-slate-200 flex-col justify-between p-10 xl:p-14 relative overflow-hidden">
+        <!-- Brand Mark -->
+        <div class="flex items-center gap-3 relative z-10">
+            <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="2" y="3" width="20" height="7" rx="1.5" />
+                    <rect x="2" y="14" width="20" height="7" rx="1.5" />
+                    <line x1="6" y1="6.5" x2="6.01" y2="6.5" />
+                    <line x1="6" y1="17.5" x2="6.01" y2="17.5" />
+                </svg>
+            </div>
+            <div class="flex items-baseline gap-2">
+                <span class="text-xl font-bold tracking-tight text-slate-900">EazyHost</span>
+                <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">Enterprise</span>
+            </div>
+        </div>
+
+        <!-- Custom Isometric Datacenter Illustration -->
+        <div class="my-6 flex-1 flex items-center justify-center">
+            <div class="w-full max-w-lg rounded-2xl overflow-hidden border border-slate-200/80 bg-white shadow-sm">
+                <img src="~/images/login-datacenter.jpg"
+                     alt="EazyHost interconnected multi-cluster cloud server architecture"
+                     class="w-full h-auto max-h-[460px] object-cover" />
+            </div>
+        </div>
+
+        <!-- Platform Positioning -->
+        <div class="space-y-3 relative z-10">
+            <h2 class="text-2xl font-bold text-slate-900 tracking-tight">Unified Multi-Hypervisor Control Plane</h2>
+            <p class="text-sm text-slate-600 max-w-lg leading-relaxed">
+                Orchestrate Proxmox VE and Microsoft Hyper-V clusters, host telemetry, virtual machines, and static IPAM pools from one operational workspace.
+            </p>
+            <div class="flex flex-wrap items-center gap-2.5 pt-1">
+                @UiIconHelper.HypervisorBadge(HypervisorType.Proxmox)
+                @UiIconHelper.HypervisorBadge(HypervisorType.HyperV)
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border bg-white text-slate-700 border-slate-200">
+                    <svg class="w-3.5 h-3.5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9" /><line x1="3.6" y1="9" x2="20.4" y2="9" /><line x1="3.6" y1="15" x2="20.4" y2="15" /></svg>
+                    Unified IPAM
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right Sign-In Column -->
+    <div class="flex-1 flex flex-col justify-between px-6 py-10 sm:px-12">
+        <div class="lg:hidden flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="7" rx="1.5" /><rect x="2" y="14" width="20" height="7" rx="1.5" /></svg>
+            </div>
+            <span class="text-lg font-bold text-slate-900">EazyHost Enterprise</span>
+        </div>
+
+        <div class="w-full max-w-md mx-auto my-auto py-8">
+            <div class="mb-7">
+                <h1 class="text-2xl font-bold tracking-tight text-slate-900">Sign in to your workspace</h1>
+                <p class="mt-1.5 text-sm text-slate-600">Enter your enterprise credentials to access clusters and virtual machines.</p>
             </div>
 
-            <form asp-action="Login" method="post" class="space-y-4" x-data="{ showPassword: false }">
+            <form asp-action="Login" method="post" class="space-y-5" x-data="{ showPassword: false }">
                 <input type="hidden" asp-for="ReturnUrl" />
 
                 <div asp-validation-summary="ModelOnly"
-                     class="text-xs text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2.5 rounded-lg empty:hidden"></div>
+                     class="text-sm text-rose-700 bg-rose-50 border border-rose-200 px-4 py-3 rounded-xl empty:hidden"></div>
 
                 <div>
-                    <label asp-for="Email" class="block text-xs font-medium text-slate-700 mb-1.5">Email address</label>
-                    <input asp-for="Email" type="email" autocomplete="username"
-                           class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition-colors duration-150"
-                           placeholder="name@company.local" />
-                    <span asp-validation-for="Email" class="block mt-1 text-xs text-rose-600"></span>
+                    <label asp-for="Email" class="block text-sm font-semibold text-slate-700 mb-2">Email address</label>
+                    <div class="relative">
+                        <svg class="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
+                            <polyline points="22,6 12,13 2,6" />
+                        </svg>
+                        <input asp-for="Email" type="email" autocomplete="username"
+                               class="w-full rounded-xl border border-slate-300 bg-white pl-11 pr-4 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition-colors duration-150"
+                               placeholder="name@company.com" />
+                    </div>
+                    <span asp-validation-for="Email" class="block mt-1.5 text-sm text-rose-600"></span>
                 </div>
 
                 <div>
-                    <label asp-for="Password" class="block text-xs font-medium text-slate-700 mb-1.5">Password</label>
+                    <label asp-for="Password" class="block text-sm font-semibold text-slate-700 mb-2">Password</label>
                     <div class="relative">
+                        <svg class="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                        </svg>
                         <input asp-for="Password" :type="showPassword ? 'text' : 'password'" autocomplete="current-password"
-                               class="w-full rounded-lg border border-slate-300 bg-white pl-3 pr-9 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition-colors duration-150"
+                               class="w-full rounded-xl border border-slate-300 bg-white pl-11 pr-11 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition-colors duration-150"
                                placeholder="Enter your password" />
                         <button type="button" @@click="showPassword = !showPassword"
-                                class="absolute inset-y-0 right-0 px-2.5 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
+                                class="absolute inset-y-0 right-0 px-3.5 flex items-center text-slate-400 hover:text-slate-700 cursor-pointer"
                                 :aria-label="showPassword ? 'Hide password' : 'Show password'">
-                            <svg x-show="!showPassword" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <svg x-show="!showPassword" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
                                 <circle cx="12" cy="12" r="3" />
                             </svg>
-                            <svg x-show="showPassword" x-cloak class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <svg x-show="showPassword" x-cloak class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
                                 <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
                                 <line x1="1" y1="1" x2="23" y2="23" />
                             </svg>
                         </button>
                     </div>
-                    <span asp-validation-for="Password" class="block mt-1 text-xs text-rose-600"></span>
+                    <span asp-validation-for="Password" class="block mt-1.5 text-sm text-rose-600"></span>
                 </div>
 
                 <div class="flex items-center justify-between pt-0.5">
-                    <label class="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
-                        <input asp-for="RememberMe" class="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+                    <label class="inline-flex items-center gap-2.5 text-sm text-slate-600 cursor-pointer select-none">
+                        <input asp-for="RememberMe" class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
                         <span>Keep me signed in</span>
                     </label>
                 </div>
 
                 <button type="submit"
-                        class="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-semibold text-sm transition-colors duration-150 cursor-pointer">
-                    Sign in
+                        class="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-semibold text-base flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer">
+                    <span>Sign in</span>
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
                 </button>
             </form>
 
-            <div class="mt-6 pt-4 border-t border-slate-100 text-center text-[11px] text-slate-500">
-                Internal access only. Contact IT administration to request an account.
+            <div class="mt-8 pt-5 border-t border-slate-200 text-center text-[13px] text-slate-500">
+                Internal enterprise access only. Contact IT administration to request an account.
             </div>
+        </div>
+
+        <div class="text-center text-[13px] text-slate-400">
+            &copy; @DateTime.UtcNow.Year EazyHost Enterprise &mdash; NextScaleComputing
         </div>
     </div>
 </div>

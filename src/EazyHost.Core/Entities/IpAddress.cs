@@ -6,8 +6,11 @@ public class IpAddress
     public string Address { get; set; } = string.Empty;
     public int CidrPrefix { get; set; } = 24;
     public string Gateway { get; set; } = string.Empty;
-    public int ProxmoxNodeId { get; set; }
-    public ProxmoxNode ProxmoxNode { get; set; } = null!;
+    public int? ProxmoxClusterId { get; set; }
+    public ProxmoxCluster? ProxmoxCluster { get; set; }
+
+    public int? ProxmoxNodeId { get; set; }
+    public ProxmoxNode? ProxmoxNode { get; set; }
 
     public int? VirtualMachineId { get; set; }
     public VirtualMachine? VirtualMachine { get; set; }

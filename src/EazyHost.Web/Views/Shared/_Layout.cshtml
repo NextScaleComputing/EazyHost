@@ -38,9 +38,10 @@
         }
     </script>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <script defer src="~/js/site.js" asp-append-version="true"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
 </head>
-<body class="min-h-full font-sans antialiased text-slate-900 bg-slate-50 selection:bg-blue-100 selection:text-blue-900"
+<body class="min-h-full font-sans text-sm antialiased text-slate-900 bg-slate-50 selection:bg-blue-100 selection:text-blue-900"
       x-data="{
           mobileMenuOpen: false,
           sidebarCollapsed: localStorage.getItem('eazyhost_sidebar_collapsed') === 'true',
@@ -49,17 +50,17 @@
               localStorage.setItem('eazyhost_sidebar_collapsed', this.sidebarCollapsed);
           }
       }">
-    <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-3 focus:py-2 focus:rounded-lg focus:bg-blue-600 focus:text-white focus:text-xs focus:font-semibold">
+    <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-blue-600 focus:text-white focus:text-sm focus:font-semibold">
         Skip to main content
     </a>
 
     @if (isSignedIn)
     {
         <div class="min-h-screen flex flex-col">
-            <!-- Top Navigation Bar: Left Logo | Right Split (Navigation + Right Action Menu) -->
+            <!-- Top Navigation Bar: Left Logo | Right Split (Breadcrumbs + Action Menu) -->
             <partial name="_TopNav" />
 
-            <!-- Two-Column Workspace: Left _LeftMenu | Right Content -->
+            <!-- Two-Column Workspace: Left _LeftMenu | Right Full-Width Content -->
             <div class="flex-1 flex min-w-0">
                 <partial name="_LeftMenu" />
 
@@ -67,35 +68,35 @@
                 <div class="flex-1 min-w-0 flex flex-col">
                     @if (TempData["Success"] != null)
                     {
-                        <div x-data="{ show: true }" x-show="show" class="w-full px-4 sm:px-6 pt-4">
-                            <div class="flex items-center justify-between gap-3 rounded-lg bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs font-medium text-emerald-800">
-                                <div class="flex items-center gap-2">
-                                    <svg class="w-4 h-4 text-emerald-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <div x-data="{ show: true }" x-show="show" class="w-full px-5 sm:px-7 pt-5">
+                            <div class="flex items-center justify-between gap-3 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm font-medium text-emerald-900">
+                                <div class="flex items-center gap-2.5">
+                                    <svg class="w-5 h-5 text-emerald-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                         <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
                                         <polyline points="22 4 12 14.01 9 11.01" />
                                     </svg>
                                     <span>@TempData["Success"]</span>
                                 </div>
-                                <button type="button" @@click="show = false" class="text-emerald-600 hover:text-emerald-900 cursor-pointer" aria-label="Dismiss">
-                                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                                <button type="button" @@click="show = false" class="p-1 rounded-lg text-emerald-700 hover:bg-emerald-100 transition-colors cursor-pointer" aria-label="Dismiss">
+                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
                                 </button>
                             </div>
                         </div>
                     }
                     @if (TempData["Error"] != null)
                     {
-                        <div x-data="{ show: true }" x-show="show" class="w-full px-4 sm:px-6 pt-4">
-                            <div class="flex items-center justify-between gap-3 rounded-lg bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-800">
-                                <div class="flex items-center gap-2">
-                                    <svg class="w-4 h-4 text-rose-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <div x-data="{ show: true }" x-show="show" class="w-full px-5 sm:px-7 pt-5">
+                            <div class="flex items-center justify-between gap-3 rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm font-medium text-rose-900">
+                                <div class="flex items-center gap-2.5">
+                                    <svg class="w-5 h-5 text-rose-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                         <circle cx="12" cy="12" r="10" />
                                         <line x1="12" y1="8" x2="12" y2="12" />
                                         <line x1="12" y1="16" x2="12.01" y2="16" />
                                     </svg>
                                     <span>@TempData["Error"]</span>
                                 </div>
-                                <button type="button" @@click="show = false" class="text-rose-600 hover:text-rose-900 cursor-pointer" aria-label="Dismiss">
-                                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                                <button type="button" @@click="show = false" class="p-1 rounded-lg text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer" aria-label="Dismiss">
+                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
                                 </button>
                             </div>
                         </div>
@@ -106,9 +107,9 @@
                     </main>
 
                     <footer class="border-t border-slate-200 bg-white mt-auto">
-                        <div class="w-full px-4 sm:px-6 py-3 flex flex-col sm:flex-row justify-between items-center text-[11px] text-slate-400 gap-1">
+                        <div class="w-full px-5 sm:px-7 py-3.5 flex flex-col sm:flex-row justify-between items-center text-[13px] text-slate-500 gap-1">
                             <span>&copy; @DateTime.UtcNow.Year EazyHost Enterprise &mdash; Multi-Hypervisor Cloud Platform</span>
-                            <span>NextScaleComputing</span>
+                            <span class="font-medium text-slate-400">NextScaleComputing</span>
                         </div>
                     </footer>
                 </div>
@@ -117,13 +118,10 @@
     }
     else
     {
-        <div class="min-h-screen flex flex-col bg-slate-50 bg-dot-grid">
+        <div class="min-h-screen flex flex-col bg-slate-50">
             <main id="main-content" class="flex-1 flex flex-col">
                 @RenderBody()
             </main>
-            <footer class="py-4 text-center text-[11px] text-slate-400">
-                &copy; @DateTime.UtcNow.Year EazyHost Enterprise &mdash; Multi-Hypervisor Management
-            </footer>
         </div>
     }
 

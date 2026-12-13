@@ -1,13 +1,10 @@
 @model List<EazyHost.Core.Entities.ProxmoxCluster>
 @using EazyHost.Core.Enums
-@using EazyHost.Web.Services
-@inject ITenantContext TenantContext
 @{
-    ViewData["Title"] = "Clusters (Tenants)";
-    var activeCluster = await TenantContext.GetActiveClusterAsync(User);
+    ViewData["Title"] = "Clusters";
 }
 
-<div class="w-full px-4 sm:px-6 py-6 space-y-5"
+<div class="w-full px-5 sm:px-7 py-6 space-y-6"
      x-data="{
          drawerOpen: false,
          editOpen: false,
@@ -16,101 +13,163 @@
      }"
      @@keydown.escape.window="drawerOpen = false; editOpen = false">
     <!-- Page Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <h1 class="text-lg font-bold text-slate-900 tracking-tight">Clusters (Tenants)</h1>
-        <button type="button" @@click="drawerOpen = true"
-                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors duration-150 cursor-pointer self-start sm:self-auto">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-            Add Cluster
-        </button>
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <ellipse cx="12" cy="5" rx="9" ry="3" />
+                    <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
+                    <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+                </svg>
+            </div>
+            <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Clusters</h1>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+            <form action="/Clusters/SyncVms" method="post" class="inline">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="returnUrl" value="/Clusters" />
+                <button type="submit"
+                        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                    <svg class="w-4 h-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="23 4 23 10 17 10" />
+                        <polyline points="1 20 1 14 7 14" />
+                        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                    </svg>
+                    Sync All Clusters
+                </button>
+            </form>
+            <button type="button" @@click="drawerOpen = true"
+                    class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+                Add Cluster
+            </button>
+        </div>
     </div>
 
-    <!-- Clusters Table -->
+    <!-- Single Unified Clusters Table (Proxmox VE + Hyper-V) -->
     <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-            <h2 class="text-xs font-semibold text-slate-700">Isolated cluster tenants <span class="text-slate-400 font-normal tabular-nums">(@Model.Count)</span></h2>
+        <div class="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 class="text-base font-semibold text-slate-900">All clusters <span class="text-slate-400 font-normal tabular-nums">(@Model.Count)</span></h2>
+            <div class="relative w-full sm:w-72">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <circle cx="11" cy="11" r="8" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <input id="cluster-search" type="search" placeholder="Search cluster, slug, location..."
+                       class="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+            </div>
         </div>
+
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-xs">
-                <thead class="bg-slate-50 text-slate-500 text-[11px] font-semibold">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
                     <tr>
-                        <th class="px-4 py-2.5 text-left">Cluster</th>
-                        <th class="px-4 py-2.5 text-left">Hypervisor</th>
-                        <th class="px-4 py-2.5 text-left">Slug</th>
-                        <th class="px-4 py-2.5 text-left">Location</th>
-                        <th class="px-4 py-2.5 text-center">Nodes</th>
-                        <th class="px-4 py-2.5 text-center">Active VMs</th>
-                        <th class="px-4 py-2.5 text-center">Members</th>
-                        <th class="px-4 py-2.5 text-left">Status</th>
-                        <th class="px-4 py-2.5 text-right">Actions</th>
+                        <th class="px-5 py-3 text-left">Cluster</th>
+                        <th class="px-5 py-3 text-left">Hypervisor</th>
+                        <th class="px-5 py-3 text-left">Location</th>
+                        <th class="px-5 py-3 text-center">Hosts</th>
+                        <th class="px-5 py-3 text-center">VMs</th>
+                        <th class="px-5 py-3 text-center">Templates</th>
+                        <th class="px-5 py-3 text-left">Status</th>
+                        <th class="px-5 py-3 text-right">Actions</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (!Model.Any())
+                    {
+                        <tr>
+                            <td colspan="8" class="px-5 py-12 text-center">
+                                <img src="~/images/empty-cluster.jpg" alt="No clusters" class="w-44 h-32 object-contain mx-auto mb-3" />
+                                <div class="text-base font-semibold text-slate-800">No clusters added yet</div>
+                                <p class="text-sm text-slate-500 mt-1">Create your first Proxmox VE or Microsoft Hyper-V cluster to get started.</p>
+                            </td>
+                        </tr>
+                    }
                     @foreach (var c in Model)
                     {
-                        var isCurrent = activeCluster?.Id == c.Id;
                         var vmCount = c.Nodes.Sum(n => n.VirtualMachines.Count(v => v.Status != VmStatus.Deleted));
-                        <tr class="hover:bg-slate-50/80 transition-colors duration-150 @(isCurrent ? "bg-blue-50/30" : "")">
-                            <td class="px-4 py-2.5">
-                                <div class="flex items-center gap-2">
-                                    <span class="font-semibold text-slate-900">@c.Name</span>
-                                    @if (isCurrent)
-                                    {
-                                        <span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold">Current</span>
-                                    }
+                        var isHv = c.HypervisorType == HypervisorType.HyperV;
+                        var searchText = $"{c.Name} {c.Slug} {c.Location} {c.Description} {(isHv ? "hyper-v" : "proxmox")}".ToLowerInvariant();
+                        var editJson = System.Text.Json.JsonSerializer.Serialize(new { id = c.Id, name = c.Name, slug = c.Slug, hypervisorType = (int)c.HypervisorType, location = c.Location ?? "", description = c.Description ?? "" });
+                        <tr class="cluster-row hover:bg-slate-50/80 transition-colors duration-150" data-search="@searchText">
+                            <td class="px-5 py-3.5">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-9 h-9 rounded-lg border @(isHv ? "bg-sky-50 border-sky-200" : "bg-orange-50 border-orange-200") flex items-center justify-center shrink-0">
+                                        @UiIconHelper.HypervisorIcon(c.HypervisorType, "w-5 h-5")
+                                    </div>
+                                    <div class="min-w-0">
+                                        <a href="/Clusters/@c.Id" class="font-semibold text-slate-900 hover:text-blue-600 hover:underline cursor-pointer block">@c.Name</a>
+                                        <div class="text-[13px] font-mono text-slate-500 truncate">@c.Slug</div>
+                                    </div>
                                 </div>
-                                @if (!string.IsNullOrWhiteSpace(c.Description))
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                @UiIconHelper.HypervisorBadge(c.HypervisorType)
+                            </td>
+                            <td class="px-5 py-3.5 text-slate-600 whitespace-nowrap">
+                                @if (!string.IsNullOrWhiteSpace(c.Location))
                                 {
-                                    <div class="text-[11px] text-slate-500">@c.Description</div>
+                                    <span class="inline-flex items-center gap-1.5">
+                                        <svg class="w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>
+                                        @c.Location
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="text-slate-400">—</span>
                                 }
                             </td>
-                            <td class="px-4 py-2.5 whitespace-nowrap">
-                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border @(c.HypervisorType == HypervisorType.HyperV ? "bg-sky-50 text-sky-700 border-sky-200" : "bg-blue-50 text-blue-700 border-blue-200")">
-                                    @(c.HypervisorType == HypervisorType.HyperV ? "Hyper-V" : "Proxmox VE")
-                                </span>
+                            <td class="px-5 py-3.5 text-center tabular-nums">
+                                <a href="/Clusters/@c.Id/Nodes" class="inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline">
+                                    @c.Nodes.Count
+                                </a>
                             </td>
-                            <td class="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">@c.Slug</td>
-                            <td class="px-4 py-2.5 text-slate-600 whitespace-nowrap">@(c.Location ?? "—")</td>
-                            <td class="px-4 py-2.5 text-center font-semibold text-slate-700 tabular-nums">@c.Nodes.Count</td>
-                            <td class="px-4 py-2.5 text-center font-semibold text-blue-700 tabular-nums">@vmCount</td>
-                            <td class="px-4 py-2.5 text-center font-semibold text-slate-700 tabular-nums">@c.UserAccesses.Count</td>
-                            <td class="px-4 py-2.5 whitespace-nowrap">
-                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border @(c.IsActive ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200")">
+                            <td class="px-5 py-3.5 text-center font-semibold text-slate-900 tabular-nums">@vmCount</td>
+                            <td class="px-5 py-3.5 text-center font-medium text-slate-600 tabular-nums">@c.OsTemplates.Count</td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(c.IsActive ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200")">
+                                    <span class="w-1.5 h-1.5 rounded-full @(c.IsActive ? "bg-emerald-500" : "bg-slate-400")"></span>
                                     @(c.IsActive ? "Active" : "Disabled")
                                 </span>
                             </td>
-                            <td class="px-4 py-2.5 text-right whitespace-nowrap">
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
                                 <div class="inline-flex items-center gap-1.5">
-                                    @if (c.IsActive && !isCurrent)
-                                    {
-                                        <form asp-controller="Tenant" asp-action="Switch" method="post" class="inline">
-                                            <input type="hidden" name="clusterId" value="@c.Id" />
-                                            <input type="hidden" name="returnUrl" value="/Admin/Nodes" />
-                                            <button type="submit" class="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
-                                                Switch
-                                            </button>
-                                        </form>
-                                    }
-                                    @{
-                                        var editJson = System.Text.Json.JsonSerializer.Serialize(new { id = c.Id, name = c.Name, slug = c.Slug, hypervisorType = (int)c.HypervisorType, location = c.Location ?? "", description = c.Description ?? "" });
-                                    }
-                                    <button type="button" data-item="@editJson" @@click="openEdit($el)"
-                                            class="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium transition-colors duration-150 cursor-pointer">
-                                        Edit
+                                    <a href="/Clusters/@c.Id"
+                                       class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition-colors duration-150 cursor-pointer">
+                                        Open
+                                    </a>
+                                    <form action="/Clusters/SyncVms" method="post" class="inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="clusterId" value="@c.Id" />
+                                        <input type="hidden" name="returnUrl" value="/Clusters" />
+                                        <button type="submit" title="Sync &amp; Import VMs" aria-label="Sync cluster"
+                                                class="w-9 h-9 inline-flex items-center justify-center rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 transition-colors duration-150 cursor-pointer">
+                                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
+                                        </button>
+                                    </form>
+                                    <button type="button" data-item="@editJson" @@click="openEdit($el)" title="Edit cluster" aria-label="Edit cluster"
+                                            class="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition-colors duration-150 cursor-pointer">
+                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" /></svg>
                                     </button>
-                                    <form asp-action="ToggleCluster" method="post" class="inline">
+                                    <form action="/Clusters/Toggle" method="post" class="inline">
+                                        @Html.AntiForgeryToken()
                                         <input type="hidden" name="id" value="@c.Id" />
-                                        <button type="submit" class="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 font-medium transition-colors duration-150 cursor-pointer">
-                                            @(c.IsActive ? "Disable" : "Enable")
+                                        <button type="submit" title="@(c.IsActive ? "Disable cluster" : "Enable cluster")" aria-label="@(c.IsActive ? "Disable cluster" : "Enable cluster")"
+                                                class="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 @(c.IsActive ? "text-slate-500 hover:text-rose-600" : "text-emerald-600 hover:bg-emerald-50") transition-colors duration-150 cursor-pointer">
+                                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0" /><line x1="12" y1="2" x2="12" y2="12" /></svg>
                                         </button>
                                     </form>
                                 </div>
                             </td>
                         </tr>
                     }
+                    <tr id="cluster-empty-filter" class="hidden">
+                        <td colspan="8" class="px-5 py-10 text-center text-sm text-slate-500">No clusters match your search.</td>
+                    </tr>
                 </tbody>
             </table>
         </div>
@@ -128,47 +187,41 @@
                  x-transition:leave-start="translate-x-0"
                  x-transition:leave-end="translate-x-full"
                  class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
-                <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                    <h2 id="add-cluster-title" class="text-sm font-bold text-slate-900">Create Cluster Tenant</h2>
-                    <button type="button" @@click="drawerOpen = false" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
-                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 id="add-cluster-title" class="text-base font-bold text-slate-900">Create Cluster</h2>
+                    <button type="button" @@click="drawerOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
                     </button>
                 </div>
 
-                <form asp-action="CreateCluster" method="post" class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
-                    <p class="text-slate-500">Each cluster operates as an isolated UI tenant with its own nodes, VMs, IP pools, and OS templates.</p>
-
+                <form action="/Clusters/Create" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+                    @Html.AntiForgeryToken()
                     <div>
-                        <label class="block font-medium text-slate-700 mb-1">Cluster name</label>
-                        <input name="name" required class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Production Cluster BKK" />
+                        <label class="block font-semibold text-slate-700 mb-1.5">Cluster name</label>
+                        <input name="name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Production Cluster BKK" />
                     </div>
                     <div>
-                        <label class="block font-medium text-slate-700 mb-1">Hypervisor platform</label>
-                        <select name="hypervisorType" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                        <label class="block font-semibold text-slate-700 mb-1.5">Hypervisor platform</label>
+                        <select name="hypervisorType" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
                             <option value="@HypervisorType.Proxmox">Proxmox VE (KVM)</option>
                             <option value="@HypervisorType.HyperV">Microsoft Hyper-V (Standalone / Failover Cluster)</option>
                         </select>
                     </div>
                     <div>
-                        <label class="block font-medium text-slate-700 mb-1">Slug</label>
-                        <input name="slug" required class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="prod-bkk" />
+                        <label class="block font-semibold text-slate-700 mb-1.5">Slug</label>
+                        <input name="slug" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="prod-bkk" />
                     </div>
                     <div>
-                        <label class="block font-medium text-slate-700 mb-1">Location / Datacenter</label>
-                        <input name="location" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Bangkok DC-01" />
+                        <label class="block font-semibold text-slate-700 mb-1.5">Location / Datacenter</label>
+                        <input name="location" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Bangkok DC-01" />
                     </div>
                     <div>
-                        <label class="block font-medium text-slate-700 mb-1">Description</label>
-                        <input name="description" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Isolated Proxmox VE cluster" />
+                        <label class="block font-semibold text-slate-700 mb-1.5">Description</label>
+                        <input name="description" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Cluster description" />
                     </div>
-
-                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
-                        <button type="button" @@click="drawerOpen = false" class="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">
-                            Cancel
-                        </button>
-                        <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
-                            Create Cluster
-                        </button>
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                        <button type="button" @@click="drawerOpen = false" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">Create Cluster</button>
                     </div>
                 </form>
             </div>
@@ -187,44 +240,53 @@
                  x-transition:leave-start="translate-x-0"
                  x-transition:leave-end="translate-x-full"
                  class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
-                <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                    <h2 id="edit-cluster-title" class="text-sm font-bold text-slate-900">Edit Cluster Tenant</h2>
-                    <button type="button" @@click="editOpen = false" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
-                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 id="edit-cluster-title" class="text-base font-bold text-slate-900">Edit Cluster</h2>
+                    <button type="button" @@click="editOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
                     </button>
                 </div>
 
-                <form asp-action="EditCluster" method="post" class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+                <form action="/Clusters/Edit" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+                    @Html.AntiForgeryToken()
                     <input type="hidden" name="id" :value="editItem.id" />
                     <div>
-                        <label class="block font-medium text-slate-700 mb-1">Cluster name</label>
-                        <input name="name" :value="editItem.name" required class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        <label class="block font-semibold text-slate-700 mb-1.5">Cluster name</label>
+                        <input name="name" :value="editItem.name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                     </div>
                     <div>
-                        <label class="block font-medium text-slate-700 mb-1">Hypervisor platform</label>
-                        <select name="hypervisorType" :value="editItem.hypervisorType" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                        <label class="block font-semibold text-slate-700 mb-1.5">Hypervisor platform</label>
+                        <select name="hypervisorType" :value="editItem.hypervisorType" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
                             <option value="0">Proxmox VE (KVM)</option>
                             <option value="1">Microsoft Hyper-V (Standalone / Failover Cluster)</option>
                         </select>
                     </div>
                     <div>
-                        <label class="block font-medium text-slate-700 mb-1">Slug</label>
-                        <input name="slug" :value="editItem.slug" required class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        <label class="block font-semibold text-slate-700 mb-1.5">Slug</label>
+                        <input name="slug" :value="editItem.slug" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                     </div>
                     <div>
-                        <label class="block font-medium text-slate-700 mb-1">Location / Datacenter</label>
-                        <input name="location" :value="editItem.location" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        <label class="block font-semibold text-slate-700 mb-1.5">Location / Datacenter</label>
+                        <input name="location" :value="editItem.location" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                     </div>
                     <div>
-                        <label class="block font-medium text-slate-700 mb-1">Description</label>
-                        <input name="description" :value="editItem.description" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        <label class="block font-semibold text-slate-700 mb-1.5">Description</label>
+                        <input name="description" :value="editItem.description" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                     </div>
-                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
-                        <button type="button" @@click="editOpen = false" class="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
-                        <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">Save Changes</button>
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                        <button type="button" @@click="editOpen = false" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">Save Changes</button>
                     </div>
                 </form>
             </div>
         </div>
     </div>
 </div>
+
+@section Scripts {
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    window.eazyFilterTable('cluster-search', '.cluster-row', 'cluster-empty-filter');
+});
+</script>
+}

@@ -2,6 +2,7 @@
 @using EazyHost.Core.Enums
 @{
     ViewData["Title"] = "Virtual Machines";
+    var isAdmin = User.IsInRole("Admin");
 
     var totalOwned = Model.OwnedVms.Count;
     var totalShared = Model.SharedWithMe.Count;
@@ -28,16 +29,23 @@
     };
 }
 
-<div class="w-full px-4 sm:px-6 py-6 space-y-5">
+<div class="w-full px-5 sm:px-7 py-6 space-y-6">
     <!-- Page Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-            <h1 class="text-lg font-bold text-slate-900 tracking-tight">Virtual Machines</h1>
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="2" y="3" width="20" height="14" rx="2" />
+                    <line x1="8" y1="21" x2="16" y2="21" />
+                    <line x1="12" y1="17" x2="12" y2="21" />
+                </svg>
+            </div>
+            <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Virtual Machines</h1>
         </div>
-        <div class="flex items-center gap-2">
-            <a asp-action="Deploy"
-               class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors duration-150 cursor-pointer">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <div class="flex items-center gap-2.5">
+            <a href="/Vms/Deploy"
+               class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <line x1="12" y1="5" x2="12" y2="19" />
                     <line x1="5" y1="12" x2="19" y2="12" />
                 </svg>
@@ -46,86 +54,105 @@
         </div>
     </div>
 
-    <!-- Compact Summary Strip -->
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div class="bg-white rounded-xl border border-slate-200 px-4 py-3">
-            <div class="text-xs font-medium text-slate-500">Total VMs</div>
-            <div class="mt-1 text-xl font-bold text-slate-900 tabular-nums">@totalAll</div>
-        </div>
-        <div class="bg-white rounded-xl border border-slate-200 px-4 py-3">
-            <div class="flex items-center gap-1.5 text-xs font-medium text-slate-500">
-                <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Running
+    <!-- Summary Strip with Tinted Icon Tiles -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3">
+            <div>
+                <div class="text-sm font-medium text-slate-500">Total VMs</div>
+                <div class="mt-1 text-3xl font-bold text-slate-900 tabular-nums">@totalAll</div>
             </div>
-            <div class="mt-1 text-xl font-bold text-emerald-700 tabular-nums">@totalRunning</div>
-        </div>
-        <div class="bg-white rounded-xl border border-slate-200 px-4 py-3">
-            <div class="flex items-center gap-1.5 text-xs font-medium text-slate-500">
-                <span class="w-2 h-2 rounded-full bg-slate-400"></span> Stopped
+            <div class="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></svg>
             </div>
-            <div class="mt-1 text-xl font-bold text-slate-700 tabular-nums">@totalStopped</div>
         </div>
-        <div class="bg-white rounded-xl border border-slate-200 px-4 py-3">
-            <div class="text-xs font-medium text-slate-500">Shared with me</div>
-            <div class="mt-1 text-xl font-bold text-blue-600 tabular-nums">@totalShared</div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3">
+            <div>
+                <div class="text-sm font-medium text-slate-500">Running</div>
+                <div class="mt-1 text-3xl font-bold text-emerald-700 tabular-nums">@totalRunning</div>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3" /></svg>
+            </div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3">
+            <div>
+                <div class="text-sm font-medium text-slate-500">Stopped</div>
+                <div class="mt-1 text-3xl font-bold text-slate-700 tabular-nums">@totalStopped</div>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
+            </div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3">
+            <div>
+                <div class="text-sm font-medium text-slate-500">Clusters</div>
+                <div class="mt-1 text-3xl font-bold text-blue-600 tabular-nums">@Model.Clusters.Count</div>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" /><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" /></svg>
+            </div>
         </div>
     </div>
 
-    <!-- Single Primary Data Table -->
+    <!-- Unified Single Primary Data Table -->
     <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <!-- Toolbar -->
-        <div class="px-4 py-3 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <!-- Segmented Ownership Filter -->
-            <div class="inline-flex items-center rounded-lg bg-slate-100 p-0.5 text-xs font-medium self-start" role="tablist" aria-label="Filter by ownership">
-                <button type="button" data-scope="all"
-                        class="scope-tab px-3 py-1.5 rounded-md bg-white text-blue-700 font-semibold shadow-sm transition-colors duration-150 cursor-pointer">
-                    All <span class="ml-1 text-[11px] text-slate-400 tabular-nums">@totalAll</span>
+        <div class="px-5 py-4 border-b border-slate-200 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+            <div class="inline-flex items-center rounded-xl bg-slate-100 p-1 text-sm font-medium self-start" role="tablist" aria-label="Filter by hypervisor">
+                <button type="button" data-hv="all"
+                        class="hv-tab inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white text-blue-700 font-semibold shadow-sm transition-colors duration-150 cursor-pointer">
+                    All <span class="text-[13px] text-slate-400 tabular-nums">@totalAll</span>
                 </button>
-                <button type="button" data-scope="owned"
-                        class="scope-tab px-3 py-1.5 rounded-md text-slate-600 hover:text-slate-900 transition-colors duration-150 cursor-pointer">
-                    Owned <span class="ml-1 text-[11px] text-slate-400 tabular-nums">@totalOwned</span>
+                <button type="button" data-hv="proxmox"
+                        class="hv-tab inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-slate-600 hover:text-slate-900 transition-colors duration-150 cursor-pointer">
+                    @UiIconHelper.HypervisorIcon(HypervisorType.Proxmox, "w-4 h-4")
+                    Proxmox VE
                 </button>
-                <button type="button" data-scope="shared"
-                        class="scope-tab px-3 py-1.5 rounded-md text-slate-600 hover:text-slate-900 transition-colors duration-150 cursor-pointer">
-                    Shared <span class="ml-1 text-[11px] text-slate-400 tabular-nums">@totalShared</span>
+                <button type="button" data-hv="hyperv"
+                        class="hv-tab inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-slate-600 hover:text-slate-900 transition-colors duration-150 cursor-pointer">
+                    @UiIconHelper.HypervisorIcon(HypervisorType.HyperV, "w-4 h-4")
+                    Hyper-V
                 </button>
             </div>
 
-            <!-- Search & Status Filter -->
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2.5">
                 <div class="relative flex-1 sm:flex-initial">
-                    <svg class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <circle cx="11" cy="11" r="8" />
                         <line x1="21" y1="21" x2="16.65" y2="16.65" />
                     </svg>
-                    <input id="vm-search" type="search" placeholder="Search hostname, VMID, IP, node..."
-                           class="w-full sm:w-64 rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none transition-colors duration-150" />
+                    <input id="vm-search" type="search" placeholder="Search hostname, ID, IP, cluster..."
+                           class="w-full sm:w-72 rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                 </div>
+                <select id="vm-cluster-filter" aria-label="Filter by cluster"
+                        class="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                    <option value="">All clusters</option>
+                    @foreach (var c in Model.Clusters)
+                    {
+                        <option value="@c.Id">@c.Name (@(c.HypervisorType == HypervisorType.HyperV ? "Hyper-V" : "Proxmox"))</option>
+                    }
+                </select>
                 <select id="vm-status-filter" aria-label="Filter by status"
-                        class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                        class="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
                     <option value="">All statuses</option>
                     <option value="running">Running</option>
                     <option value="stopped">Stopped</option>
                     <option value="provisioning">Provisioning</option>
                     <option value="error">Error</option>
                 </select>
-                <span id="visible-count-label" class="text-[11px] text-slate-500 tabular-nums"></span>
+                <span id="visible-count-label" class="text-[13px] font-medium text-slate-500 tabular-nums"></span>
             </div>
         </div>
 
         @if (totalAll == 0)
         {
-            <div class="px-6 py-12 text-center">
-                <div class="w-10 h-10 mx-auto rounded-lg bg-slate-100 text-slate-400 flex items-center justify-center">
-                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="2" y="3" width="20" height="14" rx="2" />
-                        <line x1="8" y1="21" x2="16" y2="21" />
-                        <line x1="12" y1="17" x2="12" y2="21" />
-                    </svg>
-                </div>
-                <h2 class="mt-3 text-sm font-semibold text-slate-900">No virtual machines yet</h2>
-                <p class="mt-1 text-xs text-slate-500">Deploy your first KVM instance to get started.</p>
-                <div class="mt-4">
-                    <a asp-action="Deploy" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors duration-150 cursor-pointer">
+            <div class="px-6 py-14 text-center">
+                <img src="~/images/empty-cluster.jpg" alt="No virtual machines" class="w-48 h-36 object-contain mx-auto mb-4" />
+                <h2 class="text-lg font-semibold text-slate-900">No virtual machines yet</h2>
+                <p class="mt-1.5 text-sm text-slate-500">Deploy your first instance or sync existing VMs from Clusters.</p>
+                <div class="mt-5">
+                    <a href="/Vms/Deploy" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                         Deploy VM
                     </a>
                 </div>
@@ -134,87 +161,115 @@
         else
         {
             <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-slate-200 text-xs">
-                    <thead class="bg-slate-50 text-slate-500 text-[11px] font-semibold">
+                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                    <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
                         <tr>
-                            <th class="px-4 py-2.5 text-left w-20">VMID</th>
-                            <th class="px-4 py-2.5 text-left">Hostname</th>
-                            <th class="px-4 py-2.5 text-left">Status</th>
-                            <th class="px-4 py-2.5 text-left">Node</th>
-                            <th class="px-4 py-2.5 text-left">IPv4</th>
-                            <th class="px-4 py-2.5 text-left">Profile &amp; Specs</th>
-                            <th class="px-4 py-2.5 text-left">Access</th>
-                            <th class="px-4 py-2.5 text-right">Actions</th>
+                            <th class="px-5 py-3 text-left w-28">ID</th>
+                            <th class="px-5 py-3 text-left">Virtual Machine</th>
+                            <th class="px-5 py-3 text-left">Cluster / Host</th>
+                            <th class="px-5 py-3 text-left">Status</th>
+                            <th class="px-5 py-3 text-left">IPv4</th>
+                            <th class="px-5 py-3 text-left">Specs</th>
+                            <th class="px-5 py-3 text-right">Actions</th>
                         </tr>
                     </thead>
                     <tbody id="vm-tbody" class="divide-y divide-slate-100 bg-white">
                         @foreach (var vm in Model.OwnedVms)
                         {
-                            var searchText = $"{vm.ProxmoxVmId} {vm.Hostname} {vm.ProxmoxNode.NodeName} {vm.AssignedIp?.Address} {vm.VmPlan.Name} owned".ToLowerInvariant();
+                            var hvKey = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV ? "hyperv" : "proxmox";
+                            var cluster = vm.ProxmoxNode.ProxmoxCluster;
+                            var searchText = $"{vm.ProxmoxVmId} {vm.ExternalVmId} {vm.Hostname} {vm.OsTemplate?.Name} {cluster?.Name} {vm.ProxmoxNode.NodeName} {vm.AssignedIp?.Address} {vm.VmPlan.Name}".ToLowerInvariant();
                             <tr class="vm-row hover:bg-slate-50/80 transition-colors duration-150"
-                                data-scope="owned"
+                                data-hv="@hvKey"
+                                data-cluster="@(cluster?.Id ?? 0)"
                                 data-search="@searchText"
                                 data-status="@vm.Status.ToString().ToLowerInvariant()">
-                                <td class="px-4 py-2.5 font-mono font-medium text-slate-600 tabular-nums whitespace-nowrap">
+                                <td class="px-5 py-3.5 font-mono text-[13px] font-medium text-slate-600 tabular-nums whitespace-nowrap">
                                     @(vm.ProxmoxVmId?.ToString() ?? (vm.ExternalVmId != null ? vm.ExternalVmId[..Math.Min(8, vm.ExternalVmId.Length)] : "—"))
                                 </td>
-                                <td class="px-4 py-2.5 whitespace-nowrap">
-                                    <div class="flex items-center gap-2">
-                                        <a asp-action="Details" asp-route-id="@vm.Id" class="font-semibold text-slate-900 hover:text-blue-600 transition-colors duration-150 cursor-pointer">
-                                            @vm.Hostname
-                                        </a>
-                                        @if (vm.IsImported)
-                                        {
-                                            <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-medium">Imported</span>
-                                        }
+                                <td class="px-5 py-3.5 whitespace-nowrap">
+                                    <div class="flex items-center gap-3">
+                                        @UiIconHelper.OsIcon(vm.OsTemplate?.Name, "w-9 h-9")
+                                        <div class="min-w-0">
+                                            <div class="flex items-center gap-2">
+                                                <a href="/Vms/@vm.Id" class="font-semibold text-slate-900 hover:text-blue-600 hover:underline transition-colors duration-150 cursor-pointer">
+                                                    @vm.Hostname
+                                                </a>
+                                                @if (vm.IsImported)
+                                                {
+                                                    <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-xs font-medium">Imported</span>
+                                                }
+                                            </div>
+                                            <div class="text-[13px] text-slate-500">@(vm.OsTemplate?.Name ?? "Virtual Machine")</div>
+                                        </div>
                                     </div>
                                 </td>
-                                <td class="px-4 py-2.5 whitespace-nowrap">
-                                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold border @StatusBadge(vm.Status)">
+                                <td class="px-5 py-3.5 whitespace-nowrap">
+                                    <div class="flex items-center gap-2">
+                                        @UiIconHelper.HypervisorIcon(vm.ProxmoxNode.HypervisorType, "w-4 h-4")
+                                        <div>
+                                            @if (cluster != null && isAdmin)
+                                            {
+                                                <a href="/Clusters/@cluster.Id" class="font-semibold text-blue-600 hover:underline cursor-pointer block leading-tight">@cluster.Name</a>
+                                            }
+                                            else
+                                            {
+                                                <span class="font-medium text-slate-800 block leading-tight">@(cluster?.Name ?? "—")</span>
+                                            }
+                                            @if (isAdmin)
+                                            {
+                                                var nodeUrl = cluster != null ? $"/Clusters/{cluster.Id}/Nodes/{vm.ProxmoxNodeId}" : $"/Nodes/{vm.ProxmoxNodeId}";
+                                                <a href="@nodeUrl" class="text-[13px] font-mono text-slate-500 hover:text-blue-600 hover:underline cursor-pointer">@vm.ProxmoxNode.NodeName</a>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-[13px] font-mono text-slate-500">@vm.ProxmoxNode.NodeName</span>
+                                            }
+                                        </div>
+                                    </div>
+                                </td>
+                                <td class="px-5 py-3.5 whitespace-nowrap">
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @StatusBadge(vm.Status)">
                                         <span class="w-1.5 h-1.5 rounded-full @StatusDot(vm.Status)"></span>
                                         @vm.Status
                                     </span>
                                 </td>
-                                <td class="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">@vm.ProxmoxNode.NodeName</td>
-                                <td class="px-4 py-2.5 font-mono text-slate-700 tabular-nums whitespace-nowrap">@(vm.AssignedIp?.Address ?? "—")</td>
-                                <td class="px-4 py-2.5 whitespace-nowrap">
-                                    <span class="font-medium text-slate-800">@vm.VmPlan.Name</span>
-                                    <span class="text-slate-500 ml-1 tabular-nums">@vm.VmPlan.CpuCores vCPU / @(vm.VmPlan.MemoryMb / 1024) GB / @(vm.VmPlan.DiskGb) GB</span>
-                                </td>
-                                <td class="px-4 py-2.5 whitespace-nowrap">
-                                    @if (vm.Shares.Any())
+                                <td class="px-5 py-3.5 font-mono text-slate-800 tabular-nums whitespace-nowrap">
+                                    @if (vm.AssignedIp != null)
                                     {
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-medium text-[11px]">
-                                            Owner &middot; +@vm.Shares.Count
-                                        </span>
+                                        <button type="button" onclick="eazyCopy('@vm.AssignedIp.Address', this)" title="Click to copy IPv4"
+                                                class="inline-flex items-center gap-1.5 hover:text-blue-600 cursor-pointer">
+                                            <span>@vm.AssignedIp.Address</span>
+                                            <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                                        </button>
                                     }
                                     else
                                     {
-                                        <span class="text-slate-500">Owner</span>
+                                        <span class="text-slate-400">—</span>
                                     }
                                 </td>
-                                <td class="px-4 py-2.5 text-right whitespace-nowrap">
+                                <td class="px-5 py-3.5 whitespace-nowrap">
+                                    <div class="font-semibold text-slate-900">@vm.VmPlan.Name</div>
+                                    <div class="text-[13px] text-slate-500 tabular-nums">@vm.VmPlan.CpuCores vCPU &middot; @(vm.VmPlan.MemoryMb / 1024) GB</div>
+                                </td>
+                                <td class="px-5 py-3.5 text-right whitespace-nowrap">
                                     <div class="inline-flex items-center gap-1.5">
-                                        @if (vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV && !string.IsNullOrWhiteSpace(vm.ExternalVmId) && vm.Status == VmStatus.Running)
+                                        @if (hvKey == "hyperv" && !string.IsNullOrWhiteSpace(vm.ExternalVmId) && vm.Status == VmStatus.Running)
                                         {
-                                            <a asp-action="DownloadRdp" asp-route-id="@vm.Id" asp-route-mode="vmconnect"
-                                               class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium transition-colors duration-150 cursor-pointer">
-                                                RDP
+                                            <a href="/Vms/@vm.Id/Rdp?mode=vmconnect" title="Download VMConnect (.rdp)" aria-label="VMConnect RDP"
+                                               class="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors duration-150 cursor-pointer">
+                                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></svg>
                                             </a>
                                         }
                                         else if (vm.ProxmoxVmId.HasValue && vm.Status == VmStatus.Running)
                                         {
-                                            <a asp-action="Console" asp-route-id="@vm.Id" target="_blank"
-                                               class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium transition-colors duration-150 cursor-pointer">
-                                                <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                                    <polyline points="4 17 10 11 4 5" />
-                                                    <line x1="12" y1="19" x2="20" y2="19" />
-                                                </svg>
-                                                Console
+                                            <a href="/Vms/@vm.Id/Console" target="_blank" title="Open Web Console" aria-label="Web Console"
+                                               class="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors duration-150 cursor-pointer">
+                                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" /></svg>
                                             </a>
                                         }
-                                        <a asp-action="Details" asp-route-id="@vm.Id"
-                                           class="inline-flex items-center px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
+                                        <a href="/Vms/@vm.Id"
+                                           class="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition-colors duration-150 cursor-pointer">
                                             Manage
                                         </a>
                                     </div>
@@ -225,62 +280,70 @@
                         @foreach (var share in Model.SharedWithMe)
                         {
                             var vm = share.VirtualMachine;
-                            var searchText = $"{vm.ProxmoxVmId} {vm.Hostname} {vm.ProxmoxNode.NodeName} {vm.User.FullName} {vm.User.Email} {vm.AssignedIp?.Address} {vm.VmPlan.Name} shared".ToLowerInvariant();
+                            var hvKey = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV ? "hyperv" : "proxmox";
+                            var cluster = vm.ProxmoxNode.ProxmoxCluster;
+                            var searchText = $"{vm.ProxmoxVmId} {vm.ExternalVmId} {vm.Hostname} {vm.OsTemplate?.Name} {cluster?.Name} {vm.ProxmoxNode.NodeName} {vm.AssignedIp?.Address} {vm.VmPlan.Name} shared".ToLowerInvariant();
                             <tr class="vm-row hover:bg-slate-50/80 transition-colors duration-150"
-                                data-scope="shared"
+                                data-hv="@hvKey"
+                                data-cluster="@(cluster?.Id ?? 0)"
                                 data-search="@searchText"
                                 data-status="@vm.Status.ToString().ToLowerInvariant()">
-                                <td class="px-4 py-2.5 font-mono font-medium text-slate-600 tabular-nums whitespace-nowrap">
+                                <td class="px-5 py-3.5 font-mono text-[13px] font-medium text-slate-600 tabular-nums whitespace-nowrap">
                                     @(vm.ProxmoxVmId?.ToString() ?? (vm.ExternalVmId != null ? vm.ExternalVmId[..Math.Min(8, vm.ExternalVmId.Length)] : "—"))
                                 </td>
-                                <td class="px-4 py-2.5 whitespace-nowrap">
-                                    <div class="flex items-center gap-2">
-                                        <a asp-action="Details" asp-route-id="@vm.Id" class="font-semibold text-slate-900 hover:text-blue-600 transition-colors duration-150 cursor-pointer">
-                                            @vm.Hostname
-                                        </a>
-                                        <span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold">Shared</span>
+                                <td class="px-5 py-3.5 whitespace-nowrap">
+                                    <div class="flex items-center gap-3">
+                                        @UiIconHelper.OsIcon(vm.OsTemplate?.Name, "w-9 h-9")
+                                        <div>
+                                            <div class="flex items-center gap-2">
+                                                <a href="/Vms/@vm.Id" class="font-semibold text-slate-900 hover:text-blue-600 hover:underline cursor-pointer">@vm.Hostname</a>
+                                                <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold">Shared (@share.Permission)</span>
+                                            </div>
+                                            <div class="text-[13px] text-slate-500">@(vm.OsTemplate?.Name ?? "Virtual Machine")</div>
+                                        </div>
                                     </div>
                                 </td>
-                                <td class="px-4 py-2.5 whitespace-nowrap">
-                                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold border @StatusBadge(vm.Status)">
+                                <td class="px-5 py-3.5 whitespace-nowrap">
+                                    <div class="flex items-center gap-2">
+                                        @UiIconHelper.HypervisorIcon(vm.ProxmoxNode.HypervisorType, "w-4 h-4")
+                                        <div>
+                                            <span class="font-medium text-slate-800 block leading-tight">@(cluster?.Name ?? "—")</span>
+                                            <span class="text-[13px] font-mono text-slate-500">@vm.ProxmoxNode.NodeName</span>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td class="px-5 py-3.5 whitespace-nowrap">
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @StatusBadge(vm.Status)">
                                         <span class="w-1.5 h-1.5 rounded-full @StatusDot(vm.Status)"></span>
                                         @vm.Status
                                     </span>
                                 </td>
-                                <td class="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">@vm.ProxmoxNode.NodeName</td>
-                                <td class="px-4 py-2.5 font-mono text-slate-700 tabular-nums whitespace-nowrap">@(vm.AssignedIp?.Address ?? "—")</td>
-                                <td class="px-4 py-2.5 whitespace-nowrap">
-                                    <span class="font-medium text-slate-800">@vm.VmPlan.Name</span>
-                                    <span class="text-slate-500 ml-1 tabular-nums">@vm.VmPlan.CpuCores vCPU / @(vm.VmPlan.MemoryMb / 1024) GB</span>
+                                <td class="px-5 py-3.5 font-mono text-slate-800 tabular-nums whitespace-nowrap">
+                                    @if (vm.AssignedIp != null)
+                                    {
+                                        <button type="button" onclick="eazyCopy('@vm.AssignedIp.Address', this)" title="Click to copy IPv4"
+                                                class="inline-flex items-center gap-1.5 hover:text-blue-600 cursor-pointer">
+                                            <span>@vm.AssignedIp.Address</span>
+                                            <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-slate-400">—</span>
+                                    }
                                 </td>
-                                <td class="px-4 py-2.5 whitespace-nowrap">
-                                    <span class="font-medium text-slate-700">@share.Permission</span>
-                                    <span class="text-slate-400 ml-1">(@vm.User.FullName)</span>
+                                <td class="px-5 py-3.5 whitespace-nowrap">
+                                    <div class="font-semibold text-slate-900">@vm.VmPlan.Name</div>
+                                    <div class="text-[13px] text-slate-500 tabular-nums">@vm.VmPlan.CpuCores vCPU &middot; @(vm.VmPlan.MemoryMb / 1024) GB</div>
                                 </td>
-                                <td class="px-4 py-2.5 text-right whitespace-nowrap">
-                                    <div class="inline-flex items-center gap-1.5">
-                                        @if (vm.ProxmoxVmId.HasValue && vm.Status == VmStatus.Running && share.Permission != VmSharePermission.Viewer)
-                                        {
-                                            <a asp-action="Console" asp-route-id="@vm.Id" target="_blank"
-                                               class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium transition-colors duration-150 cursor-pointer">
-                                                <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                                    <polyline points="4 17 10 11 4 5" />
-                                                    <line x1="12" y1="19" x2="20" y2="19" />
-                                                </svg>
-                                                Console
-                                            </a>
-                                        }
-                                        <a asp-action="Details" asp-route-id="@vm.Id"
-                                           class="inline-flex items-center px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
-                                            Open
-                                        </a>
-                                    </div>
+                                <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                    <a href="/Vms/@vm.Id" class="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm cursor-pointer">Open</a>
                                 </td>
                             </tr>
                         }
 
                         <tr id="vm-empty-filter-row" class="hidden">
-                            <td colspan="8" class="px-4 py-10 text-center text-xs text-slate-500">
+                            <td colspan="7" class="px-5 py-10 text-center text-sm text-slate-500">
                                 No virtual machines match your current filter.
                             </td>
                         </tr>
@@ -294,44 +357,47 @@
 @section Scripts {
 <script>
 const searchInput = document.getElementById('vm-search');
+const clusterSelect = document.getElementById('vm-cluster-filter');
 const statusSelect = document.getElementById('vm-status-filter');
-const scopeTabs = document.querySelectorAll('.scope-tab');
+const hvTabs = document.querySelectorAll('.hv-tab');
 const emptyRow = document.getElementById('vm-empty-filter-row');
-let activeScope = 'all';
+let activeHv = 'all';
 
 function filterRows() {
     const q = (searchInput?.value || '').trim().toLowerCase();
+    const cl = clusterSelect?.value || '';
     const st = (statusSelect?.value || '').toLowerCase();
     let visible = 0;
 
     document.querySelectorAll('.vm-row').forEach(row => {
-        const matchScope = activeScope === 'all' || row.dataset.scope === activeScope;
+        const matchHv = activeHv === 'all' || row.dataset.hv === activeHv;
+        const matchCl = !cl || row.dataset.cluster === cl;
         const matchQ = !q || row.dataset.search.includes(q);
         const matchSt = !st || row.dataset.status === st;
-        const show = matchScope && matchQ && matchSt;
+        const show = matchHv && matchCl && matchQ && matchSt;
         row.style.display = show ? '' : 'none';
         if (show) visible++;
     });
 
     if (emptyRow) emptyRow.classList.toggle('hidden', visible > 0);
     const lbl = document.getElementById('visible-count-label');
-    if (lbl) lbl.textContent = (q || st || activeScope !== 'all') ? `${visible} shown` : '';
+    if (lbl) lbl.textContent = (q || cl || st || activeHv !== 'all') ? `${visible} shown` : '';
 }
 
-scopeTabs.forEach(tab => {
+hvTabs.forEach(tab => {
     tab.addEventListener('click', () => {
-        activeScope = tab.dataset.scope;
-        scopeTabs.forEach(t => {
-            const isSelected = t === tab;
-            t.className = isSelected
-                ? 'scope-tab px-3 py-1.5 rounded-md bg-white text-blue-700 font-semibold shadow-sm transition-colors duration-150 cursor-pointer'
-                : 'scope-tab px-3 py-1.5 rounded-md text-slate-600 hover:text-slate-900 transition-colors duration-150 cursor-pointer';
+        activeHv = tab.dataset.hv;
+        hvTabs.forEach(t => {
+            t.className = t === tab
+                ? 'hv-tab inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white text-blue-700 font-semibold shadow-sm transition-colors duration-150 cursor-pointer'
+                : 'hv-tab inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-slate-600 hover:text-slate-900 transition-colors duration-150 cursor-pointer';
         });
         filterRows();
     });
 });
 
 searchInput?.addEventListener('input', filterRows);
+clusterSelect?.addEventListener('change', filterRows);
 statusSelect?.addEventListener('change', filterRows);
 </script>
 }

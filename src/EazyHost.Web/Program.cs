@@ -1,14 +1,11 @@
 using EazyHost.Core.Entities;
 using EazyHost.Infrastructure;
 using EazyHost.Infrastructure.Data;
-using EazyHost.Web.Services;
 using Microsoft.AspNetCore.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllersWithViews();
-builder.Services.AddHttpContextAccessor();
-builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddEazyHostInfrastructure(builder.Configuration);
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>

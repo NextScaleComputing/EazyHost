@@ -8,6 +8,7 @@ public class VmListViewModel
 {
     public List<VirtualMachine> OwnedVms { get; set; } = new();
     public List<VirtualMachineShare> SharedWithMe { get; set; } = new();
+    public List<ProxmoxCluster> Clusters { get; set; } = new();
 }
 
 public class WalletViewModel
@@ -19,6 +20,11 @@ public class WalletViewModel
 
 public class VmDeployViewModel
 {
+    [Required]
+    public int ClusterId { get; set; }
+
+    public int? ProxmoxNodeId { get; set; }
+
     [Required]
     public int VmPlanId { get; set; }
 
@@ -36,6 +42,7 @@ public class VmDeployViewModel
     public string? SshPublicKey { get; set; }
 
     public decimal UserBalance { get; set; }
+    public List<ProxmoxCluster> Clusters { get; set; } = new();
     public List<VmPlan> Plans { get; set; } = new();
     public List<OsTemplate> Templates { get; set; } = new();
 }

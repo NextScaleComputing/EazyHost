@@ -101,12 +101,17 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
         {
             e.Property(ip => ip.Address).HasMaxLength(45).IsRequired();
             e.Property(ip => ip.Gateway).HasMaxLength(45).IsRequired();
-            e.HasIndex(ip => new { ip.ProxmoxNodeId, ip.Address }).IsUnique();
+            e.HasIndex(ip => ip.Address).IsUnique();
+
+            e.HasOne(ip => ip.ProxmoxCluster)
+                .WithMany()
+                .HasForeignKey(ip => ip.ProxmoxClusterId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             e.HasOne(ip => ip.ProxmoxNode)
                 .WithMany(n => n.IpAddresses)
                 .HasForeignKey(ip => ip.ProxmoxNodeId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .OnDelete(DeleteBehavior.SetNull);
 
             e.HasOne(ip => ip.VirtualMachine)
                 .WithOne(vm => vm.AssignedIp)

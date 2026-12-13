@@ -4,6 +4,8 @@
     var vm = Model.Vm;
     var canPower = Model.IsOwnerOrAdmin || Model.MySharePermission is VmSharePermission.Operator or VmSharePermission.CoAdmin;
     var canRebuild = Model.IsOwnerOrAdmin || Model.MySharePermission == VmSharePermission.CoAdmin;
+    var isHyperV = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV;
+    var isProvisioned = isHyperV ? !string.IsNullOrWhiteSpace(vm.ExternalVmId) : vm.ProxmoxVmId.HasValue;
     ViewData["Title"] = vm.Hostname;
 
     string StatusBadge(VmStatus status) => status switch
@@ -15,60 +17,60 @@
     };
 }
 
-<div class="w-full px-4 sm:px-6 py-6 space-y-5" x-data="{ renameOpen: false }" @@keydown.escape.window="renameOpen = false">
+<div class="w-full px-5 sm:px-7 py-6 space-y-6" x-data="{ renameOpen: false }" @@keydown.escape.window="renameOpen = false">
     <!-- Top Header & Power Controls -->
-    <div class="bg-white rounded-xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div class="min-w-0">
-            <a asp-action="Index" class="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-blue-600 transition-colors duration-150 cursor-pointer">
-                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polyline points="15 18 9 12 15 6" />
-                </svg>
-                Virtual Machines
-            </a>
-            <div class="mt-1.5 flex flex-wrap items-center gap-2">
-                <h1 class="text-xl font-bold text-slate-900 tracking-tight truncate">@vm.Hostname</h1>
-                @if (Model.IsOwnerOrAdmin)
-                {
-                    <button type="button" @@click="renameOpen = true" title="Rename VM"
-                            class="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors duration-150 cursor-pointer" aria-label="Rename VM">
-                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M12 20h9" />
-                            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-                        </svg>
-                    </button>
-                }
-                <span id="vm-status-badge" class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold border @StatusBadge(vm.Status)">@vm.Status</span>
-                @if (!Model.IsOwnerOrAdmin && Model.MySharePermission.HasValue)
-                {
-                    <span class="px-2 py-0.5 rounded-md text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200">Shared (@Model.MySharePermission)</span>
-                }
-            </div>
-            <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-                <span>Owner: <strong class="text-slate-700 font-medium">@vm.User.FullName</strong></span>
-                <span class="text-slate-300">|</span>
-                <span>Profile: <strong class="text-slate-700 font-medium">@vm.VmPlan.Name</strong></span>
-                <span class="text-slate-300">|</span>
-                <span>Node: <strong class="font-mono text-slate-700 font-medium">@vm.ProxmoxNode.NodeName</strong></span>
+    <div class="bg-white rounded-xl border border-slate-200 p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div class="flex items-start gap-4 min-w-0">
+            @UiIconHelper.OsIcon(vm.OsTemplate?.Name, "w-12 h-12")
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <h1 class="text-2xl font-bold text-slate-900 tracking-tight truncate">@vm.Hostname</h1>
+                    @if (Model.IsOwnerOrAdmin)
+                    {
+                        <button type="button" @@click="renameOpen = true" title="Rename VM"
+                                class="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors duration-150 cursor-pointer" aria-label="Rename VM">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 20h9" />
+                                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                            </svg>
+                        </button>
+                    }
+                    <span id="vm-status-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @StatusBadge(vm.Status)">@vm.Status</span>
+                    @UiIconHelper.HypervisorBadge(vm.ProxmoxNode.HypervisorType)
+                    @if (!Model.IsOwnerOrAdmin && Model.MySharePermission.HasValue)
+                    {
+                        <span class="px-2.5 py-0.5 rounded-md text-[13px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">Shared (@Model.MySharePermission)</span>
+                    }
+                </div>
+                <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
+                    <span>Owner: <strong class="text-slate-900 font-semibold">@vm.User.FullName</strong></span>
+                    <span class="text-slate-300">|</span>
+                    @if (vm.ProxmoxNode.ProxmoxCluster != null)
+                    {
+                        <span>Cluster: <a href="/Clusters/@vm.ProxmoxNode.ProxmoxCluster.Id" class="font-semibold text-blue-600 hover:underline">@vm.ProxmoxNode.ProxmoxCluster.Name</a></span>
+                        <span class="text-slate-300">|</span>
+                    }
+                    <span>Host: <a href="@(vm.ProxmoxNode.ProxmoxCluster != null ? $"/Clusters/{vm.ProxmoxNode.ProxmoxCluster.Id}/Nodes/{vm.ProxmoxNodeId}" : $"/Nodes/{vm.ProxmoxNodeId}")" class="font-mono font-semibold text-blue-600 hover:underline">@vm.ProxmoxNode.NodeName</a></span>
+                    <span class="text-slate-300">|</span>
+                    <span>Profile: <strong class="text-slate-900 font-semibold">@vm.VmPlan.Name</strong></span>
+                </div>
             </div>
         </div>
 
-        @{
-            var isHyperV = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV;
-            var isProvisioned = isHyperV ? !string.IsNullOrWhiteSpace(vm.ExternalVmId) : vm.ProxmoxVmId.HasValue;
-        }
         @if (isProvisioned && canPower)
         {
-            <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <div class="flex flex-wrap items-center gap-2.5 shrink-0">
                 @if (isHyperV)
                 {
                     <a asp-action="DownloadRdp" asp-route-id="@vm.Id" asp-route-mode="vmconnect"
-                       class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors duration-150 cursor-pointer">
+                       class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></svg>
                         VMConnect (.rdp)
                     </a>
                     @if (vm.AssignedIp != null)
                     {
                         <a asp-action="DownloadRdp" asp-route-id="@vm.Id" asp-route-mode="guest"
-                           class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors duration-150 cursor-pointer">
+                           class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors duration-150 cursor-pointer">
                             Guest RDP
                         </a>
                     }
@@ -76,8 +78,8 @@
                 else
                 {
                     <a asp-action="Console" asp-route-id="@vm.Id" target="_blank"
-                       class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors duration-150 cursor-pointer">
-                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                       class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <polyline points="4 17 10 11 4 5" />
                             <line x1="12" y1="19" x2="20" y2="19" />
                         </svg>
@@ -85,26 +87,38 @@
                     </a>
                 }
 
-                <div class="inline-flex items-center rounded-lg border border-slate-200 bg-white divide-x divide-slate-200 overflow-hidden">
+                <div class="inline-flex items-center rounded-xl border border-slate-200 bg-white divide-x divide-slate-200 overflow-hidden">
                     <form asp-action="Power" method="post" class="inline">
                         <input type="hidden" name="id" value="@vm.Id" />
                         <input type="hidden" name="action" value="@VmPowerAction.Start" />
-                        <button type="submit" class="px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 transition-colors duration-150 cursor-pointer">Start</button>
+                        <button type="submit" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 transition-colors duration-150 cursor-pointer">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3" /></svg>
+                            Start
+                        </button>
                     </form>
                     <form asp-action="Power" method="post" class="inline">
                         <input type="hidden" name="id" value="@vm.Id" />
                         <input type="hidden" name="action" value="@VmPowerAction.Reboot" />
-                        <button type="submit" class="px-3 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-50 transition-colors duration-150 cursor-pointer">Reboot</button>
+                        <button type="submit" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-semibold text-amber-700 hover:bg-amber-50 transition-colors duration-150 cursor-pointer">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></svg>
+                            Reboot
+                        </button>
                     </form>
                     <form asp-action="Power" method="post" class="inline">
                         <input type="hidden" name="id" value="@vm.Id" />
                         <input type="hidden" name="action" value="@VmPowerAction.Shutdown" />
-                        <button type="submit" class="px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors duration-150 cursor-pointer">Shutdown</button>
+                        <button type="submit" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors duration-150 cursor-pointer">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0" /><line x1="12" y1="2" x2="12" y2="12" /></svg>
+                            Shutdown
+                        </button>
                     </form>
                     <form asp-action="Power" method="post" class="inline">
                         <input type="hidden" name="id" value="@vm.Id" />
                         <input type="hidden" name="action" value="@VmPowerAction.Stop" />
-                        <button type="submit" class="px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 transition-colors duration-150 cursor-pointer">Force Stop</button>
+                        <button type="submit" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-semibold text-rose-700 hover:bg-rose-50 transition-colors duration-150 cursor-pointer">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
+                            Stop
+                        </button>
                     </form>
                 </div>
             </div>
@@ -113,69 +127,91 @@
 
     @if (!string.IsNullOrWhiteSpace(vm.LastError))
     {
-        <div class="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 text-xs text-rose-800">
-            <strong class="font-semibold">Last error:</strong> @vm.LastError
+        <div class="rounded-xl bg-rose-50 border border-rose-200 px-5 py-4 text-sm text-rose-800 flex items-center gap-3">
+            <svg class="w-5 h-5 text-rose-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+            <div><strong class="font-semibold">Last error:</strong> @vm.LastError</div>
         </div>
     }
 
-    <!-- Live Metrics + Connection Info -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+    <!-- Live Metrics (SVG Ring Gauges) + Connection Info -->
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <!-- Live Resource Monitor -->
-        <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 space-y-5">
-            <div class="flex items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold text-slate-900">Live resource monitor</h2>
-                <span id="stats-uptime" class="text-xs font-mono text-slate-500 tabular-nums">Polling live stats...</span>
+        <div class="xl:col-span-2 bg-white rounded-xl border border-slate-200 p-5 space-y-5">
+            <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <div class="flex items-center gap-2">
+                    <svg class="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" /></svg>
+                    <h2 class="text-base font-semibold text-slate-900">Live resource monitor</h2>
+                </div>
+                <span id="stats-uptime" class="text-sm font-mono text-slate-500 tabular-nums">Polling live stats...</span>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div class="rounded-lg bg-slate-50 border border-slate-200/80 p-3.5">
-                    <div class="flex items-center justify-between text-xs mb-2">
-                        <span class="font-medium text-slate-600">CPU usage (@vm.VmPlan.CpuCores vCPU)</span>
-                        <span id="stat-cpu-text" class="font-mono font-semibold text-slate-900 tabular-nums">--%</span>
-                    </div>
-                    <div class="w-full bg-slate-200/80 rounded-full h-2 overflow-hidden">
-                        <div id="stat-cpu-bar" class="bg-blue-600 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+                <div class="rounded-xl bg-slate-50/70 border border-slate-200/80 p-4 flex items-center gap-4">
+                    @UiIconHelper.RingGauge(0, "#2563eb", valueId: "stat-cpu-ring-text", circleId: "stat-cpu-ring", size: 80)
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
+                            <svg class="w-4 h-4 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" /></svg>
+                            <span>CPU usage</span>
+                        </div>
+                        <div id="stat-cpu-text" class="text-lg font-bold font-mono text-slate-900 mt-1 tabular-nums">--%</div>
+                        <div class="text-[13px] text-slate-500 mt-0.5 tabular-nums">@vm.VmPlan.CpuCores vCPU allocated</div>
                     </div>
                 </div>
 
-                <div class="rounded-lg bg-slate-50 border border-slate-200/80 p-3.5">
-                    <div class="flex items-center justify-between text-xs mb-2">
-                        <span class="font-medium text-slate-600">Memory usage</span>
-                        <span id="stat-ram-text" class="font-mono font-semibold text-slate-900 tabular-nums">-- / @(vm.VmPlan.MemoryMb / 1024) GB</span>
-                    </div>
-                    <div class="w-full bg-slate-200/80 rounded-full h-2 overflow-hidden">
-                        <div id="stat-ram-bar" class="bg-emerald-500 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+                <div class="rounded-xl bg-slate-50/70 border border-slate-200/80 p-4 flex items-center gap-4">
+                    @UiIconHelper.RingGauge(0, "#059669", valueId: "stat-ram-ring-text", circleId: "stat-ram-ring", size: 80)
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
+                            <svg class="w-4 h-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 19v-3M10 19v-3M14 19v-3M18 19v-3" /><rect x="3" y="6" width="18" height="10" rx="2" /></svg>
+                            <span>Memory usage</span>
+                        </div>
+                        <div id="stat-ram-text" class="text-base font-bold font-mono text-slate-900 mt-1 tabular-nums truncate">-- / @(vm.VmPlan.MemoryMb / 1024) GB</div>
+                        <div class="text-[13px] text-slate-500 mt-0.5 tabular-nums">@vm.VmPlan.DiskGb GB disk profile</div>
                     </div>
                 </div>
             </div>
 
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                <div class="rounded-lg border border-slate-200 px-3 py-2.5">
-                    <span class="text-[11px] text-slate-500 block">@(vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV ? "Hyper-V host" : "Proxmox node")</span>
-                    <strong class="mt-0.5 block font-mono font-semibold text-slate-900">@vm.ProxmoxNode.NodeName</strong>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                <div class="rounded-xl border border-slate-200 px-3.5 py-3">
+                    <span class="text-[13px] text-slate-500 block">@(isHyperV ? "Hyper-V host" : "Proxmox node")</span>
+                    <strong class="mt-1 block font-mono font-semibold text-slate-900 truncate">@vm.ProxmoxNode.NodeName</strong>
                 </div>
-                <div class="rounded-lg border border-slate-200 px-3 py-2.5">
-                    <span class="text-[11px] text-slate-500 block">@(vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV ? "Hyper-V GUID" : "Proxmox VMID")</span>
-                    <strong id="stat-vmid" class="mt-0.5 block font-mono font-semibold text-slate-900 tabular-nums truncate" title="@(vm.ExternalVmId ?? vm.ProxmoxVmId?.ToString())">@(vm.ProxmoxVmId?.ToString() ?? vm.ExternalVmId ?? "Pending")</strong>
+                <div class="rounded-xl border border-slate-200 px-3.5 py-3">
+                    <span class="text-[13px] text-slate-500 block">@(isHyperV ? "Hyper-V GUID" : "Proxmox VMID")</span>
+                    <strong id="stat-vmid" class="mt-1 block font-mono font-semibold text-slate-900 tabular-nums truncate" title="@(vm.ExternalVmId ?? vm.ProxmoxVmId?.ToString())">@(vm.ProxmoxVmId?.ToString() ?? vm.ExternalVmId ?? "Pending")</strong>
                 </div>
-                <div class="rounded-lg border border-slate-200 px-3 py-2.5">
-                    <span class="text-[11px] text-slate-500 block">Network in</span>
-                    <strong id="stat-netin" class="mt-0.5 block font-mono font-semibold text-slate-900 tabular-nums">--</strong>
+                <div class="rounded-xl border border-slate-200 px-3.5 py-3">
+                    <span class="text-[13px] text-slate-500 block">Network in</span>
+                    <strong id="stat-netin" class="mt-1 block font-mono font-semibold text-slate-900 tabular-nums">--</strong>
                 </div>
-                <div class="rounded-lg border border-slate-200 px-3 py-2.5">
-                    <span class="text-[11px] text-slate-500 block">Network out</span>
-                    <strong id="stat-netout" class="mt-0.5 block font-mono font-semibold text-slate-900 tabular-nums">--</strong>
+                <div class="rounded-xl border border-slate-200 px-3.5 py-3">
+                    <span class="text-[13px] text-slate-500 block">Network out</span>
+                    <strong id="stat-netout" class="mt-1 block font-mono font-semibold text-slate-900 tabular-nums">--</strong>
                 </div>
             </div>
         </div>
 
         <!-- Connection Details -->
-        <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4" x-data="{ copied: false }">
-            <h2 class="text-sm font-semibold text-slate-900">Connection details</h2>
-            <div class="space-y-3 text-xs">
+        <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div class="flex items-center gap-2 pb-3 border-b border-slate-100">
+                <svg class="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9" /><line x1="3.6" y1="9" x2="20.4" y2="9" /><line x1="3.6" y1="15" x2="20.4" y2="15" /></svg>
+                <h2 class="text-base font-semibold text-slate-900">Connection details</h2>
+            </div>
+            <div class="space-y-3 text-sm">
                 <div class="flex items-center justify-between py-2 border-b border-slate-100">
                     <span class="text-slate-500">Static IPv4</span>
-                    <span class="font-mono font-semibold text-slate-900 tabular-nums">@(vm.AssignedIp?.Address ?? "Allocating...")</span>
+                    @if (vm.AssignedIp != null)
+                    {
+                        <button type="button" onclick="eazyCopy('@vm.AssignedIp.Address', this)" title="Click to copy IPv4"
+                                class="inline-flex items-center gap-1.5 font-mono font-semibold text-slate-900 hover:text-blue-600 tabular-nums cursor-pointer">
+                            <span>@vm.AssignedIp.Address</span>
+                            <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                        </button>
+                    }
+                    else
+                    {
+                        <span class="font-mono text-slate-400">Unassigned</span>
+                    }
                 </div>
                 <div class="flex items-center justify-between py-2 border-b border-slate-100">
                     <span class="text-slate-500">Gateway / Subnet</span>
@@ -183,17 +219,17 @@
                 </div>
                 <div class="flex items-center justify-between py-2 border-b border-slate-100">
                     <span class="text-slate-500">Default user</span>
-                    <span class="font-mono text-slate-700">@vm.RootUsername</span>
+                    <span class="font-mono font-medium text-slate-800">@vm.RootUsername</span>
                 </div>
                 <div class="pt-1">
-                    <span class="text-slate-500 block mb-1.5">SSH command</span>
-                    <div class="flex items-center gap-2 bg-slate-900 text-slate-100 font-mono text-[11px] px-3 py-2 rounded-lg">
+                    <span class="text-slate-600 font-medium block mb-2">SSH command</span>
+                    <div class="flex items-center gap-2 bg-slate-900 text-slate-100 font-mono text-[13px] px-3.5 py-2.5 rounded-xl">
                         <code id="ssh-cmd" class="flex-1 truncate">ssh @vm.RootUsername@@@(vm.AssignedIp?.Address ?? "pending")</code>
                         <button type="button"
-                                @@click="navigator.clipboard.writeText(document.getElementById('ssh-cmd').textContent); copied = true; setTimeout(() => copied = false, 1800)"
-                                class="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-white text-[11px] font-sans font-medium transition-colors duration-150 cursor-pointer shrink-0">
-                            <span x-show="!copied">Copy</span>
-                            <span x-show="copied" x-cloak class="text-emerald-300">Copied</span>
+                                onclick="eazyCopy(document.getElementById('ssh-cmd').textContent, this)"
+                                title="Copy SSH command"
+                                class="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors duration-150 cursor-pointer shrink-0">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
                         </button>
                     </div>
                 </div>
@@ -205,21 +241,24 @@
     @if (Model.IsOwnerOrAdmin)
     {
         <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-            <h2 class="text-sm font-semibold text-slate-900">Shared access</h2>
+            <div class="flex items-center gap-2">
+                <svg class="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
+                <h2 class="text-base font-semibold text-slate-900">Shared access</h2>
+            </div>
 
-            <form asp-action="Share" method="post" class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
+            <form asp-action="Share" method="post" class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-sm">
                 <input type="hidden" name="id" value="@vm.Id" />
                 <input name="email" type="email" required
-                       class="sm:col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
+                       class="sm:col-span-2 rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
                        placeholder="User email (e.g. dev@company.local)" />
                 <select name="permission"
-                        class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                        class="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
                     <option value="@VmSharePermission.Viewer">Viewer (Stats only)</option>
                     <option value="@VmSharePermission.Operator" selected>Operator (Power &amp; Console)</option>
                     <option value="@VmSharePermission.CoAdmin">CoAdmin (Power, Console &amp; Rebuild)</option>
                 </select>
                 <button type="submit"
-                        class="py-2 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
+                        class="py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
                     Share VM
                 </button>
             </form>
@@ -229,16 +268,19 @@
                 <div class="divide-y divide-slate-100 border-t border-slate-200">
                     @foreach (var s in Model.Shares)
                     {
-                        <div class="py-2.5 flex items-center justify-between gap-3 text-xs">
-                            <div class="flex flex-wrap items-center gap-2 min-w-0">
+                        <div class="py-3 flex items-center justify-between gap-3 text-sm">
+                            <div class="flex flex-wrap items-center gap-3 min-w-0">
+                                <span class="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold inline-flex items-center justify-center shrink-0">
+                                    @UiIconHelper.Initials(s.SharedWithUser.FullName)
+                                </span>
                                 <span class="font-semibold text-slate-900">@s.SharedWithUser.FullName</span>
-                                <span class="text-slate-500 font-mono text-[11px]">@s.SharedWithUser.Email</span>
-                                <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-semibold text-[11px]">@s.Permission</span>
+                                <span class="text-slate-500 font-mono text-[13px]">@s.SharedWithUser.Email</span>
+                                <span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-semibold text-[13px]">@s.Permission</span>
                             </div>
                             <form asp-action="Unshare" method="post" class="shrink-0">
                                 <input type="hidden" name="id" value="@vm.Id" />
                                 <input type="hidden" name="targetUserId" value="@s.SharedWithUserId" />
-                                <button type="submit" class="text-xs font-medium text-rose-600 hover:text-rose-800 hover:underline cursor-pointer">Revoke</button>
+                                <button type="submit" class="text-sm font-semibold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer">Revoke</button>
                             </form>
                         </div>
                     }
@@ -250,28 +292,28 @@
     <!-- Rebuild OS & Danger Zone -->
     @if (canRebuild || Model.IsOwnerOrAdmin)
     {
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
             @if (canRebuild)
             {
-                <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5">
-                    <h2 class="text-sm font-semibold text-slate-900">OS reinstall / rebuild</h2>
-                    <p class="text-xs text-slate-500 mt-1">Re-image from a Cloud-Init template while retaining the static IPv4 address. All existing disk data will be erased.</p>
+                <div class="xl:col-span-2 bg-white rounded-xl border border-slate-200 p-5">
+                    <h2 class="text-base font-semibold text-slate-900">OS reinstall / rebuild</h2>
+                    <p class="text-sm text-slate-600 mt-1">Re-image from an OS template while retaining the static IPv4 address. All existing disk data will be erased.</p>
 
-                    <form asp-action="Rebuild" method="post" class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs"
+                    <form asp-action="Rebuild" method="post" class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm"
                           onsubmit="return confirm('Rebuild this VM? All data on its disk will be erased.');">
                         <input type="hidden" name="id" value="@vm.Id" />
                         <select name="osTemplateId"
-                                class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                class="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
                             @foreach (var t in Model.Templates)
                             {
-                                <option value="@t.Id" selected="@(t.Id == vm.OsTemplateId)">@t.Name (VMID @t.ProxmoxTemplateVmId)</option>
+                                <option value="@t.Id" selected="@(t.Id == vm.OsTemplateId)">@t.Name</option>
                             }
                         </select>
                         <input name="rootPassword" type="password" required minlength="8"
-                               class="rounded-lg border border-slate-300 px-3 py-2 text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
+                               class="rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
                                placeholder="New root password (min 8 chars)" />
                         <button type="submit"
-                                class="py-2 px-4 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
+                                class="py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
                             Rebuild OS
                         </button>
                     </form>
@@ -282,14 +324,14 @@
             {
                 <div class="bg-white rounded-xl border border-rose-200 p-5 flex flex-col justify-between gap-4">
                     <div>
-                        <h2 class="text-sm font-semibold text-rose-700">Danger zone</h2>
-                        <p class="text-xs text-slate-600 mt-1">Permanently destroy this VM on Proxmox and release its IPv4 address back to the pool.</p>
+                        <h2 class="text-base font-semibold text-rose-700">Danger zone</h2>
+                        <p class="text-sm text-slate-600 mt-1">Permanently destroy this VM on @(isHyperV ? "Hyper-V" : "Proxmox") and release its IPv4 address back to the pool.</p>
                     </div>
                     <form asp-action="Delete" method="post"
                           onsubmit="return confirm('Permanently destroy @vm.Hostname? This cannot be undone.');">
                         <input type="hidden" name="id" value="@vm.Id" />
                         <button type="submit"
-                                class="w-full py-2 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs transition-colors duration-150 cursor-pointer">
+                                class="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm transition-colors duration-150 cursor-pointer">
                             Destroy Virtual Machine
                         </button>
                     </form>
@@ -300,34 +342,34 @@
 
     <!-- Provisioning Activity -->
     <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-            <h2 class="text-sm font-semibold text-slate-900">Provisioning activity</h2>
-            <span class="text-[11px] text-slate-500 tabular-nums">@Model.RecentJobs.Count events</span>
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <h2 class="text-base font-semibold text-slate-900">Provisioning activity</h2>
+            <span class="text-[13px] text-slate-500 tabular-nums">@Model.RecentJobs.Count events</span>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-xs">
-                <thead class="bg-slate-50 text-slate-500 text-[11px] font-semibold">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
                     <tr>
-                        <th class="px-5 py-2.5 text-left">Type</th>
-                        <th class="px-5 py-2.5 text-left">Status</th>
-                        <th class="px-5 py-2.5 text-left">Task / Message</th>
-                        <th class="px-5 py-2.5 text-left">Time (UTC)</th>
+                        <th class="px-5 py-3 text-left">Type</th>
+                        <th class="px-5 py-3 text-left">Status</th>
+                        <th class="px-5 py-3 text-left">Task / Message</th>
+                        <th class="px-5 py-3 text-left">Time (UTC)</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 bg-white">
                     @if (!Model.RecentJobs.Any())
                     {
                         <tr>
-                            <td colspan="4" class="px-5 py-8 text-center text-slate-400">No provisioning events recorded.</td>
+                            <td colspan="4" class="px-5 py-8 text-center text-sm text-slate-500">No provisioning events recorded.</td>
                         </tr>
                     }
                     @foreach (var job in Model.RecentJobs)
                     {
-                        <tr class="hover:bg-slate-50/70">
-                            <td class="px-5 py-2.5 font-semibold text-slate-900 whitespace-nowrap">@job.JobType</td>
-                            <td class="px-5 py-2.5 text-slate-700 whitespace-nowrap">@job.Status</td>
-                            <td class="px-5 py-2.5 font-mono text-slate-500 max-w-md truncate" title="@(job.ErrorMessage ?? job.ProxmoxUpid)">@(job.ErrorMessage ?? job.ProxmoxUpid ?? "—")</td>
-                            <td class="px-5 py-2.5 font-mono text-slate-500 tabular-nums whitespace-nowrap">@job.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                        <tr class="hover:bg-slate-50/80">
+                            <td class="px-5 py-3 font-semibold text-slate-900 whitespace-nowrap">@job.JobType</td>
+                            <td class="px-5 py-3 text-slate-700 whitespace-nowrap">@job.Status</td>
+                            <td class="px-5 py-3 font-mono text-[13px] text-slate-600 max-w-md truncate" title="@(job.ErrorMessage ?? job.ProxmoxUpid)">@(job.ErrorMessage ?? job.ProxmoxUpid ?? "—")</td>
+                            <td class="px-5 py-3 font-mono text-[13px] text-slate-500 tabular-nums whitespace-nowrap">@job.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss")</td>
                         </tr>
                     }
                 </tbody>
@@ -349,21 +391,21 @@
                      x-transition:leave-start="translate-x-0"
                      x-transition:leave-end="translate-x-full"
                      class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
-                    <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                        <h2 id="rename-vm-title" class="text-sm font-bold text-slate-900">Rename Virtual Machine</h2>
-                        <button type="button" @@click="renameOpen = false" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                        <h2 id="rename-vm-title" class="text-base font-bold text-slate-900">Rename Virtual Machine</h2>
+                        <button type="button" @@click="renameOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
                         </button>
                     </div>
-                    <form asp-action="Rename" method="post" class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+                    <form asp-action="Rename" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
                         <input type="hidden" name="id" value="@vm.Id" />
                         <div>
-                            <label class="block font-medium text-slate-700 mb-1">Display name / Hostname</label>
-                            <input name="hostname" value="@vm.Hostname" required class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            <label class="block font-semibold text-slate-700 mb-1.5">Display name / Hostname</label>
+                            <input name="hostname" value="@vm.Hostname" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                         </div>
-                        <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
-                            <button type="button" @@click="renameOpen = false" class="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
-                            <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">Save Name</button>
+                        <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                            <button type="button" @@click="renameOpen = false" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                            <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">Save Name</button>
                         </div>
                     </form>
                 </div>
@@ -375,6 +417,7 @@
 @section Scripts {
 <script>
 const vmId = @vm.Id;
+const ringCircumference = 2 * Math.PI * 32;
 let lastDbStatus = "@vm.Status";
 
 function fmtBytes(b) {
@@ -391,11 +434,19 @@ function fmtUptime(sec) {
     return `Uptime ${d}d ${h}h ${m}m`;
 }
 
+function setRing(circleId, textId, pct) {
+    const clamped = Math.min(100, Math.max(0, pct || 0));
+    const circle = document.getElementById(circleId);
+    const label = document.getElementById(textId);
+    if (circle) circle.style.strokeDashoffset = (ringCircumference * (1 - clamped / 100)).toFixed(2);
+    if (label) label.textContent = clamped.toFixed(0) + "%";
+}
+
 function badgeClassFor(status) {
-    if (status === "Running") return "inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200";
-    if (status === "Stopped") return "inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold border bg-slate-100 text-slate-600 border-slate-200";
-    if (status === "Error") return "inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold border bg-rose-50 text-rose-700 border-rose-200";
-    return "inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold border bg-blue-50 text-blue-700 border-blue-200";
+    if (status === "Running") return "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200";
+    if (status === "Stopped") return "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border bg-slate-100 text-slate-600 border-slate-200";
+    if (status === "Error") return "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border bg-rose-50 text-rose-700 border-rose-200";
+    return "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border bg-blue-50 text-blue-700 border-blue-200";
 }
 
 async function pollStats() {
@@ -419,11 +470,11 @@ async function pollStats() {
             const s = data.stats;
             const cpu = Math.min(100, Math.max(0, s.cpuUsagePercent || 0));
             document.getElementById('stat-cpu-text').textContent = cpu.toFixed(1) + "%";
-            document.getElementById('stat-cpu-bar').style.width = cpu + "%";
+            setRing('stat-cpu-ring', 'stat-cpu-ring-text', cpu);
 
             const ramPct = s.memoryMaxBytes > 0 ? Math.min(100, (s.memoryUsedBytes / s.memoryMaxBytes) * 100) : 0;
             document.getElementById('stat-ram-text').textContent = `${fmtBytes(s.memoryUsedBytes)} / ${fmtBytes(s.memoryMaxBytes)}`;
-            document.getElementById('stat-ram-bar').style.width = ramPct.toFixed(1) + "%";
+            setRing('stat-ram-ring', 'stat-ram-ring-text', ramPct);
 
             document.getElementById('stat-netin').textContent = fmtBytes(s.netInBytes);
             document.getElementById('stat-netout').textContent = fmtBytes(s.netOutBytes);

@@ -55,18 +55,28 @@ public class VmService : IVmService
         var nodeQuery = _db.ProxmoxNodes
             .Where(n => n.IsActive && (!request.ClusterId.HasValue || n.ProxmoxClusterId == request.ClusterId.Value));
 
-        var node = await nodeQuery
-            .Where(n => n.IpAddresses.Any(ip => ip.VirtualMachineId == null && !ip.IsReserved))
-            .OrderBy(n => n.Id)
-            .FirstOrDefaultAsync(ct);
-
-        if (node == null)
+        ProxmoxNode? node;
+        if (request.ProxmoxNodeId.HasValue)
         {
-            var hasAnyNode = await nodeQuery.AnyAsync(ct);
-            return ServiceResult<VirtualMachine>.Fail(hasAnyNode
-                ? "No available IP addresses left in this cluster's IP pool."
-                : "No active Proxmox node is configured in this cluster.");
+            node = await nodeQuery.FirstOrDefaultAsync(n => n.Id == request.ProxmoxNodeId.Value, ct);
+            if (node == null) return ServiceResult<VirtualMachine>.Fail("Selected target node is not active or does not belong to the chosen cluster.");
         }
+        else
+        {
+            node = await nodeQuery
+                .OrderBy(n => n.VirtualMachines.Count(v => v.Status != VmStatus.Deleted))
+                .ThenBy(n => n.Id)
+                .FirstOrDefaultAsync(ct);
+            if (node == null) return ServiceResult<VirtualMachine>.Fail("No active host/node is configured in this cluster.");
+        }
+
+        var hasFreeIp = await _db.IpAddresses.AnyAsync(ip =>
+            ip.VirtualMachineId == null && !ip.IsReserved &&
+            (ip.ProxmoxNodeId == node.Id ||
+             (node.ProxmoxClusterId != null && ip.ProxmoxNodeId == null && ip.ProxmoxClusterId == node.ProxmoxClusterId) ||
+             (ip.ProxmoxNodeId == null && ip.ProxmoxClusterId == null)), ct);
+        if (!hasFreeIp)
+            return ServiceResult<VirtualMachine>.Fail("No available IP addresses left in the IPAM pool for this cluster.");
 
         var vm = new VirtualMachine
         {

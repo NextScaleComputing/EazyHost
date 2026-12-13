@@ -1,0 +1,416 @@
+@model EazyHost.Web.Models.AdminClusterDetailsViewModel
+@using EazyHost.Core.Enums
+@{
+    var c = Model.Cluster;
+    var isHyperV = c.HypervisorType == HypervisorType.HyperV;
+    ViewData["Title"] = $"Cluster: {c.Name}";
+    var runningVms = Model.Vms.Count(v => v.Status == VmStatus.Running);
+}
+
+<div class="w-full px-5 sm:px-7 py-6 space-y-6"
+     x-data="{ tab: 'nodes', addHostOpen: false, editOpen: false }"
+     @@keydown.escape.window="addHostOpen = false; editOpen = false">
+    <!-- Cluster Header -->
+    <div class="bg-white rounded-xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex items-start gap-4 min-w-0">
+            <div class="w-12 h-12 rounded-xl border @(isHyperV ? "bg-sky-50 border-sky-200" : "bg-orange-50 border-orange-200") flex items-center justify-center shrink-0">
+                @UiIconHelper.HypervisorIcon(c.HypervisorType, "w-6 h-6")
+            </div>
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <h1 class="text-2xl font-bold text-slate-900 tracking-tight">@c.Name</h1>
+                    @UiIconHelper.HypervisorBadge(c.HypervisorType)
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(c.IsActive ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200")">
+                        <span class="w-1.5 h-1.5 rounded-full @(c.IsActive ? "bg-emerald-500" : "bg-slate-400")"></span>
+                        @(c.IsActive ? "Active" : "Disabled")
+                    </span>
+                </div>
+                <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
+                    <span class="font-mono">@c.Slug</span>
+                    @if (!string.IsNullOrWhiteSpace(c.Location))
+                    {
+                        <span class="text-slate-300">|</span>
+                        <span class="inline-flex items-center gap-1">
+                            <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>
+                            @c.Location
+                        </span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(c.Description))
+                    {
+                        <span class="text-slate-300">|</span>
+                        <span>@c.Description</span>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5 text-sm shrink-0">
+            <button type="button" @@click="editOpen = true"
+                    class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 transition-colors duration-150 cursor-pointer">
+                <svg class="w-4 h-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" /></svg>
+                Edit Cluster
+            </button>
+            <form action="/Clusters/SyncVms" method="post" class="inline">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="clusterId" value="@c.Id" />
+                <input type="hidden" name="returnUrl" value="/Clusters/@c.Id" />
+                <button type="submit"
+                        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 transition-colors duration-150 cursor-pointer">
+                    <svg class="w-4 h-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
+                    Sync VMs
+                </button>
+            </form>
+            <button type="button" @@click="addHostOpen = true"
+                    class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                @(isHyperV ? "Add Host" : "Add Node")
+            </button>
+        </div>
+    </div>
+
+    <!-- Cluster Summary KPI Strip -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <a href="/Clusters/@c.Id/Nodes" class="bg-white rounded-xl border border-slate-200 hover:border-blue-300 p-4 flex items-center justify-between gap-3 transition-colors duration-150 cursor-pointer">
+            <div>
+                <div class="text-sm font-medium text-slate-500">@(isHyperV ? "Hyper-V Hosts" : "Proxmox Nodes")</div>
+                <div class="mt-1 text-3xl font-bold text-slate-900 tabular-nums">@Model.Nodes.Count</div>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="2" width="20" height="8" rx="2" /><rect x="2" y="14" width="20" height="8" rx="2" /><line x1="6" y1="6" x2="6.01" y2="6" /><line x1="6" y1="18" x2="6.01" y2="18" /></svg>
+            </div>
+        </a>
+
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3">
+            <div>
+                <div class="text-sm font-medium text-slate-500">Virtual Machines</div>
+                <div class="mt-1 text-3xl font-bold text-blue-600 tabular-nums">
+                    @Model.Vms.Count <span class="text-sm font-medium text-emerald-600">(@runningVms on)</span>
+                </div>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></svg>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3">
+            <div>
+                <div class="text-sm font-medium text-slate-500">OS Templates</div>
+                <div class="mt-1 text-3xl font-bold text-slate-900 tabular-nums">@Model.Templates.Count</div>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></svg>
+            </div>
+        </div>
+
+        <a href="/IpPool?clusterId=@c.Id" class="bg-white rounded-xl border border-slate-200 hover:border-blue-300 p-4 flex items-center justify-between gap-3 transition-colors duration-150 cursor-pointer">
+            <div>
+                <div class="text-sm font-medium text-slate-500">Cluster IP Pool</div>
+                <div class="mt-1 text-3xl font-bold text-emerald-700 tabular-nums">
+                    @Model.FreeIpCount <span class="text-sm font-normal text-slate-400">/ @Model.TotalIpCount free</span>
+                </div>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9" /><line x1="3.6" y1="9" x2="20.4" y2="9" /><line x1="3.6" y1="15" x2="20.4" y2="15" /></svg>
+            </div>
+        </a>
+    </div>
+
+    <!-- Unified Single-Table Card with Tabs: Hosts / VMs / Templates -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div class="inline-flex items-center rounded-xl bg-slate-100 p-1 text-sm font-medium">
+                <button type="button" @@click="tab = 'nodes'"
+                        :class="tab === 'nodes' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg transition-colors duration-150 cursor-pointer">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="2" width="20" height="8" rx="2" /><rect x="2" y="14" width="20" height="8" rx="2" /></svg>
+                    @(isHyperV ? "Hosts" : "Nodes") <span class="text-[13px] text-slate-400 tabular-nums">@Model.Nodes.Count</span>
+                </button>
+                <button type="button" @@click="tab = 'vms'"
+                        :class="tab === 'vms' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg transition-colors duration-150 cursor-pointer">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /></svg>
+                    Virtual Machines <span class="text-[13px] text-slate-400 tabular-nums">@Model.Vms.Count</span>
+                </button>
+                <button type="button" @@click="tab = 'templates'"
+                        :class="tab === 'templates' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg transition-colors duration-150 cursor-pointer">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /></svg>
+                    OS Templates <span class="text-[13px] text-slate-400 tabular-nums">@Model.Templates.Count</span>
+                </button>
+            </div>
+
+            <a href="/Vms/Deploy?clusterId=@c.Id" x-show="tab === 'vms'" x-cloak
+               class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                Deploy VM
+            </a>
+        </div>
+
+        <!-- Tab 1: Nodes / Hosts -->
+        <div x-show="tab === 'nodes'" class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left">Name</th>
+                        <th class="px-5 py-3 text-left">Host / Endpoint</th>
+                        <th class="px-5 py-3 text-left">@(isHyperV ? "Storage / Switch" : "Storage / Bridge")</th>
+                        <th class="px-5 py-3 text-center">VMs</th>
+                        <th class="px-5 py-3 text-left">Status</th>
+                        <th class="px-5 py-3 text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (!Model.Nodes.Any())
+                    {
+                        <tr>
+                            <td colspan="6" class="px-5 py-10 text-center">
+                                <img src="~/images/empty-cluster.jpg" alt="No hosts" class="w-40 h-28 object-contain mx-auto mb-3" />
+                                <p class="text-sm font-medium text-slate-600">No hosts or nodes in this cluster yet.</p>
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var n in Model.Nodes)
+                    {
+                        <tr class="hover:bg-slate-50/80 transition-colors duration-150">
+                            <td class="px-5 py-3.5 font-semibold text-slate-900 whitespace-nowrap">
+                                <a href="/Clusters/@c.Id/Nodes/@n.Id" class="inline-flex items-center gap-2.5 hover:text-blue-600 hover:underline">
+                                    <span class="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 text-slate-600 inline-flex items-center justify-center shrink-0">
+                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="2" width="20" height="8" rx="2" /><rect x="2" y="14" width="20" height="8" rx="2" /><line x1="6" y1="6" x2="6.01" y2="6" /><line x1="6" y1="18" x2="6.01" y2="18" /></svg>
+                                    </span>
+                                    <span>@n.Name</span>
+                                </a>
+                            </td>
+                            <td class="px-5 py-3.5 font-mono text-[13px] text-slate-600 whitespace-nowrap">@n.NodeName / @n.Host:@n.Port</td>
+                            <td class="px-5 py-3.5 font-mono text-[13px] text-slate-600 max-w-[240px] truncate" title="@n.StoragePool / @n.BridgeName">@n.StoragePool / @n.BridgeName</td>
+                            <td class="px-5 py-3.5 text-center font-semibold text-slate-800 tabular-nums">@n.VirtualMachines.Count(v => v.Status != VmStatus.Deleted)</td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(n.IsActive ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200")">
+                                    <span class="w-1.5 h-1.5 rounded-full @(n.IsActive ? "bg-emerald-500" : "bg-slate-400")"></span>
+                                    @(n.IsActive ? "Active" : "Disabled")
+                                </span>
+                            </td>
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                <a href="/Clusters/@c.Id/Nodes/@n.Id" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm cursor-pointer">Details</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Tab 2: Virtual Machines -->
+        <div x-show="tab === 'vms'" x-cloak class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left w-28">ID</th>
+                        <th class="px-5 py-3 text-left">Hostname</th>
+                        <th class="px-5 py-3 text-left">Host / Node</th>
+                        <th class="px-5 py-3 text-left">Status</th>
+                        <th class="px-5 py-3 text-left">IPv4</th>
+                        <th class="px-5 py-3 text-left">Specs</th>
+                        <th class="px-5 py-3 text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (!Model.Vms.Any())
+                    {
+                        <tr>
+                            <td colspan="7" class="px-5 py-10 text-center">
+                                <img src="~/images/empty-cluster.jpg" alt="No VMs" class="w-40 h-28 object-contain mx-auto mb-3" />
+                                <p class="text-sm font-medium text-slate-600">No virtual machines in this cluster yet.</p>
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var vm in Model.Vms)
+                    {
+                        var isRunning = vm.Status == VmStatus.Running;
+                        <tr class="hover:bg-slate-50/80 transition-colors duration-150">
+                            <td class="px-5 py-3.5 font-mono text-[13px] text-slate-600 tabular-nums whitespace-nowrap">
+                                @(vm.ProxmoxVmId?.ToString() ?? (vm.ExternalVmId != null ? vm.ExternalVmId[..Math.Min(8, vm.ExternalVmId.Length)] : "—"))
+                            </td>
+                            <td class="px-5 py-3.5 font-semibold text-slate-900 whitespace-nowrap">
+                                <div class="flex items-center gap-2.5">
+                                    @UiIconHelper.OsIcon(vm.OsTemplate?.Name)
+                                    <a href="/Vms/@vm.Id" class="hover:text-blue-600 hover:underline">@vm.Hostname</a>
+                                </div>
+                            </td>
+                            <td class="px-5 py-3.5 font-mono text-[13px] text-slate-600 whitespace-nowrap">
+                                <a href="/Clusters/@c.Id/Nodes/@vm.ProxmoxNodeId" class="hover:text-blue-600 hover:underline">@vm.ProxmoxNode.NodeName</a>
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(isRunning ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-200")">
+                                    <span class="w-1.5 h-1.5 rounded-full @(isRunning ? "bg-emerald-500" : "bg-slate-400")"></span>
+                                    @vm.Status
+                                </span>
+                            </td>
+                            <td class="px-5 py-3.5 font-mono text-slate-800 tabular-nums whitespace-nowrap">
+                                @if (vm.AssignedIp != null)
+                                {
+                                    <button type="button" onclick="eazyCopy('@vm.AssignedIp.Address', this)" title="Click to copy IPv4"
+                                            class="inline-flex items-center gap-1.5 hover:text-blue-600 cursor-pointer">
+                                        <span>@vm.AssignedIp.Address</span>
+                                        <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                                    </button>
+                                }
+                                else
+                                {
+                                    <span class="text-slate-400">—</span>
+                                }
+                            </td>
+                            <td class="px-5 py-3.5 text-slate-600 whitespace-nowrap tabular-nums">@vm.VmPlan.Name (@vm.VmPlan.CpuCores vCPU / @(vm.VmPlan.MemoryMb / 1024) GB)</td>
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                <a href="/Vms/@vm.Id" class="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm cursor-pointer">Manage</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Tab 3: OS Templates -->
+        <div x-show="tab === 'templates'" x-cloak class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left">Template</th>
+                        <th class="px-5 py-3 text-left">@(isHyperV ? "Golden VHDX Path" : "Proxmox VMID")</th>
+                        <th class="px-5 py-3 text-left">Default user</th>
+                        <th class="px-5 py-3 text-left">Status</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (!Model.Templates.Any())
+                    {
+                        <tr>
+                            <td colspan="4" class="px-5 py-10 text-center text-sm text-slate-500">
+                                No templates in this cluster. <a href="/Templates" class="text-blue-600 font-semibold hover:underline">Manage OS Templates</a>.
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var t in Model.Templates)
+                    {
+                        <tr class="hover:bg-slate-50/80">
+                            <td class="px-5 py-3.5 font-semibold text-slate-900">
+                                <div class="flex items-center gap-2.5">
+                                    @UiIconHelper.OsIcon(t.Name)
+                                    <span>@t.Name</span>
+                                </div>
+                            </td>
+                            <td class="px-5 py-3.5 font-mono text-blue-700 font-semibold">@(isHyperV ? (t.TemplatePath ?? "—") : t.ProxmoxTemplateVmId.ToString())</td>
+                            <td class="px-5 py-3.5 font-mono text-slate-600">@t.DefaultUsername</td>
+                            <td class="px-5 py-3.5">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(t.IsActive ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200")">@(t.IsActive ? "Active" : "Hidden")</span>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Add Host/Node Drawer (Pre-bound to this Cluster) -->
+    <div x-show="addHostOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+        <div x-show="addHostOpen" x-transition.opacity @@click="addHostOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+            <div x-show="addHostOpen" x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+                 class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 class="text-base font-bold text-slate-900">Add @(isHyperV ? "Hyper-V Host" : "Proxmox Node")</h2>
+                    <button type="button" @@click="addHostOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                </div>
+                <form action="/Nodes/Add" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="ProxmoxClusterId" value="@c.Id" />
+                    <input type="hidden" name="returnUrl" value="/Clusters/@c.Id" />
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Display name</label>
+                        <input name="Name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="@(isHyperV ? "HV-NODE-01" : "pve-01")" />
+                    </div>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div class="col-span-2">
+                            <label class="block font-semibold text-slate-700 mb-1.5">@(isHyperV ? "Agent Host / IP" : "Host / IP")</label>
+                            <input name="Host" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="@(isHyperV ? "http://172.19.0.2:8443" : "172.18.101.4")" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Port</label>
+                            <input name="Port" type="number" value="@(isHyperV ? "8443" : "8006")" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">@(isHyperV ? "Windows Server Hostname" : "Proxmox Node Name")</label>
+                        <input name="NodeName" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">@(isHyperV ? "VHDX Storage Path" : "Storage pool")</label>
+                            <input name="StoragePool" value="@(isHyperV ? @"C:\ClusterStorage\Volume1\VMs" : "MAIN_POOL")" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">@(isHyperV ? "Virtual Switch" : "Bridge")</label>
+                            <input name="BridgeName" value="@(isHyperV ? "External-Switch" : "vmbr0")" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">@(isHyperV ? "Agent X-Api-Key" : "API Token Secret / Password")</label>
+                        <input name="ApiTokenSecret" type="password" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    </div>
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                        <button type="button" @@click="addHostOpen = false" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Add Host</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Cluster Drawer -->
+    <div x-show="editOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+        <div x-show="editOpen" x-transition.opacity @@click="editOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+            <div x-show="editOpen" x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+                 class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 class="text-base font-bold text-slate-900">Edit Cluster</h2>
+                    <button type="button" @@click="editOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                </div>
+                <form action="/Clusters/Edit" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="id" value="@c.Id" />
+                    <input type="hidden" name="returnUrl" value="/Clusters/@c.Id" />
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Cluster name</label>
+                        <input name="name" value="@c.Name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Hypervisor platform</label>
+                        <select name="hypervisorType" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                            <option value="0" selected="@(!isHyperV)">Proxmox VE (KVM)</option>
+                            <option value="1" selected="@(isHyperV)">Microsoft Hyper-V</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Slug</label>
+                        <input name="slug" value="@c.Slug" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Location</label>
+                        <input name="location" value="@c.Location" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Description</label>
+                        <input name="description" value="@c.Description" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    </div>
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                        <button type="button" @@click="editOpen = false" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Save Changes</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>

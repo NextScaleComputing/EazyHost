@@ -3,7 +3,7 @@
     ViewData["Title"] = "VM Size Profiles";
 }
 
-<div class="w-full px-4 sm:px-6 py-6 space-y-5"
+<div class="w-full px-5 sm:px-7 py-6 space-y-6"
      x-data="{
          drawerOpen: false,
          editOpen: false,
@@ -12,73 +12,97 @@
      }"
      @@keydown.escape.window="drawerOpen = false; editOpen = false">
     <!-- Page Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <h1 class="text-lg font-bold text-slate-900 tracking-tight">VM Size Profiles</h1>
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="4" y="4" width="16" height="16" rx="2" />
+                    <rect x="9" y="9" width="6" height="6" />
+                    <line x1="9" y1="1" x2="9" y2="4" /><line x1="15" y1="1" x2="15" y2="4" />
+                    <line x1="9" y1="20" x2="9" y2="23" /><line x1="15" y1="20" x2="15" y2="23" />
+                </svg>
+            </div>
+            <h1 class="text-2xl font-bold text-slate-900 tracking-tight">VM Size Profiles</h1>
+        </div>
         <button type="button" @@click="drawerOpen = true"
-                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors duration-150 cursor-pointer self-start sm:self-auto">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
+                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer self-start sm:self-auto">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
             Add Profile
         </button>
     </div>
 
     <!-- Profiles Table -->
     <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-            <h2 class="text-xs font-semibold text-slate-700">Hardware profiles <span class="text-slate-400 font-normal tabular-nums">(@Model.Count)</span></h2>
+        <div class="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 class="text-base font-semibold text-slate-900">Hardware profiles <span class="text-slate-400 font-normal tabular-nums">(@Model.Count)</span></h2>
+            <div class="relative w-full sm:w-72">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+                <input id="plan-search" type="search" placeholder="Search profile, CPU, RAM..."
+                       class="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+            </div>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-xs">
-                <thead class="bg-slate-50 text-slate-500 text-[11px] font-semibold">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
                     <tr>
-                        <th class="px-4 py-2.5 text-left">Profile</th>
-                        <th class="px-4 py-2.5 text-left">vCPU</th>
-                        <th class="px-4 py-2.5 text-left">Memory</th>
-                        <th class="px-4 py-2.5 text-left">NVMe Disk</th>
-                        <th class="px-4 py-2.5 text-left">Status</th>
-                        <th class="px-4 py-2.5 text-right">Action</th>
+                        <th class="px-5 py-3 text-left">Profile</th>
+                        <th class="px-5 py-3 text-left">vCPU</th>
+                        <th class="px-5 py-3 text-left">Memory</th>
+                        <th class="px-5 py-3 text-left">NVMe Disk</th>
+                        <th class="px-5 py-3 text-left">Status</th>
+                        <th class="px-5 py-3 text-right">Actions</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 bg-white">
                     @foreach (var p in Model)
                     {
-                        <tr class="hover:bg-slate-50/80 transition-colors duration-150">
-                            <td class="px-4 py-2.5">
-                                <div class="font-semibold text-slate-900">@p.Name</div>
-                                @if (!string.IsNullOrWhiteSpace(p.Description))
-                                {
-                                    <div class="text-[11px] text-slate-500">@p.Description</div>
-                                }
+                        var editJson = System.Text.Json.JsonSerializer.Serialize(new { id = p.Id, name = p.Name, slug = p.Slug, cpuCores = p.CpuCores, memoryMb = p.MemoryMb, diskGb = p.DiskGb, description = p.Description ?? "" });
+                        var searchText = $"{p.Name} {p.Slug} {p.Description} {p.CpuCores}vcpu {p.MemoryMb / 1024}gb {p.DiskGb}gb".ToLowerInvariant();
+                        <tr class="plan-row hover:bg-slate-50/80 transition-colors duration-150" data-search="@searchText">
+                            <td class="px-5 py-3.5">
+                                <div class="flex items-center gap-3">
+                                    <span class="w-9 h-9 rounded-lg bg-blue-50 border border-blue-200/80 text-blue-600 inline-flex items-center justify-center shrink-0">
+                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" /></svg>
+                                    </span>
+                                    <div>
+                                        <div class="font-semibold text-slate-900">@p.Name</div>
+                                        @if (!string.IsNullOrWhiteSpace(p.Description))
+                                        {
+                                            <div class="text-[13px] text-slate-500">@p.Description</div>
+                                        }
+                                    </div>
+                                </div>
                             </td>
-                            <td class="px-4 py-2.5 font-mono font-medium text-slate-800 tabular-nums whitespace-nowrap">@p.CpuCores vCPU</td>
-                            <td class="px-4 py-2.5 font-mono font-medium text-slate-800 tabular-nums whitespace-nowrap">@(p.MemoryMb / 1024) GB</td>
-                            <td class="px-4 py-2.5 font-mono font-medium text-slate-800 tabular-nums whitespace-nowrap">@p.DiskGb GB</td>
-                            <td class="px-4 py-2.5 whitespace-nowrap">
-                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border @(p.IsActive ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200")">
+                            <td class="px-5 py-3.5 font-mono font-semibold text-slate-800 tabular-nums whitespace-nowrap">@p.CpuCores vCPU</td>
+                            <td class="px-5 py-3.5 font-mono font-semibold text-slate-800 tabular-nums whitespace-nowrap">@(p.MemoryMb / 1024) GB</td>
+                            <td class="px-5 py-3.5 font-mono font-semibold text-slate-800 tabular-nums whitespace-nowrap">@p.DiskGb GB</td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(p.IsActive ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200")">
+                                    <span class="w-1.5 h-1.5 rounded-full @(p.IsActive ? "bg-emerald-500" : "bg-slate-400")"></span>
                                     @(p.IsActive ? "Active" : "Hidden")
                                 </span>
                             </td>
-                            <td class="px-4 py-2.5 text-right whitespace-nowrap">
-                                @{
-                                    var editJson = System.Text.Json.JsonSerializer.Serialize(new { id = p.Id, name = p.Name, slug = p.Slug, cpuCores = p.CpuCores, memoryMb = p.MemoryMb, diskGb = p.DiskGb, description = p.Description ?? "" });
-                                }
-                                <div class="inline-flex items-center gap-2">
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                <div class="inline-flex items-center gap-1.5">
                                     <button type="button" data-item="@editJson" @@click="openEdit($el)"
-                                            class="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium transition-colors duration-150 cursor-pointer">
+                                            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm transition-colors cursor-pointer">
+                                        <svg class="w-4 h-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" /></svg>
                                         Edit
                                     </button>
                                     <form asp-action="TogglePlan" method="post" class="inline">
                                         <input type="hidden" name="id" value="@p.Id" />
-                                        <button type="submit" class="text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
-                                            @(p.IsActive ? "Disable" : "Enable")
+                                        <button type="submit" title="@(p.IsActive ? "Disable profile" : "Enable profile")" aria-label="@(p.IsActive ? "Disable profile" : "Enable profile")"
+                                                class="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 @(p.IsActive ? "text-slate-500 hover:text-rose-600" : "text-emerald-600 hover:bg-emerald-50") transition-colors cursor-pointer">
+                                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0" /><line x1="12" y1="2" x2="12" y2="12" /></svg>
                                         </button>
                                     </form>
                                 </div>
                             </td>
                         </tr>
                     }
+                    <tr id="plan-empty-filter" class="hidden">
+                        <td colspan="6" class="px-5 py-10 text-center text-sm text-slate-500">No profiles match your search.</td>
+                    </tr>
                 </tbody>
             </table>
         </div>
@@ -88,58 +112,47 @@
     <div x-show="drawerOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="add-plan-title">
         <div x-show="drawerOpen" x-transition.opacity @@click="drawerOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
         <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
-            <div x-show="drawerOpen"
-                 x-transition:enter="transform transition ease-out duration-200"
-                 x-transition:enter-start="translate-x-full"
-                 x-transition:enter-end="translate-x-0"
-                 x-transition:leave="transform transition ease-in duration-150"
-                 x-transition:leave-start="translate-x-0"
-                 x-transition:leave-end="translate-x-full"
+            <div x-show="drawerOpen" x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
                  class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
-                <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                    <h2 id="add-plan-title" class="text-sm font-bold text-slate-900">Add VM Size Profile</h2>
-                    <button type="button" @@click="drawerOpen = false" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
-                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 id="add-plan-title" class="text-base font-bold text-slate-900">Add VM Size Profile</h2>
+                    <button type="button" @@click="drawerOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
                     </button>
                 </div>
 
-                <form asp-action="CreatePlan" method="post" class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+                <form asp-action="CreatePlan" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
                     <div class="grid grid-cols-2 gap-3">
                         <div>
-                            <label class="block font-medium text-slate-700 mb-1">Profile name</label>
-                            <input name="Name" required class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="XL-16" />
+                            <label class="block font-semibold text-slate-700 mb-1.5">Profile name</label>
+                            <input name="Name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="XL-16" />
                         </div>
                         <div>
-                            <label class="block font-medium text-slate-700 mb-1">Slug</label>
-                            <input name="Slug" required class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="xl-16" />
+                            <label class="block font-semibold text-slate-700 mb-1.5">Slug</label>
+                            <input name="Slug" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="xl-16" />
                         </div>
                     </div>
                     <div class="grid grid-cols-3 gap-3">
                         <div>
-                            <label class="block font-medium text-slate-700 mb-1">vCPU cores</label>
-                            <input name="CpuCores" type="number" required min="1" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="4" />
+                            <label class="block font-semibold text-slate-700 mb-1.5">vCPU cores</label>
+                            <input name="CpuCores" type="number" required min="1" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="4" />
                         </div>
                         <div>
-                            <label class="block font-medium text-slate-700 mb-1">RAM (MB)</label>
-                            <input name="MemoryMb" type="number" required min="512" step="512" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="8192" />
+                            <label class="block font-semibold text-slate-700 mb-1.5">RAM (MB)</label>
+                            <input name="MemoryMb" type="number" required min="512" step="512" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="8192" />
                         </div>
                         <div>
-                            <label class="block font-medium text-slate-700 mb-1">Disk (GB)</label>
-                            <input name="DiskGb" type="number" required min="10" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="80" />
+                            <label class="block font-semibold text-slate-700 mb-1.5">Disk (GB)</label>
+                            <input name="DiskGb" type="number" required min="10" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="80" />
                         </div>
                     </div>
                     <div>
-                        <label class="block font-medium text-slate-700 mb-1">Description</label>
-                        <input name="Description" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="General-purpose compute profile" />
+                        <label class="block font-semibold text-slate-700 mb-1.5">Description</label>
+                        <input name="Description" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="General-purpose compute profile" />
                     </div>
-
-                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
-                        <button type="button" @@click="drawerOpen = false" class="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">
-                            Cancel
-                        </button>
-                        <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
-                            Add Profile
-                        </button>
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                        <button type="button" @@click="drawerOpen = false" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Add Profile</button>
                     </div>
                 </form>
             </div>
@@ -150,57 +163,59 @@
     <div x-show="editOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="edit-plan-title">
         <div x-show="editOpen" x-transition.opacity @@click="editOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
         <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
-            <div x-show="editOpen"
-                 x-transition:enter="transform transition ease-out duration-200"
-                 x-transition:enter-start="translate-x-full"
-                 x-transition:enter-end="translate-x-0"
-                 x-transition:leave="transform transition ease-in duration-150"
-                 x-transition:leave-start="translate-x-0"
-                 x-transition:leave-end="translate-x-full"
+            <div x-show="editOpen" x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
                  class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
-                <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                    <h2 id="edit-plan-title" class="text-sm font-bold text-slate-900">Edit VM Size Profile</h2>
-                    <button type="button" @@click="editOpen = false" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
-                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 id="edit-plan-title" class="text-base font-bold text-slate-900">Edit VM Size Profile</h2>
+                    <button type="button" @@click="editOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
                     </button>
                 </div>
 
-                <form asp-action="EditPlan" method="post" class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+                <form asp-action="EditPlan" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
                     <input type="hidden" name="id" :value="editItem.id" />
                     <div class="grid grid-cols-2 gap-3">
                         <div>
-                            <label class="block font-medium text-slate-700 mb-1">Profile name</label>
-                            <input name="name" :value="editItem.name" required class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            <label class="block font-semibold text-slate-700 mb-1.5">Profile name</label>
+                            <input name="name" :value="editItem.name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                         </div>
                         <div>
-                            <label class="block font-medium text-slate-700 mb-1">Slug</label>
-                            <input name="slug" :value="editItem.slug" required class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            <label class="block font-semibold text-slate-700 mb-1.5">Slug</label>
+                            <input name="slug" :value="editItem.slug" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                         </div>
                     </div>
                     <div class="grid grid-cols-3 gap-3">
                         <div>
-                            <label class="block font-medium text-slate-700 mb-1">vCPU cores</label>
-                            <input name="cpuCores" type="number" :value="editItem.cpuCores" required min="1" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            <label class="block font-semibold text-slate-700 mb-1.5">vCPU cores</label>
+                            <input name="cpuCores" type="number" :value="editItem.cpuCores" required min="1" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                         </div>
                         <div>
-                            <label class="block font-medium text-slate-700 mb-1">RAM (MB)</label>
-                            <input name="memoryMb" type="number" :value="editItem.memoryMb" required min="512" step="512" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            <label class="block font-semibold text-slate-700 mb-1.5">RAM (MB)</label>
+                            <input name="memoryMb" type="number" :value="editItem.memoryMb" required min="512" step="512" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                         </div>
                         <div>
-                            <label class="block font-medium text-slate-700 mb-1">Disk (GB)</label>
-                            <input name="diskGb" type="number" :value="editItem.diskGb" required min="10" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            <label class="block font-semibold text-slate-700 mb-1.5">Disk (GB)</label>
+                            <input name="diskGb" type="number" :value="editItem.diskGb" required min="10" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                         </div>
                     </div>
                     <div>
-                        <label class="block font-medium text-slate-700 mb-1">Description</label>
-                        <input name="description" :value="editItem.description" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        <label class="block font-semibold text-slate-700 mb-1.5">Description</label>
+                        <input name="description" :value="editItem.description" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                     </div>
-                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
-                        <button type="button" @@click="editOpen = false" class="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
-                        <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">Save Changes</button>
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                        <button type="button" @@click="editOpen = false" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Save Changes</button>
                     </div>
                 </form>
             </div>
         </div>
     </div>
 </div>
+
+@section Scripts {
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    window.eazyFilterTable('plan-search', '.plan-row', 'plan-empty-filter');
+});
+</script>
+}

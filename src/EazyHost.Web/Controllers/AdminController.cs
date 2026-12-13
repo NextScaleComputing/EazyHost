@@ -4,7 +4,6 @@ using EazyHost.Core.Enums;
 using EazyHost.Core.Interfaces;
 using EazyHost.Infrastructure.Data;
 using EazyHost.Web.Models;
-using EazyHost.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -20,7 +19,6 @@ public class AdminController : Controller
     private readonly IHyperVService _hyperV;
     private readonly IIpamService _ipam;
     private readonly IVmService _vmService;
-    private readonly ITenantContext _tenantContext;
     private readonly UserManager<ApplicationUser> _userManager;
 
     public AdminController(
@@ -29,7 +27,6 @@ public class AdminController : Controller
         IHyperVService hyperV,
         IIpamService ipam,
         IVmService vmService,
-        ITenantContext tenantContext,
         UserManager<ApplicationUser> userManager)
     {
         _db = db;
@@ -37,29 +34,49 @@ public class AdminController : Controller
         _hyperV = hyperV;
         _ipam = ipam;
         _vmService = vmService;
-        _tenantContext = tenantContext;
         _userManager = userManager;
     }
 
-    private async Task<int> GetActiveClusterIdAsync() => (await _tenantContext.GetActiveClusterAsync(User))?.Id ?? 0;
-
+    // --- UNIFIED DASHBOARD OVERVIEW ---
+    [HttpGet("/Dashboard")]
+    [HttpGet("/Admin")]
+    [HttpGet("/Admin/Index")]
     public async Task<IActionResult> Index()
     {
-        var clusterId = await GetActiveClusterIdAsync();
+        var clusters = await _db.ProxmoxClusters
+            .Include(c => c.Nodes).ThenInclude(n => n.VirtualMachines)
+            .OrderBy(c => c.Id)
+            .ToListAsync();
+
+        var vms = clusters.SelectMany(c => c.Nodes).SelectMany(n => n.VirtualMachines)
+            .Where(v => v.Status != VmStatus.Deleted)
+            .ToList();
+
+        var ipRows = await _db.IpAddresses
+            .Select(ip => new { Assigned = ip.VirtualMachineId != null, ip.IsReserved })
+            .ToListAsync();
 
         var model = new AdminDashboardViewModel
         {
-            TotalUsers = await _db.ClusterUserAccesses.CountAsync(a => a.ProxmoxClusterId == clusterId),
-            ActiveVms = await _db.VirtualMachines.CountAsync(v => v.Status != VmStatus.Deleted && v.ProxmoxNode.ProxmoxClusterId == clusterId),
-            ActiveNodes = await _db.ProxmoxNodes.CountAsync(n => n.IsActive && n.ProxmoxClusterId == clusterId),
-            TotalIps = await _db.IpAddresses.CountAsync(ip => ip.ProxmoxNode.ProxmoxClusterId == clusterId),
-            FreeIps = await _db.IpAddresses.CountAsync(ip => ip.ProxmoxNode.ProxmoxClusterId == clusterId && ip.VirtualMachineId == null && !ip.IsReserved),
+            TotalClusters = clusters.Count(c => c.IsActive),
+            TotalUsers = await _db.Users.CountAsync(),
+            ActiveVms = vms.Count,
+            RunningVms = vms.Count(v => v.Status == VmStatus.Running),
+            StoppedVms = vms.Count(v => v.Status == VmStatus.Stopped),
+            ProxmoxVms = clusters.Where(c => c.HypervisorType == HypervisorType.Proxmox)
+                .SelectMany(c => c.Nodes).SelectMany(n => n.VirtualMachines).Count(v => v.Status != VmStatus.Deleted),
+            HyperVVms = clusters.Where(c => c.HypervisorType == HypervisorType.HyperV)
+                .SelectMany(c => c.Nodes).SelectMany(n => n.VirtualMachines).Count(v => v.Status != VmStatus.Deleted),
+            ActiveNodes = clusters.SelectMany(c => c.Nodes).Count(n => n.IsActive),
+            TotalIps = ipRows.Count,
+            AssignedIps = ipRows.Count(ip => ip.Assigned),
+            ReservedIps = ipRows.Count(ip => !ip.Assigned && ip.IsReserved),
+            FreeIps = ipRows.Count(ip => !ip.Assigned && !ip.IsReserved),
             QueuedJobs = await _db.ProvisioningJobs.CountAsync(j =>
-                j.VirtualMachine.ProxmoxNode.ProxmoxClusterId == clusterId &&
-                (j.Status == ProvisioningJobStatus.Queued || j.Status == ProvisioningJobStatus.Running)),
+                j.Status == ProvisioningJobStatus.Queued || j.Status == ProvisioningJobStatus.Running),
+            Clusters = clusters,
             RecentJobs = await _db.ProvisioningJobs
-                .Include(j => j.VirtualMachine).ThenInclude(v => v.ProxmoxNode)
-                .Where(j => j.VirtualMachine.ProxmoxNode.ProxmoxClusterId == clusterId)
+                .Include(j => j.VirtualMachine).ThenInclude(v => v.ProxmoxNode).ThenInclude(n => n.ProxmoxCluster)
                 .OrderByDescending(j => j.CreatedAt)
                 .Take(15)
                 .ToListAsync()
@@ -67,18 +84,73 @@ public class AdminController : Controller
         return View(model);
     }
 
-    // --- PROXMOX CLUSTERS (TENANTS) ---
+    // --- CLUSTERS (/Clusters & /Clusters/{id}) ---
+    [HttpGet("/Clusters")]
+    [HttpGet("/Admin/Clusters")]
     public async Task<IActionResult> Clusters()
     {
         var clusters = await _db.ProxmoxClusters
             .Include(c => c.Nodes).ThenInclude(n => n.VirtualMachines)
-            .Include(c => c.UserAccesses)
+            .Include(c => c.OsTemplates)
             .OrderBy(c => c.Id)
             .ToListAsync();
         return View(clusters);
     }
 
-    [HttpPost]
+    [HttpGet("/Clusters/{id:int}")]
+    [HttpGet("/Admin/Clusters/{id:int}")]
+    public async Task<IActionResult> ClusterDetails(int id)
+    {
+        var cluster = await _db.ProxmoxClusters.FirstOrDefaultAsync(c => c.Id == id);
+        if (cluster == null) return NotFound();
+
+        var nodes = await _db.ProxmoxNodes
+            .Include(n => n.VirtualMachines)
+            .Include(n => n.IpAddresses)
+            .Where(n => n.ProxmoxClusterId == id)
+            .OrderBy(n => n.Id)
+            .ToListAsync();
+
+        var vms = await _db.VirtualMachines
+            .Include(v => v.User)
+            .Include(v => v.VmPlan)
+            .Include(v => v.OsTemplate)
+            .Include(v => v.AssignedIp)
+            .Include(v => v.ProxmoxNode)
+            .Where(v => v.ProxmoxNode.ProxmoxClusterId == id && v.Status != VmStatus.Deleted)
+            .OrderByDescending(v => v.CreatedAt)
+            .ToListAsync();
+
+        var templates = await _db.OsTemplates
+            .Where(t => t.ProxmoxClusterId == id)
+            .OrderBy(t => t.SortOrder)
+            .ThenBy(t => t.Id)
+            .ToListAsync();
+
+        var totalIps = await _db.IpAddresses.CountAsync(ip => ip.ProxmoxClusterId == id || (ip.ProxmoxNode != null && ip.ProxmoxNode.ProxmoxClusterId == id));
+        var freeIps = await _db.IpAddresses.CountAsync(ip =>
+            ip.VirtualMachineId == null && !ip.IsReserved &&
+            (ip.ProxmoxClusterId == id || (ip.ProxmoxNode != null && ip.ProxmoxNode.ProxmoxClusterId == id)));
+
+        ViewData["Breadcrumbs"] = new List<BreadcrumbItem>
+        {
+            new("Clusters", "/Clusters"),
+            new(cluster.Name)
+        };
+
+        return View(new AdminClusterDetailsViewModel
+        {
+            Cluster = cluster,
+            Nodes = nodes,
+            Vms = vms,
+            Templates = templates,
+            TotalIpCount = totalIps,
+            FreeIpCount = freeIps
+        });
+    }
+
+    [HttpPost("/Clusters/Create")]
+    [HttpPost("/Admin/CreateCluster")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> CreateCluster(string name, string slug, HypervisorType hypervisorType, string? location, string? description)
     {
@@ -108,14 +180,14 @@ public class AdminController : Controller
         _db.ProxmoxClusters.Add(cluster);
         await _db.SaveChangesAsync();
 
-        _tenantContext.SetActiveClusterCookie(cluster.Id);
-        TempData["Success"] = $"Created {hypervisorType} cluster tenant '{cluster.Name}' and switched to its workspace.";
-        return RedirectToAction(nameof(Clusters));
+        TempData["Success"] = $"Created {hypervisorType} cluster '{cluster.Name}'.";
+        return RedirectToAction(nameof(ClusterDetails), new { id = cluster.Id });
     }
 
-    [HttpPost]
+    [HttpPost("/Clusters/Edit")]
+    [HttpPost("/Admin/EditCluster")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> EditCluster(int id, string name, string slug, HypervisorType hypervisorType, string? location, string? description)
+    public async Task<IActionResult> EditCluster(int id, string name, string slug, HypervisorType hypervisorType, string? location, string? description, string? returnUrl = null)
     {
         var cluster = await _db.ProxmoxClusters.FindAsync(id);
         if (cluster == null) return RedirectToAction(nameof(Clusters));
@@ -124,8 +196,7 @@ public class AdminController : Controller
         if (!string.IsNullOrWhiteSpace(slug))
         {
             var normalizedSlug = slug.Trim().ToLowerInvariant();
-            var exists = await _db.ProxmoxClusters.AnyAsync(c => c.Slug == normalizedSlug && c.Id != id);
-            if (exists)
+            if (await _db.ProxmoxClusters.AnyAsync(c => c.Slug == normalizedSlug && c.Id != id))
             {
                 TempData["Error"] = $"Cluster slug '{normalizedSlug}' is already in use.";
                 return RedirectToAction(nameof(Clusters));
@@ -138,10 +209,13 @@ public class AdminController : Controller
 
         await _db.SaveChangesAsync();
         TempData["Success"] = $"Updated cluster '{cluster.Name}'.";
-        return RedirectToAction(nameof(Clusters));
+        return !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)
+            ? LocalRedirect(returnUrl)
+            : RedirectToAction(nameof(Clusters));
     }
 
-    [HttpPost]
+    [HttpPost("/Clusters/Toggle")]
+    [HttpPost("/Admin/ToggleCluster")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> ToggleCluster(int id)
     {
@@ -154,58 +228,131 @@ public class AdminController : Controller
         return RedirectToAction(nameof(Clusters));
     }
 
-    // --- PROXMOX NODES (SCOPED TO ACTIVE CLUSTER) ---
-    public async Task<IActionResult> Nodes()
+    // --- NODES / HOSTS (/Nodes, /Clusters/{clusterId}/Nodes, /Clusters/{clusterId}/Nodes/{id}) ---
+    [HttpGet("/Nodes")]
+    [HttpGet("/Admin/Nodes")]
+    [HttpGet("/Clusters/{clusterId:int}/Nodes")]
+    public async Task<IActionResult> Nodes(int? clusterId = null)
     {
-        var clusterId = await GetActiveClusterIdAsync();
-        var nodes = await _db.ProxmoxNodes
+        var clusters = await _db.ProxmoxClusters.OrderBy(c => c.Id).ToListAsync();
+        ProxmoxCluster? selectedCluster = null;
+
+        var query = _db.ProxmoxNodes
+            .Include(n => n.ProxmoxCluster)
             .Include(n => n.VirtualMachines)
             .Include(n => n.IpAddresses)
-            .Where(n => n.ProxmoxClusterId == clusterId)
-            .OrderBy(n => n.Id)
-            .ToListAsync();
-        return View(nodes);
+            .AsQueryable();
+
+        if (clusterId.HasValue)
+        {
+            selectedCluster = clusters.FirstOrDefault(c => c.Id == clusterId.Value);
+            if (selectedCluster == null) return NotFound();
+            query = query.Where(n => n.ProxmoxClusterId == clusterId.Value);
+
+            ViewData["Breadcrumbs"] = new List<BreadcrumbItem>
+            {
+                new("Clusters", "/Clusters"),
+                new(selectedCluster.Name, $"/Clusters/{selectedCluster.Id}"),
+                new("Nodes")
+            };
+        }
+        else
+        {
+            ViewData["Breadcrumbs"] = new List<BreadcrumbItem>
+            {
+                new("Nodes & Hosts")
+            };
+        }
+
+        var model = new AdminNodesViewModel
+        {
+            Nodes = await query.OrderBy(n => n.ProxmoxClusterId).ThenBy(n => n.Id).ToListAsync(),
+            Clusters = clusters,
+            SelectedClusterId = clusterId,
+            SelectedCluster = selectedCluster
+        };
+        return View(model);
     }
 
-    public async Task<IActionResult> NodeDetails(int id)
+    [HttpGet("/Nodes/{id:int}")]
+    [HttpGet("/Admin/NodeDetails/{id:int}")]
+    public async Task<IActionResult> NodeDetailsLegacy(int id)
     {
-        var clusterId = await GetActiveClusterIdAsync();
+        var clusterId = await _db.ProxmoxNodes
+            .Where(n => n.Id == id)
+            .Select(n => n.ProxmoxClusterId)
+            .FirstOrDefaultAsync();
+
+        if (clusterId.HasValue)
+            return Redirect($"/Clusters/{clusterId.Value}/Nodes/{id}");
+
+        return await NodeDetails(0, id);
+    }
+
+    [HttpGet("/Clusters/{clusterId:int}/Nodes/{id:int}")]
+    public async Task<IActionResult> NodeDetails(int clusterId, int id)
+    {
         var node = await _db.ProxmoxNodes
+            .Include(n => n.ProxmoxCluster)
             .Include(n => n.IpAddresses)
-            .FirstOrDefaultAsync(n => n.Id == id && n.ProxmoxClusterId == clusterId);
+            .FirstOrDefaultAsync(n => n.Id == id && (clusterId == 0 || n.ProxmoxClusterId == clusterId));
         if (node == null) return NotFound();
+
+        if (node.ProxmoxCluster != null)
+        {
+            ViewData["Breadcrumbs"] = new List<BreadcrumbItem>
+            {
+                new("Clusters", "/Clusters"),
+                new(node.ProxmoxCluster.Name, $"/Clusters/{node.ProxmoxCluster.Id}"),
+                new("Nodes", $"/Clusters/{node.ProxmoxCluster.Id}/Nodes"),
+                new(node.Name)
+            };
+        }
+        else
+        {
+            ViewData["Breadcrumbs"] = new List<BreadcrumbItem>
+            {
+                new("Nodes & Hosts", "/Nodes"),
+                new(node.Name)
+            };
+        }
 
         var liveStatus = node.HypervisorType == HypervisorType.HyperV
             ? await _hyperV.TestConnectionAsync(node)
             : await _proxmox.TestConnectionAsync(node);
+
         var vms = await _db.VirtualMachines
             .Include(v => v.User)
             .Include(v => v.VmPlan)
+            .Include(v => v.OsTemplate)
             .Include(v => v.AssignedIp)
             .Include(v => v.Shares)
             .Where(v => v.ProxmoxNodeId == id && v.Status != VmStatus.Deleted)
             .OrderBy(v => v.ProxmoxVmId)
             .ToListAsync();
 
-        var model = new AdminNodeDetailsViewModel
+        return View("NodeDetails", new AdminNodeDetailsViewModel
         {
             Node = node,
             LiveStatus = liveStatus,
             Vms = vms,
             TotalIpCount = node.IpAddresses.Count,
             FreeIpCount = node.IpAddresses.Count(ip => ip.VirtualMachineId == null && !ip.IsReserved)
-        };
-        return View(model);
+        });
     }
 
-    [HttpPost]
+    [HttpPost("/Nodes/Add")]
+    [HttpPost("/Admin/AddNode")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> AddNode(ProxmoxNode node)
+    public async Task<IActionResult> AddNode(ProxmoxNode node, string? returnUrl = null)
     {
-        var activeCluster = await _tenantContext.GetActiveClusterAsync(User);
-        if (activeCluster == null)
+        var cluster = node.ProxmoxClusterId.HasValue
+            ? await _db.ProxmoxClusters.FindAsync(node.ProxmoxClusterId.Value)
+            : await _db.ProxmoxClusters.OrderBy(c => c.Id).FirstOrDefaultAsync();
+
+        if (cluster == null)
         {
-            TempData["Error"] = "Create or select a cluster first.";
+            TempData["Error"] = "Create a cluster first before adding a host/node.";
             return RedirectToAction(nameof(Clusters));
         }
 
@@ -215,26 +362,38 @@ public class AdminController : Controller
             return RedirectToAction(nameof(Nodes));
         }
 
-        node.ProxmoxClusterId = activeCluster.Id;
-        node.HypervisorType = activeCluster.HypervisorType;
+        node.ProxmoxClusterId = cluster.Id;
+        node.HypervisorType = cluster.HypervisorType;
         if (node.HypervisorType == HypervisorType.HyperV && node.Port == 8006)
             node.Port = 8443;
         node.CreatedAt = DateTime.UtcNow;
         node.IsActive = true;
         _db.ProxmoxNodes.Add(node);
         await _db.SaveChangesAsync();
-        TempData["Success"] = $"Added {node.HypervisorType} node '{node.Name}' ({node.Host}) to the active cluster.";
-        return RedirectToAction(nameof(Nodes));
+
+        TempData["Success"] = $"Added {node.HypervisorType} host '{node.Name}' to cluster '{cluster.Name}'.";
+        return !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)
+            ? LocalRedirect(returnUrl)
+            : RedirectToAction(nameof(Nodes));
     }
 
-    [HttpPost]
+    [HttpPost("/Nodes/Edit")]
+    [HttpPost("/Admin/EditNode")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> EditNode(int id, string name, string host, int port, string nodeName, string storagePool, string bridgeName, string? username, string? password, string? apiTokenId, string? apiTokenSecret)
+    public async Task<IActionResult> EditNode(int id, int? proxmoxClusterId, string name, string host, int port, string nodeName, string storagePool, string bridgeName, string? username, string? password, string? apiTokenId, string? apiTokenSecret, string? returnUrl = null)
     {
-        var clusterId = await GetActiveClusterIdAsync();
-        var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == id && n.ProxmoxClusterId == clusterId);
+        var node = await _db.ProxmoxNodes.FindAsync(id);
         if (node == null) return RedirectToAction(nameof(Nodes));
 
+        if (proxmoxClusterId.HasValue)
+        {
+            var targetCluster = await _db.ProxmoxClusters.FindAsync(proxmoxClusterId.Value);
+            if (targetCluster != null)
+            {
+                node.ProxmoxClusterId = targetCluster.Id;
+                node.HypervisorType = targetCluster.HypervisorType;
+            }
+        }
         if (!string.IsNullOrWhiteSpace(name)) node.Name = name.Trim();
         if (!string.IsNullOrWhiteSpace(host)) node.Host = host.Trim();
         if (port > 0) node.Port = port;
@@ -248,29 +407,33 @@ public class AdminController : Controller
 
         await _db.SaveChangesAsync();
         TempData["Success"] = $"Updated node '{node.Name}'.";
-        return RedirectToAction(nameof(Nodes));
+        return !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)
+            ? LocalRedirect(returnUrl)
+            : RedirectToAction(nameof(Nodes));
     }
 
-    [HttpPost]
+    [HttpPost("/Nodes/Toggle")]
+    [HttpPost("/Admin/ToggleNode")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> ToggleNode(int id)
+    public async Task<IActionResult> ToggleNode(int id, string? returnUrl = null)
     {
-        var clusterId = await GetActiveClusterIdAsync();
-        var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == id && n.ProxmoxClusterId == clusterId);
+        var node = await _db.ProxmoxNodes.FindAsync(id);
         if (node != null)
         {
             node.IsActive = !node.IsActive;
             await _db.SaveChangesAsync();
         }
-        return RedirectToAction(nameof(Nodes));
+        return !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)
+            ? LocalRedirect(returnUrl)
+            : RedirectToAction(nameof(Nodes));
     }
 
-    [HttpGet]
+    [HttpGet("/Nodes/{id:int}/Test")]
+    [HttpGet("/Admin/TestNode/{id:int}")]
     public async Task<IActionResult> TestNode(int id)
     {
-        var clusterId = await GetActiveClusterIdAsync();
-        var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == id && n.ProxmoxClusterId == clusterId);
-        if (node == null) return NotFound(new { isOnline = false, errorMessage = "Node not found in active cluster." });
+        var node = await _db.ProxmoxNodes.FindAsync(id);
+        if (node == null) return NotFound(new { isOnline = false, errorMessage = "Node not found." });
 
         var status = node.HypervisorType == HypervisorType.HyperV
             ? await _hyperV.TestConnectionAsync(node)
@@ -278,79 +441,105 @@ public class AdminController : Controller
         return Json(status);
     }
 
-    [HttpPost]
+    [HttpPost("/Clusters/SyncVms")]
+    [HttpPost("/Admin/ImportProxmoxVms")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> ImportProxmoxVms()
+    public async Task<IActionResult> ImportProxmoxVms(int? clusterId = null, string? returnUrl = null)
     {
-        var clusterId = await GetActiveClusterIdAsync();
         var adminUserId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
         var res = await _vmService.ImportExistingVmsFromProxmoxAsync(adminUserId, clusterId);
         if (res.Success)
-            TempData["Success"] = $"Imported {res.Data} existing VM(s) from this cluster under the Administrator account.";
+            TempData["Success"] = clusterId.HasValue
+                ? $"Imported {res.Data} existing VM(s) from this cluster."
+                : $"Synced all clusters and imported {res.Data} new VM(s).";
         else
             TempData["Error"] = res.Error;
 
-        return RedirectToAction(nameof(Nodes));
+        return !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)
+            ? LocalRedirect(returnUrl)
+            : RedirectToAction(nameof(Nodes));
     }
 
-    // --- IP POOL (IPAM - SCOPED TO ACTIVE CLUSTER) ---
-    public async Task<IActionResult> IpPool(int? nodeId = null)
+    // --- UNIFIED IPAM (/IpPool) ---
+    [HttpGet("/IpPool")]
+    [HttpGet("/Admin/IpPool")]
+    public async Task<IActionResult> IpPool(int? clusterId = null, int? nodeId = null)
     {
-        var clusterId = await GetActiveClusterIdAsync();
-        var nodes = await _db.ProxmoxNodes
-            .Where(n => n.ProxmoxClusterId == clusterId)
-            .OrderBy(n => n.Id)
-            .ToListAsync();
-
         var query = _db.IpAddresses
+            .Include(ip => ip.ProxmoxCluster)
             .Include(ip => ip.ProxmoxNode)
-            .Include(ip => ip.VirtualMachine)
-            .Where(ip => ip.ProxmoxNode.ProxmoxClusterId == clusterId);
+            .Include(ip => ip.VirtualMachine).ThenInclude(v => v!.ProxmoxNode)
+            .AsQueryable();
 
+        if (clusterId.HasValue)
+            query = query.Where(ip => ip.ProxmoxClusterId == clusterId.Value || (ip.ProxmoxNode != null && ip.ProxmoxNode.ProxmoxClusterId == clusterId.Value));
         if (nodeId.HasValue)
             query = query.Where(ip => ip.ProxmoxNodeId == nodeId.Value);
 
         var model = new AdminIpPoolViewModel
         {
-            Nodes = nodes,
+            Clusters = await _db.ProxmoxClusters.OrderBy(c => c.Id).ToListAsync(),
+            Nodes = await _db.ProxmoxNodes.Include(n => n.ProxmoxCluster).OrderBy(n => n.Id).ToListAsync(),
+            SelectedClusterId = clusterId,
             SelectedNodeId = nodeId,
-            IpAddresses = await query.OrderBy(ip => ip.ProxmoxNodeId).ThenBy(ip => ip.Id).ToListAsync()
+            IpAddresses = await query.OrderBy(ip => ip.Address).ToListAsync(),
+            AssignableVms = await _db.VirtualMachines
+                .Include(v => v.ProxmoxNode).ThenInclude(n => n.ProxmoxCluster)
+                .Include(v => v.AssignedIp)
+                .Where(v => v.Status != VmStatus.Deleted)
+                .OrderBy(v => v.Hostname)
+                .ToListAsync()
         };
         return View(model);
     }
 
-    [HttpPost]
+    [HttpPost("/IpPool/BulkImport")]
+    [HttpPost("/Admin/BulkAddIps")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> BulkAddIps(int proxmoxNodeId, string startIp, string endIp, int cidrPrefix, string gateway)
+    public async Task<IActionResult> BulkAddIps(int? proxmoxClusterId, int? proxmoxNodeId, string startIp, string endIp, int cidrPrefix, string gateway, string? notes)
     {
-        var clusterId = await GetActiveClusterIdAsync();
-        var validNode = await _db.ProxmoxNodes.AnyAsync(n => n.Id == proxmoxNodeId && n.ProxmoxClusterId == clusterId);
-        if (!validNode)
-        {
-            TempData["Error"] = "Selected node does not belong to the active cluster.";
-            return RedirectToAction(nameof(IpPool));
-        }
-
         try
         {
-            var added = await _ipam.BulkAddIpRangeAsync(proxmoxNodeId, startIp, endIp, cidrPrefix, gateway);
-            TempData["Success"] = $"Imported {added} new IP address(es) into the pool.";
+            var added = await _ipam.BulkAddIpRangeAsync(proxmoxNodeId, startIp, endIp, cidrPrefix, gateway, proxmoxClusterId, notes);
+            TempData["Success"] = $"Imported {added} new IPv4 address(es) into unified IPAM.";
         }
         catch (Exception ex)
         {
             TempData["Error"] = ex.Message;
         }
-        return RedirectToAction(nameof(IpPool), new { nodeId = proxmoxNodeId });
+        return RedirectToAction(nameof(IpPool));
     }
 
-    [HttpPost]
+    [HttpPost("/IpPool/Assign")]
+    [HttpPost("/Admin/AssignIp")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> AssignIp(int ipAddressId, int virtualMachineId)
+    {
+        var res = await _ipam.AssignIpToVmAsync(ipAddressId, virtualMachineId);
+        if (res.Success)
+            TempData["Success"] = "Assigned IP address to virtual machine.";
+        else
+            TempData["Error"] = res.Error;
+
+        return RedirectToAction(nameof(IpPool));
+    }
+
+    [HttpPost("/IpPool/Release")]
+    [HttpPost("/Admin/ReleaseIp")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ReleaseIp(int id)
+    {
+        await _ipam.ReleaseIpByIdAsync(id);
+        TempData["Success"] = "Released IP address back to Available pool.";
+        return RedirectToAction(nameof(IpPool));
+    }
+
+    [HttpPost("/IpPool/Delete")]
+    [HttpPost("/Admin/DeleteIp")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> DeleteIp(int id)
     {
-        var clusterId = await GetActiveClusterIdAsync();
-        var ip = await _db.IpAddresses
-            .Include(x => x.ProxmoxNode)
-            .FirstOrDefaultAsync(x => x.Id == id && x.ProxmoxNode.ProxmoxClusterId == clusterId);
+        var ip = await _db.IpAddresses.FindAsync(id);
         if (ip == null) return RedirectToAction(nameof(IpPool));
 
         if (ip.VirtualMachineId != null)
@@ -361,18 +550,21 @@ public class AdminController : Controller
 
         _db.IpAddresses.Remove(ip);
         await _db.SaveChangesAsync();
-        TempData["Success"] = $"Removed {ip.Address} from IP pool.";
+        TempData["Success"] = $"Removed {ip.Address} from IPAM pool.";
         return RedirectToAction(nameof(IpPool));
     }
 
-    // --- VM SIZE PROFILES (PROVIDER-WIDE) ---
+    // --- VM SIZE PROFILES (/Plans) ---
+    [HttpGet("/Plans")]
+    [HttpGet("/Admin/Plans")]
     public async Task<IActionResult> Plans()
     {
         var plans = await _db.VmPlans.OrderBy(p => p.SortOrder).ThenBy(p => p.Id).ToListAsync();
         return View(plans);
     }
 
-    [HttpPost]
+    [HttpPost("/Plans/Create")]
+    [HttpPost("/Admin/CreatePlan")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> CreatePlan(VmPlan plan)
     {
@@ -391,7 +583,8 @@ public class AdminController : Controller
         return RedirectToAction(nameof(Plans));
     }
 
-    [HttpPost]
+    [HttpPost("/Plans/Edit")]
+    [HttpPost("/Admin/EditPlan")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> EditPlan(int id, string name, string slug, int cpuCores, int memoryMb, int diskGb, string? description)
     {
@@ -410,7 +603,8 @@ public class AdminController : Controller
         return RedirectToAction(nameof(Plans));
     }
 
-    [HttpPost]
+    [HttpPost("/Plans/Toggle")]
+    [HttpPost("/Admin/TogglePlan")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> TogglePlan(int id)
     {
@@ -423,52 +617,57 @@ public class AdminController : Controller
         return RedirectToAction(nameof(Plans));
     }
 
-    // --- OS TEMPLATES (SCOPED TO ACTIVE CLUSTER) ---
+    // --- OS TEMPLATES (/Templates) ---
+    [HttpGet("/Templates")]
+    [HttpGet("/Admin/Templates")]
     public async Task<IActionResult> Templates()
     {
-        var clusterId = await GetActiveClusterIdAsync();
-        var templates = await _db.OsTemplates
-            .Where(t => t.ProxmoxClusterId == clusterId)
-            .OrderBy(t => t.SortOrder)
-            .ThenBy(t => t.Id)
-            .ToListAsync();
-        return View(templates);
+        var model = new AdminTemplatesViewModel
+        {
+            Templates = await _db.OsTemplates
+                .Include(t => t.ProxmoxCluster)
+                .OrderBy(t => t.ProxmoxClusterId)
+                .ThenBy(t => t.SortOrder)
+                .ThenBy(t => t.Id)
+                .ToListAsync(),
+            Clusters = await _db.ProxmoxClusters.OrderBy(c => c.Id).ToListAsync()
+        };
+        return View(model);
     }
 
-    [HttpPost]
+    [HttpPost("/Templates/Create")]
+    [HttpPost("/Admin/CreateTemplate")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> CreateTemplate(OsTemplate template)
+    public async Task<IActionResult> CreateTemplate(OsTemplate template, string? returnUrl = null)
     {
-        var clusterId = await GetActiveClusterIdAsync();
-        if (clusterId == 0)
-        {
-            TempData["Error"] = "Select an active cluster first.";
-            return RedirectToAction(nameof(Clusters));
-        }
-
         if (string.IsNullOrWhiteSpace(template.Name) || string.IsNullOrWhiteSpace(template.Slug))
         {
             TempData["Error"] = "Template Name and Slug are required.";
             return RedirectToAction(nameof(Templates));
         }
 
-        template.ProxmoxClusterId = clusterId;
+        if (!template.ProxmoxClusterId.HasValue)
+            template.ProxmoxClusterId = await _db.ProxmoxClusters.OrderBy(c => c.Id).Select(c => (int?)c.Id).FirstOrDefaultAsync();
+
         template.Slug = template.Slug.Trim().ToLowerInvariant();
         template.IsActive = true;
         _db.OsTemplates.Add(template);
         await _db.SaveChangesAsync();
-        TempData["Success"] = $"Created OS template '{template.Name}' (VMID {template.ProxmoxTemplateVmId}) in the active cluster.";
-        return RedirectToAction(nameof(Templates));
+        TempData["Success"] = $"Created OS template '{template.Name}'.";
+        return !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)
+            ? LocalRedirect(returnUrl)
+            : RedirectToAction(nameof(Templates));
     }
 
-    [HttpPost]
+    [HttpPost("/Templates/Edit")]
+    [HttpPost("/Admin/EditTemplate")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> EditTemplate(int id, string name, string slug, int proxmoxTemplateVmId, string? templatePath, string defaultUsername, string? description)
+    public async Task<IActionResult> EditTemplate(int id, int? proxmoxClusterId, string name, string slug, int proxmoxTemplateVmId, string? templatePath, string defaultUsername, string? description, string? returnUrl = null)
     {
-        var clusterId = await GetActiveClusterIdAsync();
-        var tpl = await _db.OsTemplates.FirstOrDefaultAsync(t => t.Id == id && t.ProxmoxClusterId == clusterId);
+        var tpl = await _db.OsTemplates.FindAsync(id);
         if (tpl == null) return RedirectToAction(nameof(Templates));
 
+        if (proxmoxClusterId.HasValue) tpl.ProxmoxClusterId = proxmoxClusterId.Value;
         if (!string.IsNullOrWhiteSpace(name)) tpl.Name = name.Trim();
         if (!string.IsNullOrWhiteSpace(slug)) tpl.Slug = slug.Trim().ToLowerInvariant();
         if (proxmoxTemplateVmId > 0) tpl.ProxmoxTemplateVmId = proxmoxTemplateVmId;
@@ -478,34 +677,34 @@ public class AdminController : Controller
 
         await _db.SaveChangesAsync();
         TempData["Success"] = $"Updated OS template '{tpl.Name}'.";
-        return RedirectToAction(nameof(Templates));
+        return !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)
+            ? LocalRedirect(returnUrl)
+            : RedirectToAction(nameof(Templates));
     }
 
-    [HttpPost]
+    [HttpPost("/Templates/Toggle")]
+    [HttpPost("/Admin/ToggleTemplate")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> ToggleTemplate(int id)
+    public async Task<IActionResult> ToggleTemplate(int id, string? returnUrl = null)
     {
-        var clusterId = await GetActiveClusterIdAsync();
-        var tpl = await _db.OsTemplates.FirstOrDefaultAsync(t => t.Id == id && t.ProxmoxClusterId == clusterId);
+        var tpl = await _db.OsTemplates.FindAsync(id);
         if (tpl != null)
         {
             tpl.IsActive = !tpl.IsActive;
             await _db.SaveChangesAsync();
         }
-        return RedirectToAction(nameof(Templates));
+        return !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)
+            ? LocalRedirect(returnUrl)
+            : RedirectToAction(nameof(Templates));
     }
 
-    // --- ENTERPRISE USERS (TENANT ACCESS SCOPED TO ACTIVE CLUSTER) ---
+    // --- ENTERPRISE USERS (/Users) ---
+    [HttpGet("/Users")]
+    [HttpGet("/Admin/Users")]
     public async Task<IActionResult> Users()
     {
-        var clusterId = await GetActiveClusterIdAsync();
-        var memberIds = await _db.ClusterUserAccesses
-            .Where(a => a.ProxmoxClusterId == clusterId)
-            .Select(a => a.UserId)
-            .ToHashSetAsync();
-
         var users = await _db.Users
-            .Include(u => u.VirtualMachines).ThenInclude(v => v.ProxmoxNode)
+            .Include(u => u.VirtualMachines)
             .OrderByDescending(u => u.CreatedAt)
             .ToListAsync();
 
@@ -520,8 +719,7 @@ public class AdminController : Controller
                 Email = u.Email ?? string.Empty,
                 FullName = u.FullName,
                 Role = isAdmin ? "Admin" : "User",
-                VmCount = u.VirtualMachines.Count(v => v.Status != VmStatus.Deleted && v.ProxmoxNode.ProxmoxClusterId == clusterId),
-                HasActiveClusterAccess = isAdmin || memberIds.Contains(u.Id),
+                VmCount = u.VirtualMachines.Count(v => v.Status != VmStatus.Deleted),
                 CreatedAt = u.CreatedAt
             });
         }
@@ -529,7 +727,8 @@ public class AdminController : Controller
         return View(rows);
     }
 
-    [HttpPost]
+    [HttpPost("/Users/Create")]
+    [HttpPost("/Admin/CreateUser")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> CreateUser(string fullName, string email, string password, string role)
     {
@@ -557,23 +756,12 @@ public class AdminController : Controller
         var assignedRole = role == DbSeeder.AdminRole ? DbSeeder.AdminRole : DbSeeder.CustomerRole;
         await _userManager.AddToRoleAsync(user, assignedRole);
 
-        var clusterId = await GetActiveClusterIdAsync();
-        if (clusterId > 0)
-        {
-            _db.ClusterUserAccesses.Add(new ClusterUserAccess
-            {
-                ProxmoxClusterId = clusterId,
-                UserId = user.Id,
-                CreatedAt = DateTime.UtcNow
-            });
-            await _db.SaveChangesAsync();
-        }
-
-        TempData["Success"] = $"Created enterprise user '{user.FullName}' ({user.Email}) with access to the active cluster.";
+        TempData["Success"] = $"Created enterprise user '{user.FullName}' ({user.Email}) as {assignedRole}.";
         return RedirectToAction(nameof(Users));
     }
 
-    [HttpPost]
+    [HttpPost("/Users/Edit")]
+    [HttpPost("/Admin/EditUser")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> EditUser(string id, string fullName, string email, string role, string? newPassword)
     {
@@ -614,36 +802,6 @@ public class AdminController : Controller
         }
 
         TempData["Success"] = $"Updated user '{user.FullName}'.";
-        return RedirectToAction(nameof(Users));
-    }
-
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> ToggleUserClusterAccess(string userId)
-    {
-        var clusterId = await GetActiveClusterIdAsync();
-        if (clusterId == 0 || string.IsNullOrWhiteSpace(userId)) return RedirectToAction(nameof(Users));
-
-        var existing = await _db.ClusterUserAccesses
-            .FirstOrDefaultAsync(a => a.ProxmoxClusterId == clusterId && a.UserId == userId);
-
-        if (existing != null)
-        {
-            _db.ClusterUserAccesses.Remove(existing);
-            TempData["Success"] = "Revoked user access to the active cluster tenant.";
-        }
-        else
-        {
-            _db.ClusterUserAccesses.Add(new ClusterUserAccess
-            {
-                ProxmoxClusterId = clusterId,
-                UserId = userId,
-                CreatedAt = DateTime.UtcNow
-            });
-            TempData["Success"] = "Granted user access to the active cluster tenant.";
-        }
-
-        await _db.SaveChangesAsync();
         return RedirectToAction(nameof(Users));
     }
 }

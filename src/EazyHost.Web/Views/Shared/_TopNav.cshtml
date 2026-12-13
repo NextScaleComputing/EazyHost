@@ -1,196 +1,137 @@
 @using EazyHost.Core.Entities
-@using EazyHost.Core.Enums
-@using EazyHost.Web.Services
+@using EazyHost.Web.Models
 @using Microsoft.AspNetCore.Identity
 @inject UserManager<ApplicationUser> UserManager
 @inject IConfiguration Configuration
-@inject ITenantContext TenantContext
 @{
     var currentUser = await UserManager.GetUserAsync(User);
     var isMockMode = Configuration.GetValue<bool>("Proxmox:UseMockProxmox", true);
-    var availableClusters = await TenantContext.GetAvailableClustersAsync(User);
-    var activeCluster = await TenantContext.GetActiveClusterAsync(User);
-    var isHyperV = activeCluster?.HypervisorType == HypervisorType.HyperV;
-    var currentPath = Context.Request.Path + Context.Request.QueryString;
-    var currentController = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
-
-    var isCompute = currentController.Equals("Vm", StringComparison.OrdinalIgnoreCase);
-    var isInfra = currentController.Equals("Admin", StringComparison.OrdinalIgnoreCase);
-
-    string TopNavClass(bool active) => active
-        ? "text-blue-700 bg-blue-50 font-semibold"
-        : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 font-medium";
-
-    var initials = "U";
-    if (!string.IsNullOrWhiteSpace(currentUser?.FullName))
-    {
-        var parts = currentUser.FullName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        initials = parts.Length >= 2
-            ? $"{parts[0][0]}{parts[^1][0]}".ToUpperInvariant()
-            : parts[0][0].ToString().ToUpperInvariant();
-    }
+    var breadcrumbs = ViewData["Breadcrumbs"] as List<BreadcrumbItem>
+        ?? new List<BreadcrumbItem> { new(ViewData["Title"]?.ToString() ?? "EazyHost") };
+    var initials = UiIconHelper.Initials(currentUser?.FullName);
 }
 
-<header class="sticky top-0 z-40 h-14 bg-white border-b border-slate-200 flex items-center shrink-0">
-    <!-- Left: Mobile Toggle + Logo -->
-    <div :class="sidebarCollapsed ? 'lg:w-16 lg:justify-center lg:px-0' : 'lg:w-56 lg:px-4'"
-         class="h-full px-4 flex items-center gap-2.5 lg:border-r lg:border-slate-200 transition-all duration-200 shrink-0">
+<header class="sticky top-0 z-40 h-16 bg-white border-b border-slate-200 flex items-center shrink-0">
+    <!-- Left: Mobile Toggle + Brand Logo -->
+    <div :class="sidebarCollapsed ? 'lg:w-20 lg:justify-center lg:px-0' : 'lg:w-64 lg:px-5'"
+         class="h-full px-4 flex items-center gap-3 lg:border-r lg:border-slate-200 transition-[width] duration-200 shrink-0">
         <button type="button" @@click="mobileMenuOpen = !mobileMenuOpen"
-                class="lg:hidden p-1.5 -ml-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                class="lg:hidden p-2 -ml-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
                 aria-label="Toggle navigation menu">
-            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <line x1="3" y1="6" x2="21" y2="6" />
                 <line x1="3" y1="12" x2="21" y2="12" />
                 <line x1="3" y1="18" x2="21" y2="18" />
             </svg>
         </button>
 
-        <a asp-controller="Vm" asp-action="Index" class="flex items-center gap-2.5 cursor-pointer" title="EazyHost KVM">
-            <div class="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <a href="/Vms" class="flex items-center gap-3 cursor-pointer" title="EazyHost Cloud">
+            <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="2" y="3" width="20" height="7" rx="1.5" />
                     <rect x="2" y="14" width="20" height="7" rx="1.5" />
                     <line x1="6" y1="6.5" x2="6.01" y2="6.5" />
                     <line x1="6" y1="17.5" x2="6.01" y2="17.5" />
                 </svg>
             </div>
-            <div x-show="!sidebarCollapsed" class="flex items-baseline gap-1.5 whitespace-nowrap overflow-hidden">
-                <span class="text-[15px] font-bold tracking-tight text-slate-900">EazyHost</span>
-                <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">@(isHyperV ? "Hyper-V" : "KVM")</span>
+            <div x-show="!sidebarCollapsed" class="flex items-baseline gap-2 whitespace-nowrap overflow-hidden">
+                <span class="text-[18px] font-bold tracking-tight text-slate-900">EazyHost</span>
+                <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200/80">Cloud</span>
             </div>
         </a>
     </div>
 
-    <!-- Right Split: Navigation + Tenant Switcher (Left) | Action Menu (Right) -->
-    <div class="flex-1 h-full px-4 sm:px-6 flex items-center justify-between gap-4 min-w-0">
-        <!-- Tenant Switcher + Workspace Navigation -->
-        <div class="flex items-center gap-3 min-w-0">
-            <!-- Tenant / Cluster Switcher -->
-            <div class="relative" x-data="{ open: false }" @@click.outside="open = false" @@keydown.escape.window="open = false">
-                <button type="button" @@click="open = !open"
-                        class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-slate-100 text-xs font-semibold text-slate-800 transition-colors duration-150 cursor-pointer max-w-[180px] sm:max-w-[220px]"
-                        aria-label="Switch cluster tenant" :aria-expanded="open">
-                    <span class="w-2 h-2 rounded-full bg-blue-600 shrink-0"></span>
-                    <span class="truncate">@(activeCluster?.Name ?? "No Cluster")</span>
-                    <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <polyline points="6 9 12 15 18 9" />
-                    </svg>
-                </button>
+    <!-- Right Split: Live Breadcrumb Navigation (Left) + Action Menu (Right) -->
+    <div class="flex-1 h-full px-5 sm:px-7 flex items-center justify-between gap-4 min-w-0">
+        <!-- Live Hierarchical Breadcrumb -->
+        <nav class="flex items-center gap-2 text-sm min-w-0 overflow-x-auto" aria-label="Breadcrumb">
+            <a href="/Dashboard" class="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50/70 transition-colors shrink-0 cursor-pointer" title="Overview" aria-label="Overview">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                    <polyline points="9 22 9 12 15 12 15 22" />
+                </svg>
+            </a>
+            @for (var i = 0; i < breadcrumbs.Count; i++)
+            {
+                var item = breadcrumbs[i];
+                var isLast = i == breadcrumbs.Count - 1;
 
-                <div x-show="open" x-cloak x-transition.origin.top.left
-                     class="absolute left-0 mt-1.5 w-64 bg-white rounded-xl border border-slate-200 shadow-lg py-1.5 z-50 text-xs">
-                    <div class="px-3 py-1.5 text-[11px] font-semibold text-slate-400">Cluster Tenant</div>
-                    @if (!availableClusters.Any())
-                    {
-                        <div class="px-3 py-2 text-slate-500">No clusters assigned.</div>
-                    }
-                    else
-                    {
-                        @foreach (var cluster in availableClusters)
-                        {
-                            var isSelected = activeCluster?.Id == cluster.Id;
-                            <form asp-controller="Tenant" asp-action="Switch" method="post">
-                                <input type="hidden" name="clusterId" value="@cluster.Id" />
-                                <input type="hidden" name="returnUrl" value="@currentPath" />
-                                <button type="submit"
-                                        class="w-full flex items-center justify-between gap-2 px-3 py-2 text-left transition-colors duration-150 cursor-pointer @(isSelected ? "bg-blue-50 text-blue-700 font-semibold" : "text-slate-700 hover:bg-slate-50")">
-                                    <div class="min-w-0">
-                                        <div class="truncate">@cluster.Name</div>
-                                        @if (!string.IsNullOrWhiteSpace(cluster.Location))
-                                        {
-                                            <div class="text-[10px] font-normal text-slate-400 truncate">@cluster.Location</div>
-                                        }
-                                    </div>
-                                    @if (isSelected)
-                                    {
-                                        <svg class="w-3.5 h-3.5 text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                            <polyline points="20 6 9 17 4 12" />
-                                        </svg>
-                                    }
-                                </button>
-                            </form>
-                        }
-                    }
-                    @if (User.IsInRole("Admin"))
-                    {
-                        <div class="my-1 border-t border-slate-100"></div>
-                        <a asp-controller="Admin" asp-action="Clusters" class="flex items-center gap-1.5 px-3 py-1.5 text-blue-600 hover:bg-blue-50 font-semibold cursor-pointer">
-                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                            Manage Clusters
-                        </a>
-                    }
-                </div>
-            </div>
+                <svg class="w-4 h-4 text-slate-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="9 18 15 12 9 6" />
+                </svg>
 
-            <span class="hidden sm:block h-4 w-px bg-slate-200"></span>
-
-            <!-- Workspace Navigation -->
-            <nav class="flex items-center gap-1" aria-label="Workspace sections">
-                <a asp-controller="Vm" asp-action="Index"
-                   class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-colors duration-150 cursor-pointer @TopNavClass(isCompute)">
-                    <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="2" y="3" width="20" height="14" rx="2" />
-                        <line x1="8" y1="21" x2="16" y2="21" />
-                        <line x1="12" y1="17" x2="12" y2="21" />
-                    </svg>
-                    <span>Compute</span>
-                </a>
-
-                @if (User.IsInRole("Admin"))
+                if (!isLast && !string.IsNullOrWhiteSpace(item.Url))
                 {
-                    <a asp-controller="Admin" asp-action="Index"
-                       class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-colors duration-150 cursor-pointer @TopNavClass(isInfra)">
-                        <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <rect x="2" y="2" width="20" height="8" rx="2" />
-                            <rect x="2" y="14" width="20" height="8" rx="2" />
-                            <line x1="6" y1="6" x2="6.01" y2="6" />
-                            <line x1="6" y1="18" x2="6.01" y2="18" />
-                        </svg>
-                        <span>Infrastructure</span>
+                    <a href="@item.Url"
+                       class="text-slate-600 hover:text-blue-600 font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer">
+                        @item.Label
                     </a>
                 }
-            </nav>
-        </div>
+                else
+                {
+                    <span class="font-semibold text-slate-900 whitespace-nowrap truncate">@item.Label</span>
+                }
+            }
+        </nav>
 
         <!-- Right Action Menu -->
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex items-center gap-2.5 shrink-0">
             @if (isMockMode)
             {
-                <span class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
-                    <span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
-                    Mock Proxmox
+                <span class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                    <span class="w-2 h-2 rounded-full bg-blue-600"></span>
+                    Mock Mode
                 </span>
             }
 
             <!-- Settings Menu -->
             <div class="relative" x-data="{ open: false }" @@click.outside="open = false" @@keydown.escape.window="open = false">
                 <button type="button" @@click="open = !open"
-                        class="p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors duration-150 cursor-pointer"
-                        aria-label="Settings" :aria-expanded="open">
-                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        class="p-2.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors duration-150 cursor-pointer"
+                        aria-label="Settings" :aria-expanded="open" title="Settings">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <circle cx="12" cy="12" r="3" />
                         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
                     </svg>
                 </button>
 
                 <div x-show="open" x-cloak x-transition.origin.top.right
-                     class="absolute right-0 mt-1.5 w-52 bg-white rounded-xl border border-slate-200 shadow-lg py-1.5 z-50 text-xs">
-                    <div class="px-3 py-1.5 text-[11px] font-semibold text-slate-400">Workspace</div>
+                     class="absolute right-0 mt-2 w-60 bg-white rounded-xl border border-slate-200 shadow-lg py-2 z-50 text-sm">
+                    <div class="px-3.5 py-1.5 text-xs font-semibold text-slate-400">Workspace</div>
                     <button type="button" @@click="toggleSidebar(); open = false"
-                            class="hidden lg:flex w-full items-center justify-between px-3 py-2 text-slate-700 hover:bg-slate-50 cursor-pointer">
+                            class="hidden lg:flex w-full items-center justify-between px-3.5 py-2 text-slate-700 hover:bg-slate-50 cursor-pointer">
                         <span x-text="sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'">Collapse sidebar</span>
-                        <span class="font-mono text-[10px] text-slate-400">Rail</span>
+                        <span class="font-mono text-xs text-slate-400">Rail</span>
                     </button>
 
                     @if (User.IsInRole("Admin"))
                     {
-                        <div class="my-1 border-t border-slate-100"></div>
-                        <div class="px-3 py-1.5 text-[11px] font-semibold text-slate-400">System settings</div>
-                        <a asp-controller="Admin" asp-action="Nodes" class="block px-3 py-1.5 text-slate-700 hover:bg-slate-50 hover:text-blue-700 cursor-pointer">@(isHyperV ? "Hyper-V Hosts" : "Proxmox Nodes")</a>
-                        <a asp-controller="Admin" asp-action="IpPool" class="block px-3 py-1.5 text-slate-700 hover:bg-slate-50 hover:text-blue-700 cursor-pointer">IP Pool (IPAM)</a>
-                        <a asp-controller="Admin" asp-action="Plans" class="block px-3 py-1.5 text-slate-700 hover:bg-slate-50 hover:text-blue-700 cursor-pointer">VM Profiles</a>
-                        <a asp-controller="Admin" asp-action="Templates" class="block px-3 py-1.5 text-slate-700 hover:bg-slate-50 hover:text-blue-700 cursor-pointer">OS Templates</a>
-                        <a asp-controller="Admin" asp-action="Users" class="block px-3 py-1.5 text-slate-700 hover:bg-slate-50 hover:text-blue-700 cursor-pointer">Enterprise Users</a>
+                        <div class="my-1.5 border-t border-slate-100"></div>
+                        <div class="px-3.5 py-1.5 text-xs font-semibold text-slate-400">Platform settings</div>
+                        <a href="/Clusters" class="flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-blue-700 cursor-pointer">
+                            <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" /><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" /></svg>
+                            Clusters
+                        </a>
+                        <a href="/Nodes" class="flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-blue-700 cursor-pointer">
+                            <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="2" width="20" height="8" rx="2" /><rect x="2" y="14" width="20" height="8" rx="2" /></svg>
+                            Nodes &amp; Hosts
+                        </a>
+                        <a href="/IpPool" class="flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-blue-700 cursor-pointer">
+                            <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9" /><line x1="3.6" y1="9" x2="20.4" y2="9" /><line x1="3.6" y1="15" x2="20.4" y2="15" /></svg>
+                            IP Pool (IPAM)
+                        </a>
+                        <a href="/Plans" class="flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-blue-700 cursor-pointer">
+                            <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" /></svg>
+                            VM Profiles
+                        </a>
+                        <a href="/Templates" class="flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-blue-700 cursor-pointer">
+                            <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /></svg>
+                            OS Templates
+                        </a>
+                        <a href="/Users" class="flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-slate-50 hover:text-blue-700 cursor-pointer">
+                            <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg>
+                            Users
+                        </a>
                     }
                 </div>
             </div>
@@ -200,34 +141,34 @@
             {
                 <div class="relative" x-data="{ open: false }" @@click.outside="open = false" @@keydown.escape.window="open = false">
                     <button type="button" @@click="open = !open"
-                            class="flex items-center gap-2 pl-1.5 pr-2 py-1 rounded-lg hover:bg-slate-100 transition-colors duration-150 cursor-pointer"
+                            class="flex items-center gap-2.5 pl-1.5 pr-2.5 py-1.5 rounded-xl hover:bg-slate-100 transition-colors duration-150 cursor-pointer"
                             aria-label="User menu" :aria-expanded="open">
-                        <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold flex items-center justify-center">
+                        <span class="w-9 h-9 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center">
                             @initials
                         </span>
-                        <span class="hidden md:block text-xs font-medium text-slate-700 max-w-[120px] truncate">@currentUser.FullName</span>
-                        <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <span class="hidden md:block text-sm font-semibold text-slate-800 max-w-[160px] truncate">@currentUser.FullName</span>
+                        <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <polyline points="6 9 12 15 18 9" />
                         </svg>
                     </button>
 
                     <div x-show="open" x-cloak x-transition.origin.top.right
-                         class="absolute right-0 mt-1.5 w-60 bg-white rounded-xl border border-slate-200 shadow-lg py-2 z-50 text-xs">
-                        <div class="px-3.5 py-2 border-b border-slate-100">
+                         class="absolute right-0 mt-2 w-72 bg-white rounded-xl border border-slate-200 shadow-lg py-2.5 z-50 text-sm">
+                        <div class="px-4 py-2.5 border-b border-slate-100">
                             <div class="flex items-center justify-between gap-2">
                                 <span class="font-semibold text-slate-900 truncate">@currentUser.FullName</span>
-                                <span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold shrink-0">
+                                <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold shrink-0">
                                     @(User.IsInRole("Admin") ? "Admin" : "User")
                                 </span>
                             </div>
-                            <div class="text-[11px] font-mono text-slate-500 truncate mt-0.5">@currentUser.Email</div>
+                            <div class="text-[13px] font-mono text-slate-500 truncate mt-1">@currentUser.Email</div>
                         </div>
 
-                        <div class="pt-1.5 px-1.5">
+                        <div class="pt-2 px-2">
                             <form asp-controller="Account" asp-action="Logout" method="post">
                                 <button type="submit"
-                                        class="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-rose-600 hover:bg-rose-50 font-medium transition-colors duration-150 cursor-pointer">
-                                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-rose-600 hover:bg-rose-50 font-semibold transition-colors duration-150 cursor-pointer">
+                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                         <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
                                         <polyline points="16 17 21 12 16 7" />
                                         <line x1="21" y1="12" x2="9" y2="12" />
