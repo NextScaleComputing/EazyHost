@@ -22,7 +22,7 @@ public class HyperVApiService : IHyperVService
                         rawHost.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
 
         var uriBuilder = new UriBuilder(hasScheme ? rawHost : $"http://{rawHost}");
-        if (!rawHost.Contains($":{uriBuilder.Port}") && node.Port > 0 && uriBuilder.IsDefaultPort)
+        if (!rawHost.Contains($":{uriBuilder.Port}") && node.Port > 0 && uriBuilder.Uri.IsDefaultPort)
             uriBuilder.Port = node.Port;
 
         var client = new HttpClient(handler)
