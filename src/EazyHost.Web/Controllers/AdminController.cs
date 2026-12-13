@@ -115,6 +115,34 @@ public class AdminController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    public async Task<IActionResult> EditCluster(int id, string name, string slug, HypervisorType hypervisorType, string? location, string? description)
+    {
+        var cluster = await _db.ProxmoxClusters.FindAsync(id);
+        if (cluster == null) return RedirectToAction(nameof(Clusters));
+
+        if (!string.IsNullOrWhiteSpace(name)) cluster.Name = name.Trim();
+        if (!string.IsNullOrWhiteSpace(slug))
+        {
+            var normalizedSlug = slug.Trim().ToLowerInvariant();
+            var exists = await _db.ProxmoxClusters.AnyAsync(c => c.Slug == normalizedSlug && c.Id != id);
+            if (exists)
+            {
+                TempData["Error"] = $"Cluster slug '{normalizedSlug}' is already in use.";
+                return RedirectToAction(nameof(Clusters));
+            }
+            cluster.Slug = normalizedSlug;
+        }
+        cluster.HypervisorType = hypervisorType;
+        cluster.Location = location?.Trim();
+        cluster.Description = description?.Trim();
+
+        await _db.SaveChangesAsync();
+        TempData["Success"] = $"Updated cluster '{cluster.Name}'.";
+        return RedirectToAction(nameof(Clusters));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> ToggleCluster(int id)
     {
         var cluster = await _db.ProxmoxClusters.FindAsync(id);
@@ -365,6 +393,25 @@ public class AdminController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    public async Task<IActionResult> EditPlan(int id, string name, string slug, int cpuCores, int memoryMb, int diskGb, string? description)
+    {
+        var plan = await _db.VmPlans.FindAsync(id);
+        if (plan == null) return RedirectToAction(nameof(Plans));
+
+        if (!string.IsNullOrWhiteSpace(name)) plan.Name = name.Trim();
+        if (!string.IsNullOrWhiteSpace(slug)) plan.Slug = slug.Trim().ToLowerInvariant();
+        if (cpuCores > 0) plan.CpuCores = cpuCores;
+        if (memoryMb >= 512) plan.MemoryMb = memoryMb;
+        if (diskGb >= 10) plan.DiskGb = diskGb;
+        plan.Description = description?.Trim() ?? string.Empty;
+
+        await _db.SaveChangesAsync();
+        TempData["Success"] = $"Updated VM profile '{plan.Name}'.";
+        return RedirectToAction(nameof(Plans));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> TogglePlan(int id)
     {
         var plan = await _db.VmPlans.FindAsync(id);
@@ -411,6 +458,26 @@ public class AdminController : Controller
         _db.OsTemplates.Add(template);
         await _db.SaveChangesAsync();
         TempData["Success"] = $"Created OS template '{template.Name}' (VMID {template.ProxmoxTemplateVmId}) in the active cluster.";
+        return RedirectToAction(nameof(Templates));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> EditTemplate(int id, string name, string slug, int proxmoxTemplateVmId, string? templatePath, string defaultUsername, string? description)
+    {
+        var clusterId = await GetActiveClusterIdAsync();
+        var tpl = await _db.OsTemplates.FirstOrDefaultAsync(t => t.Id == id && t.ProxmoxClusterId == clusterId);
+        if (tpl == null) return RedirectToAction(nameof(Templates));
+
+        if (!string.IsNullOrWhiteSpace(name)) tpl.Name = name.Trim();
+        if (!string.IsNullOrWhiteSpace(slug)) tpl.Slug = slug.Trim().ToLowerInvariant();
+        if (proxmoxTemplateVmId > 0) tpl.ProxmoxTemplateVmId = proxmoxTemplateVmId;
+        if (templatePath != null) tpl.TemplatePath = templatePath.Trim();
+        if (!string.IsNullOrWhiteSpace(defaultUsername)) tpl.DefaultUsername = defaultUsername.Trim();
+        tpl.Description = description?.Trim() ?? string.Empty;
+
+        await _db.SaveChangesAsync();
+        TempData["Success"] = $"Updated OS template '{tpl.Name}'.";
         return RedirectToAction(nameof(Templates));
     }
 
@@ -503,6 +570,50 @@ public class AdminController : Controller
         }
 
         TempData["Success"] = $"Created enterprise user '{user.FullName}' ({user.Email}) with access to the active cluster.";
+        return RedirectToAction(nameof(Users));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> EditUser(string id, string fullName, string email, string role, string? newPassword)
+    {
+        var user = await _userManager.FindByIdAsync(id);
+        if (user == null) return RedirectToAction(nameof(Users));
+
+        if (!string.IsNullOrWhiteSpace(fullName)) user.FullName = fullName.Trim();
+        if (!string.IsNullOrWhiteSpace(email))
+        {
+            user.Email = email.Trim();
+            user.UserName = email.Trim();
+        }
+
+        var updateRes = await _userManager.UpdateAsync(user);
+        if (!updateRes.Succeeded)
+        {
+            TempData["Error"] = string.Join(" ", updateRes.Errors.Select(e => e.Description));
+            return RedirectToAction(nameof(Users));
+        }
+
+        var targetRole = role == DbSeeder.AdminRole ? DbSeeder.AdminRole : DbSeeder.CustomerRole;
+        var currentRoles = await _userManager.GetRolesAsync(user);
+        if (!currentRoles.Contains(targetRole))
+        {
+            await _userManager.RemoveFromRolesAsync(user, currentRoles);
+            await _userManager.AddToRoleAsync(user, targetRole);
+        }
+
+        if (!string.IsNullOrWhiteSpace(newPassword))
+        {
+            var token = await _userManager.GeneratePasswordResetTokenAsync(user);
+            var passRes = await _userManager.ResetPasswordAsync(user, token, newPassword);
+            if (!passRes.Succeeded)
+            {
+                TempData["Error"] = string.Join(" ", passRes.Errors.Select(e => e.Description));
+                return RedirectToAction(nameof(Users));
+            }
+        }
+
+        TempData["Success"] = $"Updated user '{user.FullName}'.";
         return RedirectToAction(nameof(Users));
     }
 

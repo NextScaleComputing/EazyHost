@@ -176,6 +176,32 @@ public class VmController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Rename(int id, string hostname)
+    {
+        if (string.IsNullOrWhiteSpace(hostname))
+        {
+            TempData["Error"] = "Hostname cannot be empty.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        var activeCluster = await _tenantContext.GetActiveClusterAsync(User);
+        if (activeCluster == null) return NotFound();
+
+        var vm = await _db.VirtualMachines
+            .Include(v => v.ProxmoxNode)
+            .FirstOrDefaultAsync(v => v.Id == id && v.ProxmoxNode.ProxmoxClusterId == activeCluster.Id && (IsAdmin || v.UserId == UserId));
+        if (vm == null) return NotFound();
+
+        vm.Hostname = hostname.Trim();
+        vm.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        TempData["Success"] = $"Renamed VM to '{vm.Hostname}'.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> Share(int id, string email, VmSharePermission permission)
     {
         var res = await _vmService.ShareVmAsync(UserId, id, email, permission, IsAdmin);

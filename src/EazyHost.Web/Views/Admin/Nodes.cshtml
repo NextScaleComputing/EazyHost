@@ -78,7 +78,7 @@
                             <td class="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">@node.StoragePool / @node.BridgeName</td>
                             <td class="px-4 py-2.5 whitespace-nowrap">
                                 <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium text-[11px]">
-                                    @(!string.IsNullOrEmpty(node.ApiTokenId) ? "API Token" : "Ticket Auth")
+                                    @(node.HypervisorType == HypervisorType.HyperV ? "Agent Key" : (!string.IsNullOrEmpty(node.ApiTokenId) ? "API Token" : "Ticket Auth"))
                                 </span>
                             </td>
                             <td class="px-4 py-2.5 text-center font-semibold text-slate-700 tabular-nums">@node.VirtualMachines.Count</td>
@@ -292,8 +292,9 @@ async function testNode(id) {
         if (data.isOnline) {
             const usedGb = (data.memoryUsedBytes / (1024 ** 3)).toFixed(1);
             const totalGb = (data.memoryTotalBytes / (1024 ** 3)).toFixed(1);
+            const ver = (data.version || '').startsWith('Hyper-V') ? data.version : `PVE ${data.version}`;
             el.className = 'px-4 py-2.5 text-[11px] font-mono text-emerald-700 font-medium whitespace-nowrap';
-            el.textContent = `PVE ${data.version} | CPU ${data.cpuUsagePercent}% | RAM ${usedGb}/${totalGb} GB`;
+            el.textContent = `${ver} | CPU ${data.cpuUsagePercent}% | RAM ${usedGb}/${totalGb} GB`;
         } else {
             el.className = 'px-4 py-2.5 text-[11px] font-mono text-rose-600 font-medium whitespace-nowrap';
             el.textContent = 'Offline: ' + (data.errorMessage || 'Error');
