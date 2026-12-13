@@ -205,6 +205,7 @@ public class ProxmoxApiService : IProxmoxService
         {
             ["cores"] = cpuCores.ToString(),
             ["memory"] = memoryMb.ToString(),
+            ["vga"] = "std",
             ["ipconfig0"] = $"ip={ipCidr},gw={gateway}",
             ["ciuser"] = rootUser
         };
