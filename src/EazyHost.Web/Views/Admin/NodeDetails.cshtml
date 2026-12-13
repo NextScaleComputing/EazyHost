@@ -18,86 +18,182 @@
     var rootPct = st.RootFsTotalBytes > 0 ? Math.Min(100, (st.RootFsUsedBytes * 100.0) / st.RootFsTotalBytes) : 0;
 }
 
-<partial name="_AdminNav" />
-
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
     <!-- Header -->
     <div class="bg-white rounded-xl border border-slate-200 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-            <div class="flex items-center gap-2.5">
-                <a asp-action="Nodes" class="text-xs text-slate-400 hover:text-brand-600">&larr; Nodes</a>
-                <h1 class="text-xl font-bold text-slate-900">@node.Name</h1>
-                <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold @(st.IsOnline ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700")">
+        <div class="min-w-0">
+            <a asp-action="Nodes" class="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-blue-600 transition-colors duration-150 cursor-pointer">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="15 18 9 12 15 6" />
+                </svg>
+                Proxmox Nodes
+            </a>
+            <div class="mt-1.5 flex flex-wrap items-center gap-2">
+                <h1 class="text-xl font-bold text-slate-900 tracking-tight">@node.Name</h1>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-semibold border @(st.IsOnline ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-rose-50 text-rose-700 border-rose-200")">
+                    <span class="w-1.5 h-1.5 rounded-full @(st.IsOnline ? "bg-emerald-500" : "bg-rose-500")"></span>
                     @(st.IsOnline ? "Online" : "Offline")
                 </span>
             </div>
-            <p class="text-xs font-mono text-slate-500 mt-1">
-                Node: <strong>@node.NodeName</strong> &bull; https://@node.Host:@node.Port &bull; Storage: <strong>@node.StoragePool</strong> &bull; Bridge: <strong>@node.BridgeName</strong>
-            </p>
+            <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono text-slate-500">
+                <span>@node.NodeName</span>
+                <span class="text-slate-300">|</span>
+                <span>https://@node.Host:@node.Port</span>
+                <span class="text-slate-300">|</span>
+                <span>Storage: <strong class="text-slate-700 font-medium">@node.StoragePool</strong></span>
+                <span class="text-slate-300">|</span>
+                <span>Bridge: <strong class="text-slate-700 font-medium">@node.BridgeName</strong></span>
+            </div>
         </div>
-        <div class="flex items-center gap-2 text-xs">
-            <a asp-action="IpPool" asp-route-nodeId="@node.Id" class="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold text-slate-700">
-                IP Pool (@Model.FreeIpCount / @Model.TotalIpCount Free)
+        <div class="flex flex-wrap items-center gap-2 text-xs shrink-0">
+            <a asp-action="IpPool" asp-route-nodeId="@node.Id"
+               class="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 transition-colors duration-150 cursor-pointer tabular-nums">
+                IP Pool (@Model.FreeIpCount / @Model.TotalIpCount free)
             </a>
-            <a asp-action="NodeDetails" asp-route-id="@node.Id" class="px-3.5 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-semibold">
-                Refresh Telemetry
+            <a asp-action="NodeDetails" asp-route-id="@node.Id"
+               class="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
+                Refresh telemetry
             </a>
         </div>
     </div>
 
     @if (!st.IsOnline)
     {
-        <div class="rounded-xl bg-rose-50 border border-rose-200 p-4 text-xs text-rose-800">
-            <strong>Connection Error:</strong> @(st.ErrorMessage ?? "Unable to reach Proxmox node.")
+        <div class="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 text-xs text-rose-800">
+            <strong class="font-semibold">Connection error:</strong> @(st.ErrorMessage ?? "Unable to reach Proxmox node.")
         </div>
     }
     else
     {
         <!-- Hardware & System Telemetry Grid -->
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="bg-white rounded-xl border border-slate-200 p-4">
-                <div class="text-[11px] uppercase font-semibold text-slate-400">CPU Usage (@st.CpuCores Cores)</div>
-                <div class="text-2xl font-bold text-slate-900 mt-1">@st.CpuUsagePercent.ToString("F1")%</div>
-                <div class="w-full bg-slate-100 rounded-full h-2 mt-2">
-                    <div class="bg-brand-600 h-2 rounded-full" style="width: @Math.Min(100, st.CpuUsagePercent)%"></div>
+                <div class="text-xs font-medium text-slate-500">CPU usage (@st.CpuCores cores)</div>
+                <div class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">@st.CpuUsagePercent.ToString("F1")%</div>
+                <div class="w-full bg-slate-100 rounded-full h-2 mt-2.5 overflow-hidden">
+                    <div class="bg-blue-600 h-2 rounded-full" style="width: @Math.Min(100, st.CpuUsagePercent)%"></div>
                 </div>
-                <div class="text-[10px] text-slate-400 mt-1.5 truncate" title="@st.CpuModel">@(st.CpuModel ?? "—")</div>
+                <div class="text-[11px] text-slate-500 mt-2 truncate" title="@st.CpuModel">@(st.CpuModel ?? "—")</div>
             </div>
 
             <div class="bg-white rounded-xl border border-slate-200 p-4">
-                <div class="text-[11px] uppercase font-semibold text-slate-400">Memory</div>
-                <div class="text-2xl font-bold text-slate-900 mt-1">@FmtGb(st.MemoryUsedBytes) <span class="text-xs font-normal text-slate-400">/ @FmtGb(st.MemoryTotalBytes)</span></div>
-                <div class="w-full bg-slate-100 rounded-full h-2 mt-2">
+                <div class="text-xs font-medium text-slate-500">Memory</div>
+                <div class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+                    @FmtGb(st.MemoryUsedBytes) <span class="text-xs font-normal text-slate-400">/ @FmtGb(st.MemoryTotalBytes)</span>
+                </div>
+                <div class="w-full bg-slate-100 rounded-full h-2 mt-2.5 overflow-hidden">
                     <div class="bg-emerald-500 h-2 rounded-full" style="width: @memPct.ToString("F1")%"></div>
                 </div>
-                <div class="text-[10px] text-slate-400 mt-1.5">@memPct.ToString("F1")% allocated</div>
+                <div class="text-[11px] text-slate-500 mt-2 tabular-nums">@memPct.ToString("F1")% allocated</div>
             </div>
 
             <div class="bg-white rounded-xl border border-slate-200 p-4">
-                <div class="text-[11px] uppercase font-semibold text-slate-400">Host Root FS</div>
-                <div class="text-2xl font-bold text-slate-900 mt-1">@FmtGb(st.RootFsUsedBytes) <span class="text-xs font-normal text-slate-400">/ @FmtGb(st.RootFsTotalBytes)</span></div>
-                <div class="w-full bg-slate-100 rounded-full h-2 mt-2">
-                    <div class="bg-indigo-500 h-2 rounded-full" style="width: @rootPct.ToString("F1")%"></div>
+                <div class="text-xs font-medium text-slate-500">Host root FS</div>
+                <div class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+                    @FmtGb(st.RootFsUsedBytes) <span class="text-xs font-normal text-slate-400">/ @FmtGb(st.RootFsTotalBytes)</span>
                 </div>
-                <div class="text-[10px] text-slate-400 mt-1.5">@rootPct.ToString("F1")% used</div>
+                <div class="w-full bg-slate-100 rounded-full h-2 mt-2.5 overflow-hidden">
+                    <div class="bg-blue-500 h-2 rounded-full" style="width: @rootPct.ToString("F1")%"></div>
+                </div>
+                <div class="text-[11px] text-slate-500 mt-2 tabular-nums">@rootPct.ToString("F1")% used</div>
             </div>
 
             <div class="bg-white rounded-xl border border-slate-200 p-4">
-                <div class="text-[11px] uppercase font-semibold text-slate-400">System Info</div>
-                <div class="text-lg font-bold text-slate-900 mt-1">PVE @st.Version</div>
-                <div class="text-xs text-slate-600 mt-1">Uptime: <strong>@FmtUptime(st.UptimeSeconds)</strong></div>
-                <div class="text-[10px] font-mono text-slate-400 mt-1 truncate" title="@st.KernelVersion">@(st.KernelVersion ?? "—")</div>
+                <div class="text-xs font-medium text-slate-500">System info</div>
+                <div class="text-lg font-bold text-slate-900 mt-1 font-mono">PVE @st.Version</div>
+                <div class="text-xs text-slate-600 mt-1.5 tabular-nums">Uptime: <strong class="font-semibold text-slate-900">@FmtUptime(st.UptimeSeconds)</strong></div>
+                <div class="text-[11px] font-mono text-slate-500 mt-1 truncate" title="@st.KernelVersion">@(st.KernelVersion ?? "—")</div>
             </div>
         </div>
+    }
 
-        <!-- Storage Pools Data Grid -->
-        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-            <div class="px-4 py-3 border-b border-slate-200 bg-slate-50/70">
-                <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">Storage Pools (@st.Storages.Count)</h2>
+    <!-- Unified Single-Table Workspace with Tabs (VMs / Storage Pools) -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden" x-data="{ tab: 'vms' }">
+        <div class="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div class="inline-flex items-center rounded-lg bg-slate-100 p-0.5 text-xs font-medium">
+                <button type="button" @@click="tab = 'vms'"
+                        :class="tab === 'vms' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                        class="px-3 py-1.5 rounded-md transition-colors duration-150 cursor-pointer">
+                    Virtual Machines <span class="ml-1 text-[11px] text-slate-400 tabular-nums">@Model.Vms.Count</span>
+                </button>
+                @if (st.IsOnline)
+                {
+                    <button type="button" @@click="tab = 'storage'"
+                            :class="tab === 'storage' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                            class="px-3 py-1.5 rounded-md transition-colors duration-150 cursor-pointer">
+                        Storage Pools <span class="ml-1 text-[11px] text-slate-400 tabular-nums">@st.Storages.Count</span>
+                    </button>
+                }
             </div>
-            <div class="overflow-x-auto">
+            <span x-show="tab === 'vms'" class="text-[11px] text-slate-500 tabular-nums">
+                @Model.Vms.Count(v => v.Status == VmStatus.Running) running on @node.NodeName
+            </span>
+        </div>
+
+        <!-- VMs Tab -->
+        <div x-show="tab === 'vms'" class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-xs">
+                <thead class="bg-slate-50 text-slate-500 text-[11px] font-semibold">
+                    <tr>
+                        <th class="px-4 py-2.5 text-left w-20">VMID</th>
+                        <th class="px-4 py-2.5 text-left">Hostname</th>
+                        <th class="px-4 py-2.5 text-left">Status</th>
+                        <th class="px-4 py-2.5 text-left">Owner</th>
+                        <th class="px-4 py-2.5 text-left">IPv4</th>
+                        <th class="px-4 py-2.5 text-left">Profile</th>
+                        <th class="px-4 py-2.5 text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (!Model.Vms.Any())
+                    {
+                        <tr>
+                            <td colspan="7" class="px-4 py-10 text-center text-slate-400">No virtual machines hosted on this node.</td>
+                        </tr>
+                    }
+                    @foreach (var vm in Model.Vms)
+                    {
+                        var badge = vm.Status == VmStatus.Running
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-slate-100 text-slate-600 border-slate-200";
+                        <tr class="hover:bg-slate-50/80 transition-colors duration-150">
+                            <td class="px-4 py-2.5 font-mono font-medium text-slate-600 tabular-nums whitespace-nowrap">@(vm.ProxmoxVmId?.ToString() ?? "—")</td>
+                            <td class="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
+                                <a asp-controller="Vm" asp-action="Details" asp-route-id="@vm.Id" class="hover:text-blue-600 cursor-pointer">@vm.Hostname</a>
+                            </td>
+                            <td class="px-4 py-2.5 whitespace-nowrap">
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border @badge">@vm.Status</span>
+                            </td>
+                            <td class="px-4 py-2.5 text-slate-600 whitespace-nowrap">@vm.User.FullName</td>
+                            <td class="px-4 py-2.5 font-mono text-slate-700 tabular-nums whitespace-nowrap">@(vm.AssignedIp?.Address ?? "—")</td>
+                            <td class="px-4 py-2.5 text-slate-600 whitespace-nowrap tabular-nums">@vm.VmPlan.Name (@vm.VmPlan.CpuCores vCPU / @(vm.VmPlan.MemoryMb / 1024) GB)</td>
+                            <td class="px-4 py-2.5 text-right whitespace-nowrap">
+                                <div class="inline-flex items-center gap-1.5">
+                                    @if (vm.ProxmoxVmId.HasValue && vm.Status == VmStatus.Running)
+                                    {
+                                        <a asp-controller="Vm" asp-action="Console" asp-route-id="@vm.Id" target="_blank"
+                                           class="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium transition-colors duration-150 cursor-pointer">
+                                            Console
+                                        </a>
+                                    }
+                                    <a asp-controller="Vm" asp-action="Details" asp-route-id="@vm.Id"
+                                       class="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
+                                        Manage
+                                    </a>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Storage Pools Tab -->
+        @if (st.IsOnline)
+        {
+            <div x-show="tab === 'storage'" x-cloak class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-slate-200 text-xs">
-                    <thead class="bg-slate-50 text-slate-500 uppercase text-[11px] font-semibold">
+                    <thead class="bg-slate-50 text-slate-500 text-[11px] font-semibold">
                         <tr>
                             <th class="px-4 py-2.5 text-left">Storage</th>
                             <th class="px-4 py-2.5 text-left">Type</th>
@@ -111,21 +207,21 @@
                         @foreach (var s in st.Storages)
                         {
                             var pct = s.TotalBytes > 0 ? Math.Min(100, (s.UsedBytes * 100.0) / s.TotalBytes) : 0;
-                            <tr class="hover:bg-slate-50/80">
-                                <td class="px-4 py-2.5 font-mono font-semibold text-slate-900">@s.Storage</td>
-                                <td class="px-4 py-2.5 font-mono text-slate-600">@s.Type</td>
-                                <td class="px-4 py-2.5 text-slate-500">@s.Content</td>
-                                <td class="px-4 py-2.5 font-mono text-slate-700">@FmtGb(s.UsedBytes) / @FmtGb(s.TotalBytes)</td>
+                            <tr class="hover:bg-slate-50/80 transition-colors duration-150">
+                                <td class="px-4 py-2.5 font-mono font-semibold text-slate-900 whitespace-nowrap">@s.Storage</td>
+                                <td class="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">@s.Type</td>
+                                <td class="px-4 py-2.5 text-slate-500 whitespace-nowrap">@s.Content</td>
+                                <td class="px-4 py-2.5 font-mono text-slate-700 tabular-nums whitespace-nowrap">@FmtGb(s.UsedBytes) / @FmtGb(s.TotalBytes)</td>
                                 <td class="px-4 py-2.5">
                                     <div class="flex items-center gap-2">
-                                        <div class="flex-1 bg-slate-100 rounded-full h-2">
-                                            <div class="bg-brand-500 h-2 rounded-full" style="width: @pct.ToString("F0")%"></div>
+                                        <div class="flex-1 bg-slate-100 rounded-full h-2 overflow-hidden">
+                                            <div class="bg-blue-600 h-2 rounded-full" style="width: @pct.ToString("F0")%"></div>
                                         </div>
-                                        <span class="text-[11px] font-mono text-slate-600 w-10 text-right">@pct.ToString("F0")%</span>
+                                        <span class="text-[11px] font-mono text-slate-600 w-9 text-right tabular-nums">@pct.ToString("F0")%</span>
                                     </div>
                                 </td>
-                                <td class="px-4 py-2.5">
-                                    <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold @(s.Active ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500")">
+                                <td class="px-4 py-2.5 whitespace-nowrap">
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border @(s.Active ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200")">
                                         @(s.Active ? "Active" : "Inactive")
                                     </span>
                                 </td>
@@ -134,52 +230,6 @@
                     </tbody>
                 </table>
             </div>
-        </div>
-    }
-
-    <!-- VMs Hosted on This Node -->
-    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
-            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">Virtual Machines on @node.NodeName (@Model.Vms.Count)</h2>
-            <span class="text-[11px] text-slate-500">@Model.Vms.Count(v => v.Status == VmStatus.Running) running</span>
-        </div>
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-xs">
-                <thead class="bg-slate-50 text-slate-500 uppercase text-[11px] font-semibold">
-                    <tr>
-                        <th class="px-4 py-2.5 text-left w-20">VMID</th>
-                        <th class="px-4 py-2.5 text-left">Hostname</th>
-                        <th class="px-4 py-2.5 text-left">Status</th>
-                        <th class="px-4 py-2.5 text-left">Owner</th>
-                        <th class="px-4 py-2.5 text-left">IPv4</th>
-                        <th class="px-4 py-2.5 text-left">Profile</th>
-                        <th class="px-4 py-2.5 text-right">Actions</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100 bg-white">
-                    @foreach (var vm in Model.Vms)
-                    {
-                        var badge = vm.Status == VmStatus.Running ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700";
-                        <tr class="hover:bg-slate-50/80">
-                            <td class="px-4 py-2.5 font-mono font-semibold text-slate-600">@(vm.ProxmoxVmId?.ToString() ?? "—")</td>
-                            <td class="px-4 py-2.5 font-semibold text-slate-900">
-                                <a asp-controller="Vm" asp-action="Details" asp-route-id="@vm.Id" class="hover:text-brand-600">@vm.Hostname</a>
-                            </td>
-                            <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold @badge">@vm.Status</span></td>
-                            <td class="px-4 py-2.5 text-slate-600">@vm.User.FullName</td>
-                            <td class="px-4 py-2.5 font-mono text-slate-700">@(vm.AssignedIp?.Address ?? "—")</td>
-                            <td class="px-4 py-2.5 text-slate-600">@vm.VmPlan.Name (@vm.VmPlan.CpuCores vCPU / @(vm.VmPlan.MemoryMb / 1024)GB)</td>
-                            <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
-                                @if (vm.ProxmoxVmId.HasValue && vm.Status == VmStatus.Running)
-                                {
-                                    <a asp-controller="Vm" asp-action="Console" asp-route-id="@vm.Id" target="_blank" class="px-2.5 py-1 rounded-md border border-slate-200 hover:bg-slate-100 text-slate-700 font-medium">Console</a>
-                                }
-                                <a asp-controller="Vm" asp-action="Details" asp-route-id="@vm.Id" class="px-2.5 py-1 rounded-md bg-brand-600 hover:bg-brand-700 text-white font-semibold">Manage</a>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+        }
     </div>
 </div>

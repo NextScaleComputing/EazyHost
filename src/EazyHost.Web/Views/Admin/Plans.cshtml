@@ -3,62 +3,130 @@
     ViewData["Title"] = "VM Size Profiles";
 }
 
-<partial name="_AdminNav" />
-
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="px-4 py-3 border-b border-slate-200 bg-slate-50/70">
-            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">VM Size Profiles (@Model.Count)</h2>
-        </div>
-        <table class="min-w-full divide-y divide-slate-200 text-xs">
-            <thead class="bg-slate-50 text-slate-500 text-[11px] uppercase font-semibold">
-                <tr>
-                    <th class="px-5 py-2.5 text-left">Profile</th>
-                    <th class="px-5 py-2.5 text-left">vCPU</th>
-                    <th class="px-5 py-2.5 text-left">Memory</th>
-                    <th class="px-5 py-2.5 text-left">NVMe Disk</th>
-                    <th class="px-5 py-2.5 text-left">Status</th>
-                    <th class="px-5 py-2.5 text-right">Action</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100 bg-white">
-                @foreach (var p in Model)
-                {
-                    <tr class="hover:bg-slate-50/80">
-                        <td class="px-5 py-2.5">
-                            <div class="font-bold text-slate-900">@p.Name</div>
-                            <div class="text-[11px] text-slate-500">@p.Description</div>
-                        </td>
-                        <td class="px-5 py-2.5 font-semibold text-slate-800">@p.CpuCores vCPU</td>
-                        <td class="px-5 py-2.5 font-semibold text-slate-800">@(p.MemoryMb / 1024) GB</td>
-                        <td class="px-5 py-2.5 font-semibold text-slate-800">@p.DiskGb GB</td>
-                        <td class="px-5 py-2.5">
-                            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold @(p.IsActive ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500")">
-                                @(p.IsActive ? "Active" : "Hidden")
-                            </span>
-                        </td>
-                        <td class="px-5 py-2.5 text-right">
-                            <form asp-action="TogglePlan" method="post" class="inline">
-                                <input type="hidden" name="id" value="@p.Id" />
-                                <button type="submit" class="text-xs font-semibold text-brand-600 hover:underline">@(p.IsActive ? "Disable" : "Enable")</button>
-                            </form>
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5" x-data="{ drawerOpen: false }" @@keydown.escape.window="drawerOpen = false">
+    <!-- Page Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <h1 class="text-lg font-bold text-slate-900 tracking-tight">VM Size Profiles</h1>
+        <button type="button" @@click="drawerOpen = true"
+                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors duration-150 cursor-pointer self-start sm:self-auto">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            Add Profile
+        </button>
     </div>
 
-    <div class="bg-white rounded-xl border border-slate-200 p-5">
-        <h2 class="text-sm font-bold text-slate-900 mb-3">Add VM Size Profile</h2>
-        <form asp-action="CreatePlan" method="post" class="grid grid-cols-1 md:grid-cols-7 gap-3 text-xs">
-            <input name="Name" required class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Name (e.g. XL-16)" />
-            <input name="Slug" required class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Slug (e.g. xl-16)" />
-            <input name="CpuCores" type="number" required class="rounded-lg border border-slate-300 px-3 py-2" placeholder="vCPU Cores" />
-            <input name="MemoryMb" type="number" required class="rounded-lg border border-slate-300 px-3 py-2" placeholder="RAM (MB)" />
-            <input name="DiskGb" type="number" required class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Disk (GB)" />
-            <input name="Description" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Description" />
-            <button type="submit" class="py-2 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-semibold transition">+ Add Profile</button>
-        </form>
+    <!-- Profiles Table -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+            <h2 class="text-xs font-semibold text-slate-700">Hardware profiles <span class="text-slate-400 font-normal tabular-nums">(@Model.Count)</span></h2>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-xs">
+                <thead class="bg-slate-50 text-slate-500 text-[11px] font-semibold">
+                    <tr>
+                        <th class="px-4 py-2.5 text-left">Profile</th>
+                        <th class="px-4 py-2.5 text-left">vCPU</th>
+                        <th class="px-4 py-2.5 text-left">Memory</th>
+                        <th class="px-4 py-2.5 text-left">NVMe Disk</th>
+                        <th class="px-4 py-2.5 text-left">Status</th>
+                        <th class="px-4 py-2.5 text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @foreach (var p in Model)
+                    {
+                        <tr class="hover:bg-slate-50/80 transition-colors duration-150">
+                            <td class="px-4 py-2.5">
+                                <div class="font-semibold text-slate-900">@p.Name</div>
+                                @if (!string.IsNullOrWhiteSpace(p.Description))
+                                {
+                                    <div class="text-[11px] text-slate-500">@p.Description</div>
+                                }
+                            </td>
+                            <td class="px-4 py-2.5 font-mono font-medium text-slate-800 tabular-nums whitespace-nowrap">@p.CpuCores vCPU</td>
+                            <td class="px-4 py-2.5 font-mono font-medium text-slate-800 tabular-nums whitespace-nowrap">@(p.MemoryMb / 1024) GB</td>
+                            <td class="px-4 py-2.5 font-mono font-medium text-slate-800 tabular-nums whitespace-nowrap">@p.DiskGb GB</td>
+                            <td class="px-4 py-2.5 whitespace-nowrap">
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border @(p.IsActive ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200")">
+                                    @(p.IsActive ? "Active" : "Hidden")
+                                </span>
+                            </td>
+                            <td class="px-4 py-2.5 text-right whitespace-nowrap">
+                                <form asp-action="TogglePlan" method="post" class="inline">
+                                    <input type="hidden" name="id" value="@p.Id" />
+                                    <button type="submit" class="text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
+                                        @(p.IsActive ? "Disable" : "Enable")
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Add Profile Slide-Over Drawer -->
+    <div x-show="drawerOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="add-plan-title">
+        <div x-show="drawerOpen" x-transition.opacity @@click="drawerOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+            <div x-show="drawerOpen"
+                 x-transition:enter="transform transition ease-out duration-200"
+                 x-transition:enter-start="translate-x-full"
+                 x-transition:enter-end="translate-x-0"
+                 x-transition:leave="transform transition ease-in duration-150"
+                 x-transition:leave-start="translate-x-0"
+                 x-transition:leave-end="translate-x-full"
+                 class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 id="add-plan-title" class="text-sm font-bold text-slate-900">Add VM Size Profile</h2>
+                    <button type="button" @@click="drawerOpen = false" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                </div>
+
+                <form asp-action="CreatePlan" method="post" class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-medium text-slate-700 mb-1">Profile name</label>
+                            <input name="Name" required class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="XL-16" />
+                        </div>
+                        <div>
+                            <label class="block font-medium text-slate-700 mb-1">Slug</label>
+                            <input name="Slug" required class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="xl-16" />
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div>
+                            <label class="block font-medium text-slate-700 mb-1">vCPU cores</label>
+                            <input name="CpuCores" type="number" required min="1" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="4" />
+                        </div>
+                        <div>
+                            <label class="block font-medium text-slate-700 mb-1">RAM (MB)</label>
+                            <input name="MemoryMb" type="number" required min="512" step="512" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="8192" />
+                        </div>
+                        <div>
+                            <label class="block font-medium text-slate-700 mb-1">Disk (GB)</label>
+                            <input name="DiskGb" type="number" required min="10" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="80" />
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">Description</label>
+                        <input name="Description" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="General-purpose compute profile" />
+                    </div>
+
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
+                        <button type="button" @@click="drawerOpen = false" class="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">
+                            Cancel
+                        </button>
+                        <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
+                            Add Profile
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
     </div>
 </div>

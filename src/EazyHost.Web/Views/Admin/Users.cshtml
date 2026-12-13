@@ -3,58 +3,108 @@
     ViewData["Title"] = "Enterprise Users";
 }
 
-<partial name="_AdminNav" />
-
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-    <!-- Create User Form (Admin Only) -->
-    <div class="bg-white rounded-xl border border-slate-200 p-5">
-        <h2 class="text-sm font-bold text-slate-900 mb-1">Provision Enterprise User</h2>
-        <p class="text-xs text-slate-500 mb-3">Public self-registration is disabled. Create accounts for team members here.</p>
-        <form asp-action="CreateUser" method="post" class="grid grid-cols-1 md:grid-cols-5 gap-3 text-xs">
-            <input name="fullName" required class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Full Name" />
-            <input name="email" type="email" required class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Email (user@company.local)" />
-            <input name="password" type="password" required minlength="8" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Initial Password (min 8 chars)" />
-            <select name="role" class="rounded-lg border border-slate-300 px-3 py-2">
-                <option value="Customer">Standard User</option>
-                <option value="Admin">Administrator</option>
-            </select>
-            <button type="submit" class="py-2 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-semibold transition">
-                + Create User
-            </button>
-        </form>
+<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5" x-data="{ drawerOpen: false }" @@keydown.escape.window="drawerOpen = false">
+    <!-- Page Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <h1 class="text-lg font-bold text-slate-900 tracking-tight">Enterprise Users</h1>
+        <button type="button" @@click="drawerOpen = true"
+                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors duration-150 cursor-pointer self-start sm:self-auto">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            Create User
+        </button>
     </div>
 
-    <!-- Users Grid -->
-    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="px-4 py-3 border-b border-slate-200 bg-slate-50/70">
-            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">Users (@Model.Count)</h2>
+    <!-- Users Table -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+            <h2 class="text-xs font-semibold text-slate-700">Accounts <span class="text-slate-400 font-normal tabular-nums">(@Model.Count)</span></h2>
         </div>
-        <table class="min-w-full divide-y divide-slate-200 text-xs">
-            <thead class="bg-slate-50 text-slate-500 text-[11px] uppercase font-semibold">
-                <tr>
-                    <th class="px-5 py-2.5 text-left">Name</th>
-                    <th class="px-5 py-2.5 text-left">Email</th>
-                    <th class="px-5 py-2.5 text-left">Role</th>
-                    <th class="px-5 py-2.5 text-left">Owned VMs</th>
-                    <th class="px-5 py-2.5 text-left">Created</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100 bg-white">
-                @foreach (var u in Model)
-                {
-                    <tr class="hover:bg-slate-50/80">
-                        <td class="px-5 py-2.5 font-semibold text-slate-900">@u.FullName</td>
-                        <td class="px-5 py-2.5 font-mono text-slate-600">@u.Email</td>
-                        <td class="px-5 py-2.5">
-                            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold @(u.Role == "Admin" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-700")">
-                                @u.Role
-                            </span>
-                        </td>
-                        <td class="px-5 py-2.5 font-semibold text-slate-700">@u.VmCount</td>
-                        <td class="px-5 py-2.5 text-slate-400">@u.CreatedAt.ToString("yyyy-MM-dd")</td>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-xs">
+                <thead class="bg-slate-50 text-slate-500 text-[11px] font-semibold">
+                    <tr>
+                        <th class="px-4 py-2.5 text-left">Name</th>
+                        <th class="px-4 py-2.5 text-left">Email</th>
+                        <th class="px-4 py-2.5 text-left">Role</th>
+                        <th class="px-4 py-2.5 text-left">Owned VMs</th>
+                        <th class="px-4 py-2.5 text-left">Created</th>
                     </tr>
-                }
-            </tbody>
-        </table>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @foreach (var u in Model)
+                    {
+                        <tr class="hover:bg-slate-50/80 transition-colors duration-150">
+                            <td class="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">@u.FullName</td>
+                            <td class="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">@u.Email</td>
+                            <td class="px-4 py-2.5 whitespace-nowrap">
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border @(u.Role == "Admin" ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-slate-100 text-slate-600 border-slate-200")">
+                                    @u.Role
+                                </span>
+                            </td>
+                            <td class="px-4 py-2.5 font-semibold text-slate-700 tabular-nums whitespace-nowrap">@u.VmCount</td>
+                            <td class="px-4 py-2.5 font-mono text-slate-500 tabular-nums whitespace-nowrap">@u.CreatedAt.ToString("yyyy-MM-dd")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Provision User Slide-Over Drawer -->
+    <div x-show="drawerOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="create-user-title">
+        <div x-show="drawerOpen" x-transition.opacity @@click="drawerOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+            <div x-show="drawerOpen"
+                 x-transition:enter="transform transition ease-out duration-200"
+                 x-transition:enter-start="translate-x-full"
+                 x-transition:enter-end="translate-x-0"
+                 x-transition:leave="transform transition ease-in duration-150"
+                 x-transition:leave-start="translate-x-0"
+                 x-transition:leave-end="translate-x-full"
+                 class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 id="create-user-title" class="text-sm font-bold text-slate-900">Provision Enterprise User</h2>
+                    <button type="button" @@click="drawerOpen = false" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                </div>
+
+                <form asp-action="CreateUser" method="post" class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+                    <p class="text-slate-500">Public self-registration is disabled. Provision accounts for team members here.</p>
+
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">Full name</label>
+                        <input name="fullName" required class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Jane Doe" />
+                    </div>
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">Email address</label>
+                        <input name="email" type="email" required class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="jane@company.local" />
+                    </div>
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">Initial password</label>
+                        <input name="password" type="password" required minlength="8" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Minimum 8 characters" />
+                    </div>
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">Role</label>
+                        <select name="role" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                            <option value="Customer">Standard User</option>
+                            <option value="Admin">Administrator</option>
+                        </select>
+                    </div>
+
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
+                        <button type="button" @@click="drawerOpen = false" class="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">
+                            Cancel
+                        </button>
+                        <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
+                            Create User
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
     </div>
 </div>

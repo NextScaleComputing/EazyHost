@@ -3,30 +3,43 @@
     ViewData["Title"] = "Proxmox Nodes";
 }
 
-<partial name="_AdminNav" />
-
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-    <!-- Top Action Bar -->
-    <div class="bg-indigo-50 border border-indigo-200 rounded-xl px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5" x-data="{ drawerOpen: false }" @@keydown.escape.window="drawerOpen = false">
+    <!-- Page Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-            <h2 class="text-sm font-bold text-indigo-950">Proxmox Cluster Sync</h2>
-            <p class="text-xs text-indigo-700">Scan your Proxmox nodes and import any untracked QEMU VMs under the Administrator account.</p>
+            <h1 class="text-lg font-bold text-slate-900 tracking-tight">Proxmox Nodes</h1>
         </div>
-        <form asp-action="ImportProxmoxVms" method="post">
-            <button type="submit" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-sm transition whitespace-nowrap">
-                Sync &amp; Import VMs
+        <div class="flex flex-wrap items-center gap-2">
+            <form asp-action="ImportProxmoxVms" method="post" class="inline">
+                <button type="submit"
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors duration-150 cursor-pointer">
+                    <svg class="w-3.5 h-3.5 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="23 4 23 10 17 10" />
+                        <polyline points="1 20 1 14 7 14" />
+                        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                    </svg>
+                    Sync &amp; Import VMs
+                </button>
+            </form>
+            <button type="button" @@click="drawerOpen = true"
+                    class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors duration-150 cursor-pointer">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+                Add Node
             </button>
-        </form>
+        </div>
     </div>
 
     <!-- Nodes Data Grid -->
-    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
-            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">Proxmox Nodes (@Model.Count)</h2>
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+            <h2 class="text-xs font-semibold text-slate-700">Cluster nodes <span class="text-slate-400 font-normal tabular-nums">(@Model.Count)</span></h2>
         </div>
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-slate-200 text-xs">
-                <thead class="bg-slate-50 text-slate-500 uppercase text-[11px] font-semibold">
+                <thead class="bg-slate-50 text-slate-500 text-[11px] font-semibold">
                     <tr>
                         <th class="px-4 py-2.5 text-left">Name</th>
                         <th class="px-4 py-2.5 text-left">Node / Endpoint</th>
@@ -35,53 +48,55 @@
                         <th class="px-4 py-2.5 text-center">VMs</th>
                         <th class="px-4 py-2.5 text-center">IPs</th>
                         <th class="px-4 py-2.5 text-left">Status</th>
-                        <th class="px-4 py-2.5 text-left">Live Telemetry</th>
+                        <th class="px-4 py-2.5 text-left">Live telemetry</th>
                         <th class="px-4 py-2.5 text-right">Actions</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 bg-white">
                     @foreach (var node in Model)
                     {
-                        <tr class="hover:bg-slate-50/80 transition">
+                        <tr class="hover:bg-slate-50/80 transition-colors duration-150">
                             <td class="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
-                                <a asp-action="NodeDetails" asp-route-id="@node.Id" class="hover:text-brand-600 hover:underline">@node.Name</a>
+                                <a asp-action="NodeDetails" asp-route-id="@node.Id" class="hover:text-blue-600 transition-colors duration-150 cursor-pointer">@node.Name</a>
                             </td>
                             <td class="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">
-                                <span class="font-semibold text-slate-800">@node.NodeName</span> &bull; @node.Host:@node.Port
+                                <span class="font-medium text-slate-800">@node.NodeName</span>
+                                <span class="text-slate-400 mx-1">/</span>@node.Host:@node.Port
                             </td>
                             <td class="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">@node.StoragePool / @node.BridgeName</td>
                             <td class="px-4 py-2.5 whitespace-nowrap">
-                                <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium text-[11px]">
+                                <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium text-[11px]">
                                     @(!string.IsNullOrEmpty(node.ApiTokenId) ? "API Token" : "Ticket Auth")
                                 </span>
                             </td>
-                            <td class="px-4 py-2.5 text-center font-semibold text-slate-700">@node.VirtualMachines.Count</td>
-                            <td class="px-4 py-2.5 text-center">
-                                <a asp-action="IpPool" asp-route-nodeId="@node.Id" class="font-semibold text-brand-600 hover:underline">@node.IpAddresses.Count</a>
+                            <td class="px-4 py-2.5 text-center font-semibold text-slate-700 tabular-nums">@node.VirtualMachines.Count</td>
+                            <td class="px-4 py-2.5 text-center tabular-nums">
+                                <a asp-action="IpPool" asp-route-nodeId="@node.Id" class="font-semibold text-blue-600 hover:underline cursor-pointer">@node.IpAddresses.Count</a>
                             </td>
                             <td class="px-4 py-2.5 whitespace-nowrap">
-                                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold @(node.IsActive ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500")">
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border @(node.IsActive ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200")">
                                     @(node.IsActive ? "Active" : "Disabled")
                                 </span>
                             </td>
-                            <td id="test-result-@node.Id" class="px-4 py-2.5 text-[11px] text-slate-400 whitespace-nowrap">
-                                —
-                            </td>
-                            <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
-                                <a asp-action="NodeDetails" asp-route-id="@node.Id"
-                                   class="inline-flex items-center px-2.5 py-1 rounded-md bg-brand-600 hover:bg-brand-700 text-white font-semibold transition">
-                                    Details
-                                </a>
-                                <button type="button" onclick="testNode(@node.Id)"
-                                        class="px-2.5 py-1 rounded-md bg-brand-50 hover:bg-brand-100 text-brand-700 font-semibold transition">
-                                    Test
-                                </button>
-                                <form asp-action="ToggleNode" method="post" class="inline">
-                                    <input type="hidden" name="id" value="@node.Id" />
-                                    <button type="submit" class="px-2.5 py-1 rounded-md border border-slate-200 hover:bg-slate-100 text-slate-600 font-medium transition">
-                                        @(node.IsActive ? "Disable" : "Enable")
+                            <td id="test-result-@node.Id" class="px-4 py-2.5 text-[11px] font-mono text-slate-400 whitespace-nowrap">—</td>
+                            <td class="px-4 py-2.5 text-right whitespace-nowrap">
+                                <div class="inline-flex items-center gap-1.5">
+                                    <a asp-action="NodeDetails" asp-route-id="@node.Id"
+                                       class="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
+                                        Details
+                                    </a>
+                                    <button type="button" onclick="testNode(@node.Id)"
+                                            class="px-2.5 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold transition-colors duration-150 cursor-pointer">
+                                        Test
                                     </button>
-                                </form>
+                                    <form asp-action="ToggleNode" method="post" class="inline">
+                                        <input type="hidden" name="id" value="@node.Id" />
+                                        <button type="submit"
+                                                class="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 font-medium transition-colors duration-150 cursor-pointer">
+                                            @(node.IsActive ? "Disable" : "Enable")
+                                        </button>
+                                    </form>
+                                </div>
                             </td>
                         </tr>
                     }
@@ -90,23 +105,88 @@
         </div>
     </div>
 
-    <!-- Add Node Form -->
-    <div class="bg-white rounded-xl border border-slate-200 p-5">
-        <h2 class="text-sm font-bold text-slate-900 mb-3">Add Proxmox Node</h2>
-        <form asp-action="AddNode" method="post" class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
-            <input name="Name" required class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Display Name (Cluster01 - pve-04)" />
-            <input name="Host" required class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Host / IP (172.18.101.4)" />
-            <input name="NodeName" required class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Node Name (pve-04)" />
-            <input name="Username" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Username (root@pam)" />
-            <input name="Password" type="password" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Password" />
-            <input name="StoragePool" value="MAIN_POOL" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Storage Pool" />
-            <input name="BridgeName" value="vmbr0" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Bridge" />
-            <input name="ApiTokenId" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="API Token ID (optional)" />
-            <input name="ApiTokenSecret" type="password" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="API Token Secret" />
-            <button type="submit" class="py-2 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-semibold transition">
-                + Add Node
-            </button>
-        </form>
+    <!-- Add Node Slide-Over Drawer -->
+    <div x-show="drawerOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="add-node-title">
+        <div x-show="drawerOpen" x-transition.opacity @@click="drawerOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+            <div x-show="drawerOpen"
+                 x-transition:enter="transform transition ease-out duration-200"
+                 x-transition:enter-start="translate-x-full"
+                 x-transition:enter-end="translate-x-0"
+                 x-transition:leave="transform transition ease-in duration-150"
+                 x-transition:leave-start="translate-x-0"
+                 x-transition:leave-end="translate-x-full"
+                 class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 id="add-node-title" class="text-sm font-bold text-slate-900">Add Proxmox Node</h2>
+                    <button type="button" @@click="drawerOpen = false" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                </div>
+
+                <form asp-action="AddNode" method="post" class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">Display name</label>
+                        <input name="Name" required class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Cluster01 - pve-04" />
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-medium text-slate-700 mb-1">Host / IP</label>
+                            <input name="Host" required class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="172.18.101.4" />
+                        </div>
+                        <div>
+                            <label class="block font-medium text-slate-700 mb-1">Node name</label>
+                            <input name="NodeName" required class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="pve-04" />
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-medium text-slate-700 mb-1">Storage pool</label>
+                            <input name="StoragePool" value="MAIN_POOL" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-medium text-slate-700 mb-1">Bridge</label>
+                            <input name="BridgeName" value="vmbr0" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
+                    <div class="pt-2 border-t border-slate-100">
+                        <div class="text-[11px] font-semibold text-slate-500 mb-2.5">Ticket authentication</div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block font-medium text-slate-700 mb-1">Username</label>
+                                <input name="Username" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="root@pam" />
+                            </div>
+                            <div>
+                                <label class="block font-medium text-slate-700 mb-1">Password</label>
+                                <input name="Password" type="password" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="••••••••" />
+                            </div>
+                        </div>
+                    </div>
+                    <div class="pt-2 border-t border-slate-100">
+                        <div class="text-[11px] font-semibold text-slate-500 mb-2.5">API token (optional)</div>
+                        <div class="space-y-3">
+                            <div>
+                                <label class="block font-medium text-slate-700 mb-1">API Token ID</label>
+                                <input name="ApiTokenId" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="root@pam!eazyhost" />
+                            </div>
+                            <div>
+                                <label class="block font-medium text-slate-700 mb-1">API Token Secret</label>
+                                <input name="ApiTokenSecret" type="password" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Token secret" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
+                        <button type="button" @@click="drawerOpen = false" class="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">
+                            Cancel
+                        </button>
+                        <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
+                            Add Node
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -114,7 +194,7 @@
 <script>
 async function testNode(id) {
     const el = document.getElementById('test-result-' + id);
-    el.className = 'px-4 py-2.5 text-[11px] text-slate-500 whitespace-nowrap';
+    el.className = 'px-4 py-2.5 text-[11px] font-mono text-slate-500 whitespace-nowrap';
     el.textContent = 'Probing...';
 
     try {
@@ -123,14 +203,14 @@ async function testNode(id) {
         if (data.isOnline) {
             const usedGb = (data.memoryUsedBytes / (1024 ** 3)).toFixed(1);
             const totalGb = (data.memoryTotalBytes / (1024 ** 3)).toFixed(1);
-            el.className = 'px-4 py-2.5 text-[11px] text-emerald-700 font-medium whitespace-nowrap';
+            el.className = 'px-4 py-2.5 text-[11px] font-mono text-emerald-700 font-medium whitespace-nowrap';
             el.textContent = `PVE ${data.version} | CPU ${data.cpuUsagePercent}% | RAM ${usedGb}/${totalGb} GB`;
         } else {
-            el.className = 'px-4 py-2.5 text-[11px] text-rose-600 font-medium whitespace-nowrap';
+            el.className = 'px-4 py-2.5 text-[11px] font-mono text-rose-600 font-medium whitespace-nowrap';
             el.textContent = 'Offline: ' + (data.errorMessage || 'Error');
         }
     } catch (e) {
-        el.className = 'px-4 py-2.5 text-[11px] text-rose-600 font-medium whitespace-nowrap';
+        el.className = 'px-4 py-2.5 text-[11px] font-mono text-rose-600 font-medium whitespace-nowrap';
         el.textContent = 'Error: ' + e.message;
     }
 }

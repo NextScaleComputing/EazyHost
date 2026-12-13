@@ -3,56 +3,122 @@
     ViewData["Title"] = "OS Templates";
 }
 
-<partial name="_AdminNav" />
-
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-    <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-        <table class="min-w-full divide-y divide-slate-200 text-sm">
-            <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
-                <tr>
-                    <th class="px-6 py-3 text-left">Template</th>
-                    <th class="px-6 py-3 text-left">Proxmox VMID</th>
-                    <th class="px-6 py-3 text-left">Default User</th>
-                    <th class="px-6 py-3 text-left">Status</th>
-                    <th class="px-6 py-3 text-right">Action</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100">
-                @foreach (var t in Model)
-                {
-                    <tr>
-                        <td class="px-6 py-3">
-                            <div class="font-bold text-slate-900">@t.Name</div>
-                            <div class="text-xs text-slate-500">@t.Description</div>
-                        </td>
-                        <td class="px-6 py-3 font-mono font-semibold text-brand-600">@t.ProxmoxTemplateVmId</td>
-                        <td class="px-6 py-3 font-mono text-slate-600">@t.DefaultUsername</td>
-                        <td class="px-6 py-3">
-                            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold @(t.IsActive ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500")">
-                                @(t.IsActive ? "Active" : "Hidden")
-                            </span>
-                        </td>
-                        <td class="px-6 py-3 text-right">
-                            <form asp-action="ToggleTemplate" method="post" class="inline">
-                                <input type="hidden" name="id" value="@t.Id" />
-                                <button type="submit" class="text-xs font-semibold text-brand-600 hover:underline">@(t.IsActive ? "Disable" : "Enable")</button>
-                            </form>
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5" x-data="{ drawerOpen: false }" @@keydown.escape.window="drawerOpen = false">
+    <!-- Page Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <h1 class="text-lg font-bold text-slate-900 tracking-tight">OS Templates</h1>
+        <button type="button" @@click="drawerOpen = true"
+                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors duration-150 cursor-pointer self-start sm:self-auto">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            Add Template
+        </button>
     </div>
 
-    <div class="bg-white rounded-2xl border border-slate-200 p-6">
-        <h2 class="text-base font-bold text-slate-900 mb-4">Add Cloud-Init OS Template</h2>
-        <form asp-action="CreateTemplate" method="post" class="grid grid-cols-1 md:grid-cols-6 gap-4 text-sm">
-            <input name="Name" required class="rounded-xl border border-slate-300 px-3 py-2" placeholder="Ubuntu 24.04 LTS" />
-            <input name="Slug" required class="rounded-xl border border-slate-300 px-3 py-2" placeholder="ubuntu-24-04" />
-            <input name="ProxmoxTemplateVmId" type="number" required class="rounded-xl border border-slate-300 px-3 py-2" placeholder="VMID (e.g. 9000)" />
-            <input name="DefaultUsername" value="ubuntu" required class="rounded-xl border border-slate-300 px-3 py-2" placeholder="Default User" />
-            <input name="Description" class="rounded-xl border border-slate-300 px-3 py-2" placeholder="Description" />
-            <button type="submit" class="py-2 px-4 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-semibold transition">Add Template</button>
-        </form>
+    <!-- Templates Table -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+            <h2 class="text-xs font-semibold text-slate-700">Cloud-Init templates <span class="text-slate-400 font-normal tabular-nums">(@Model.Count)</span></h2>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-xs">
+                <thead class="bg-slate-50 text-slate-500 text-[11px] font-semibold">
+                    <tr>
+                        <th class="px-4 py-2.5 text-left">Template</th>
+                        <th class="px-4 py-2.5 text-left">Proxmox VMID</th>
+                        <th class="px-4 py-2.5 text-left">Default user</th>
+                        <th class="px-4 py-2.5 text-left">Status</th>
+                        <th class="px-4 py-2.5 text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @foreach (var t in Model)
+                    {
+                        <tr class="hover:bg-slate-50/80 transition-colors duration-150">
+                            <td class="px-4 py-2.5">
+                                <div class="font-semibold text-slate-900">@t.Name</div>
+                                @if (!string.IsNullOrWhiteSpace(t.Description))
+                                {
+                                    <div class="text-[11px] text-slate-500">@t.Description</div>
+                                }
+                            </td>
+                            <td class="px-4 py-2.5 font-mono font-semibold text-blue-700 tabular-nums whitespace-nowrap">@t.ProxmoxTemplateVmId</td>
+                            <td class="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">@t.DefaultUsername</td>
+                            <td class="px-4 py-2.5 whitespace-nowrap">
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border @(t.IsActive ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200")">
+                                    @(t.IsActive ? "Active" : "Hidden")
+                                </span>
+                            </td>
+                            <td class="px-4 py-2.5 text-right whitespace-nowrap">
+                                <form asp-action="ToggleTemplate" method="post" class="inline">
+                                    <input type="hidden" name="id" value="@t.Id" />
+                                    <button type="submit" class="text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer">
+                                        @(t.IsActive ? "Disable" : "Enable")
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Add Template Slide-Over Drawer -->
+    <div x-show="drawerOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="add-template-title">
+        <div x-show="drawerOpen" x-transition.opacity @@click="drawerOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+            <div x-show="drawerOpen"
+                 x-transition:enter="transform transition ease-out duration-200"
+                 x-transition:enter-start="translate-x-full"
+                 x-transition:enter-end="translate-x-0"
+                 x-transition:leave="transform transition ease-in duration-150"
+                 x-transition:leave-start="translate-x-0"
+                 x-transition:leave-end="translate-x-full"
+                 class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 id="add-template-title" class="text-sm font-bold text-slate-900">Add Cloud-Init OS Template</h2>
+                    <button type="button" @@click="drawerOpen = false" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                </div>
+
+                <form asp-action="CreateTemplate" method="post" class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">Template name</label>
+                        <input name="Name" required class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Ubuntu 24.04 LTS" />
+                    </div>
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">Slug</label>
+                        <input name="Slug" required class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="ubuntu-24-04" />
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-medium text-slate-700 mb-1">Proxmox VMID</label>
+                            <input name="ProxmoxTemplateVmId" type="number" required class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="9000" />
+                        </div>
+                        <div>
+                            <label class="block font-medium text-slate-700 mb-1">Default user</label>
+                            <input name="DefaultUsername" value="ubuntu" required class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">Description</label>
+                        <input name="Description" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Cloud-Init enabled Linux image" />
+                    </div>
+
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
+                        <button type="button" @@click="drawerOpen = false" class="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">
+                            Cancel
+                        </button>
+                        <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
+                            Add Template
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
     </div>
 </div>

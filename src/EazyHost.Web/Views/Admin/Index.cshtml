@@ -1,76 +1,86 @@
 @model EazyHost.Web.Models.AdminDashboardViewModel
 @using EazyHost.Core.Enums
 @{
-    ViewData["Title"] = "Admin Overview";
+    ViewData["Title"] = "Infrastructure Overview";
 }
 
-<partial name="_AdminNav" />
+<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+    <!-- Page Header -->
+    <div class="flex items-center justify-between">
+        <h1 class="text-lg font-bold text-slate-900 tracking-tight">Infrastructure Overview</h1>
+    </div>
 
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
     <!-- KPI Cards -->
-    <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        <div class="bg-white rounded-2xl border border-slate-200 p-5">
-            <div class="text-xs font-medium text-slate-500 uppercase">Active Nodes</div>
-            <div class="text-2xl font-bold text-slate-900 mt-1">@Model.ActiveNodes</div>
-        </div>
-        <div class="bg-white rounded-2xl border border-slate-200 p-5">
-            <div class="text-xs font-medium text-slate-500 uppercase">Active VMs</div>
-            <div class="text-2xl font-bold text-brand-600 mt-1">@Model.ActiveVms</div>
-        </div>
-        <div class="bg-white rounded-2xl border border-slate-200 p-5">
-            <div class="text-xs font-medium text-slate-500 uppercase">Available IPs</div>
-            <div class="text-2xl font-bold text-emerald-600 mt-1">@Model.FreeIps <span class="text-sm font-normal text-slate-400">/ @Model.TotalIps</span></div>
-        </div>
-        <div class="bg-white rounded-2xl border border-slate-200 p-5">
-            <div class="text-xs font-medium text-slate-500 uppercase">Customers</div>
-            <div class="text-2xl font-bold text-slate-900 mt-1">@Model.TotalUsers</div>
-        </div>
-        <div class="bg-white rounded-2xl border border-slate-200 p-5">
-            <div class="text-xs font-medium text-slate-500 uppercase">Active Jobs</div>
-            <div class="text-2xl font-bold text-amber-600 mt-1">@Model.QueuedJobs</div>
+    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+        <a asp-action="Nodes" class="bg-white rounded-xl border border-slate-200 hover:border-blue-300 px-4 py-3.5 transition-colors duration-150 cursor-pointer">
+            <div class="text-xs font-medium text-slate-500">Active nodes</div>
+            <div class="mt-1 text-2xl font-bold text-slate-900 tabular-nums">@Model.ActiveNodes</div>
+        </a>
+        <a asp-controller="Vm" asp-action="Index" class="bg-white rounded-xl border border-slate-200 hover:border-blue-300 px-4 py-3.5 transition-colors duration-150 cursor-pointer">
+            <div class="text-xs font-medium text-slate-500">Active VMs</div>
+            <div class="mt-1 text-2xl font-bold text-blue-600 tabular-nums">@Model.ActiveVms</div>
+        </a>
+        <a asp-action="IpPool" class="bg-white rounded-xl border border-slate-200 hover:border-blue-300 px-4 py-3.5 transition-colors duration-150 cursor-pointer">
+            <div class="text-xs font-medium text-slate-500">Available IPs</div>
+            <div class="mt-1 text-2xl font-bold text-emerald-700 tabular-nums">
+                @Model.FreeIps <span class="text-xs font-normal text-slate-400">/ @Model.TotalIps</span>
+            </div>
+        </a>
+        <a asp-action="Users" class="bg-white rounded-xl border border-slate-200 hover:border-blue-300 px-4 py-3.5 transition-colors duration-150 cursor-pointer">
+            <div class="text-xs font-medium text-slate-500">Users</div>
+            <div class="mt-1 text-2xl font-bold text-slate-900 tabular-nums">@Model.TotalUsers</div>
+        </a>
+        <div class="bg-white rounded-xl border border-slate-200 px-4 py-3.5">
+            <div class="text-xs font-medium text-slate-500">Queued jobs</div>
+            <div class="mt-1 text-2xl font-bold text-amber-600 tabular-nums">@Model.QueuedJobs</div>
         </div>
     </div>
 
     <!-- Recent Provisioning Jobs -->
-    <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-        <div class="px-6 py-4 border-b border-slate-200 flex justify-between items-center">
-            <h2 class="text-base font-bold text-slate-900">Recent Provisioning Jobs</h2>
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-slate-900">Recent provisioning jobs</h2>
+            <span class="text-[11px] text-slate-500 tabular-nums">@Model.RecentJobs.Count records</span>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-sm">
-                <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
+            <table class="min-w-full divide-y divide-slate-200 text-xs">
+                <thead class="bg-slate-50 text-slate-500 text-[11px] font-semibold">
                     <tr>
-                        <th class="px-6 py-3 text-left">Job #</th>
-                        <th class="px-6 py-3 text-left">VM</th>
-                        <th class="px-6 py-3 text-left">Action</th>
-                        <th class="px-6 py-3 text-left">Status</th>
-                        <th class="px-6 py-3 text-left">UPID / Error</th>
-                        <th class="px-6 py-3 text-left">Created</th>
+                        <th class="px-5 py-2.5 text-left w-20">Job #</th>
+                        <th class="px-5 py-2.5 text-left">VM</th>
+                        <th class="px-5 py-2.5 text-left">Action</th>
+                        <th class="px-5 py-2.5 text-left">Status</th>
+                        <th class="px-5 py-2.5 text-left">UPID / Error</th>
+                        <th class="px-5 py-2.5 text-left">Created (UTC)</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-100">
+                <tbody class="divide-y divide-slate-100 bg-white">
                     @if (!Model.RecentJobs.Any())
                     {
-                        <tr><td colspan="6" class="px-6 py-8 text-center text-slate-400">No provisioning jobs yet.</td></tr>
+                        <tr>
+                            <td colspan="6" class="px-5 py-10 text-center text-slate-400">No provisioning jobs yet.</td>
+                        </tr>
                     }
                     @foreach (var job in Model.RecentJobs)
                     {
                         var badge = job.Status switch
                         {
-                            ProvisioningJobStatus.Completed => "bg-emerald-100 text-emerald-700",
-                            ProvisioningJobStatus.Running => "bg-indigo-100 text-indigo-700",
-                            ProvisioningJobStatus.Queued => "bg-amber-100 text-amber-700",
-                            _ => "bg-rose-100 text-rose-700"
+                            ProvisioningJobStatus.Completed => "bg-emerald-50 text-emerald-700 border-emerald-200",
+                            ProvisioningJobStatus.Running => "bg-blue-50 text-blue-700 border-blue-200",
+                            ProvisioningJobStatus.Queued => "bg-amber-50 text-amber-700 border-amber-200",
+                            _ => "bg-rose-50 text-rose-700 border-rose-200"
                         };
-                        <tr>
-                            <td class="px-6 py-3 font-mono text-xs">#@job.Id</td>
-                            <td class="px-6 py-3 font-medium text-slate-900">@job.VirtualMachine.Hostname</td>
-                            <td class="px-6 py-3">@job.JobType</td>
-                            <td class="px-6 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-semibold @badge">@job.Status</span></td>
-                            <td class="px-6 py-3 text-xs font-mono text-slate-500 max-w-xs truncate" title="@(job.ErrorMessage ?? job.ProxmoxUpid)">
-                                @(job.ErrorMessage ?? job.ProxmoxUpid ?? "-")
+                        <tr class="hover:bg-slate-50/70 transition-colors duration-150">
+                            <td class="px-5 py-2.5 font-mono text-slate-600 tabular-nums whitespace-nowrap">#@job.Id</td>
+                            <td class="px-5 py-2.5 font-semibold text-slate-900 whitespace-nowrap">@job.VirtualMachine.Hostname</td>
+                            <td class="px-5 py-2.5 text-slate-700 whitespace-nowrap">@job.JobType</td>
+                            <td class="px-5 py-2.5 whitespace-nowrap">
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border @badge">@job.Status</span>
                             </td>
-                            <td class="px-6 py-3 text-xs text-slate-500">@job.CreatedAt.ToString("yyyy-MM-dd HH:mm")</td>
+                            <td class="px-5 py-2.5 font-mono text-slate-500 max-w-xs truncate" title="@(job.ErrorMessage ?? job.ProxmoxUpid)">
+                                @(job.ErrorMessage ?? job.ProxmoxUpid ?? "—")
+                            </td>
+                            <td class="px-5 py-2.5 font-mono text-slate-500 tabular-nums whitespace-nowrap">@job.CreatedAt.ToString("yyyy-MM-dd HH:mm")</td>
                         </tr>
                     }
                 </tbody>
