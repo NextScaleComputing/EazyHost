@@ -105,18 +105,56 @@ public class ProxmoxApiService : IProxmoxService
             var data = statusJson.RootElement.GetProperty("data");
 
             var cpu = data.TryGetProperty("cpu", out var cpuProp) ? cpuProp.GetDouble() * 100.0 : 0;
+            var cpuCores = data.TryGetProperty("cpuinfo", out var ci) && ci.TryGetProperty("cpus", out var c) ? c.GetInt32() : 0;
+            var cpuModel = data.TryGetProperty("cpuinfo", out var ci2) && ci2.TryGetProperty("model", out var m) ? m.GetString() : null;
             var memUsed = data.TryGetProperty("memory", out var memProp) && memProp.TryGetProperty("used", out var mu) ? mu.GetInt64() : 0;
             var memTotal = data.TryGetProperty("memory", out var memProp2) && memProp2.TryGetProperty("total", out var mt) ? mt.GetInt64() : 0;
+            var rootUsed = data.TryGetProperty("rootfs", out var rf1) && rf1.TryGetProperty("used", out var ru) ? ru.GetInt64() : 0;
+            var rootTotal = data.TryGetProperty("rootfs", out var rf2) && rf2.TryGetProperty("total", out var rt) ? rt.GetInt64() : 0;
             var uptime = data.TryGetProperty("uptime", out var upProp) ? upProp.GetInt64() : 0;
+            var kernel = data.TryGetProperty("kversion", out var kv) ? kv.GetString() : null;
+
+            var storages = new List<ProxmoxStorageInfo>();
+            try
+            {
+                var stResp = await client.GetAsync($"nodes/{node.NodeName}/storage", ct);
+                if (stResp.IsSuccessStatusCode)
+                {
+                    var stJson = JsonDocument.Parse(await stResp.Content.ReadAsStringAsync(ct));
+                    foreach (var s in stJson.RootElement.GetProperty("data").EnumerateArray())
+                    {
+                        storages.Add(new ProxmoxStorageInfo
+                        {
+                            Storage = s.TryGetProperty("storage", out var sn) ? sn.GetString() ?? "" : "",
+                            Type = s.TryGetProperty("type", out var st) ? st.GetString() ?? "" : "",
+                            Content = s.TryGetProperty("content", out var sc) ? sc.GetString() ?? "" : "",
+                            UsedBytes = s.TryGetProperty("used", out var su) ? su.GetInt64() : 0,
+                            TotalBytes = s.TryGetProperty("total", out var stot) ? stot.GetInt64() : 0,
+                            AvailBytes = s.TryGetProperty("avail", out var sa) ? sa.GetInt64() : 0,
+                            Active = s.TryGetProperty("active", out var sact) && sact.GetInt32() == 1
+                        });
+                    }
+                }
+            }
+            catch
+            {
+                // Non-fatal if storage list fails
+            }
 
             return new ProxmoxNodeStatus
             {
                 IsOnline = true,
                 Version = version,
                 CpuUsagePercent = Math.Round(cpu, 1),
+                CpuCores = cpuCores,
+                CpuModel = cpuModel,
                 MemoryUsedBytes = memUsed,
                 MemoryTotalBytes = memTotal,
-                UptimeSeconds = uptime
+                RootFsUsedBytes = rootUsed,
+                RootFsTotalBytes = rootTotal,
+                UptimeSeconds = uptime,
+                KernelVersion = kernel,
+                Storages = storages
             };
         }
         catch (Exception ex)

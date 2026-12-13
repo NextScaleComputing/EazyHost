@@ -1,9 +1,11 @@
 using EazyHost.Infrastructure.Data;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace EazyHost.Api.Controllers;
 
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 public class CatalogController : ControllerBase
@@ -15,14 +17,15 @@ public class CatalogController : ControllerBase
         _db = db;
     }
 
-    [HttpGet("plans")]
-    public async Task<IActionResult> GetPlans()
+    [HttpGet("profiles")]
+    public async Task<IActionResult> GetProfiles()
     {
-        var plans = await _db.VmPlans
+        var profiles = await _db.VmPlans
             .Where(p => p.IsActive)
             .OrderBy(p => p.SortOrder)
+            .Select(p => new { p.Id, p.Name, p.Slug, p.Description, p.CpuCores, p.MemoryMb, p.DiskGb })
             .ToListAsync();
-        return Ok(plans);
+        return Ok(profiles);
     }
 
     [HttpGet("templates")]

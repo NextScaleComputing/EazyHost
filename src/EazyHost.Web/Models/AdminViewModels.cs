@@ -1,4 +1,5 @@
 using EazyHost.Core.Entities;
+using EazyHost.Core.Models;
 
 namespace EazyHost.Web.Models;
 
@@ -25,7 +26,16 @@ public class AdminUserRow
     public string Id { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
     public string FullName { get; set; } = string.Empty;
-    public decimal CreditBalance { get; set; }
+    public string Role { get; set; } = "User";
     public int VmCount { get; set; }
     public DateTime CreatedAt { get; set; }
+}
+
+public class AdminNodeDetailsViewModel
+{
+    public ProxmoxNode Node { get; set; } = null!;
+    public ProxmoxNodeStatus LiveStatus { get; set; } = new();
+    public List<VirtualMachine> Vms { get; set; } = new();
+    public int FreeIpCount { get; set; }
+    public int TotalIpCount { get; set; }
 }

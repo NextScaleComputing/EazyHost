@@ -5,21 +5,19 @@ namespace EazyHost.Api.Models;
 
 public record LoginRequest([Required, EmailAddress] string Email, [Required] string Password);
 
-public record RegisterRequest(
+public record CreateEnterpriseUserRequest(
     [Required, StringLength(150)] string FullName,
     [Required, EmailAddress] string Email,
-    [Required, StringLength(100, MinimumLength = 8)] string Password);
+    [Required, StringLength(100, MinimumLength = 8)] string Password,
+    string Role = "Customer");
 
 public record UserProfileDto(
     string Id,
     string Email,
     string FullName,
-    decimal CreditBalance,
     IList<string> Roles);
 
 public record AuthResponseDto(string Token, DateTime ExpiresAt, UserProfileDto User);
-
-public record TopUpRequest([Range(1, 1000)] decimal Amount, string? Note = null);
 
 public record PowerActionRequest([Required] VmPowerAction Action);
 

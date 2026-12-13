@@ -1,42 +1,57 @@
 @model List<EazyHost.Web.Models.AdminUserRow>
 @{
-    ViewData["Title"] = "Users & Credits";
+    ViewData["Title"] = "Enterprise Users";
 }
 
 <partial name="_AdminNav" />
 
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-    <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-        <table class="min-w-full divide-y divide-slate-200 text-sm">
-            <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <!-- Create User Form (Admin Only) -->
+    <div class="bg-white rounded-xl border border-slate-200 p-5">
+        <h2 class="text-sm font-bold text-slate-900 mb-1">Provision Enterprise User</h2>
+        <p class="text-xs text-slate-500 mb-3">Public self-registration is disabled. Create accounts for team members here.</p>
+        <form asp-action="CreateUser" method="post" class="grid grid-cols-1 md:grid-cols-5 gap-3 text-xs">
+            <input name="fullName" required class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Full Name" />
+            <input name="email" type="email" required class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Email (user@company.local)" />
+            <input name="password" type="password" required minlength="8" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Initial Password (min 8 chars)" />
+            <select name="role" class="rounded-lg border border-slate-300 px-3 py-2">
+                <option value="Customer">Standard User</option>
+                <option value="Admin">Administrator</option>
+            </select>
+            <button type="submit" class="py-2 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-semibold transition">
+                + Create User
+            </button>
+        </form>
+    </div>
+
+    <!-- Users Grid -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-200 bg-slate-50/70">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">Users (@Model.Count)</h2>
+        </div>
+        <table class="min-w-full divide-y divide-slate-200 text-xs">
+            <thead class="bg-slate-50 text-slate-500 text-[11px] uppercase font-semibold">
                 <tr>
-                    <th class="px-6 py-3 text-left">User</th>
-                    <th class="px-6 py-3 text-left">VMs</th>
-                    <th class="px-6 py-3 text-left">Balance</th>
-                    <th class="px-6 py-3 text-left">Joined</th>
-                    <th class="px-6 py-3 text-right">Top Up Credits</th>
+                    <th class="px-5 py-2.5 text-left">Name</th>
+                    <th class="px-5 py-2.5 text-left">Email</th>
+                    <th class="px-5 py-2.5 text-left">Role</th>
+                    <th class="px-5 py-2.5 text-left">Owned VMs</th>
+                    <th class="px-5 py-2.5 text-left">Created</th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-slate-100">
+            <tbody class="divide-y divide-slate-100 bg-white">
                 @foreach (var u in Model)
                 {
-                    <tr>
-                        <td class="px-6 py-3">
-                            <div class="font-semibold text-slate-900">@u.FullName</div>
-                            <div class="text-xs text-slate-500">@u.Email</div>
+                    <tr class="hover:bg-slate-50/80">
+                        <td class="px-5 py-2.5 font-semibold text-slate-900">@u.FullName</td>
+                        <td class="px-5 py-2.5 font-mono text-slate-600">@u.Email</td>
+                        <td class="px-5 py-2.5">
+                            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold @(u.Role == "Admin" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-700")">
+                                @u.Role
+                            </span>
                         </td>
-                        <td class="px-6 py-3 font-medium">@u.VmCount</td>
-                        <td class="px-6 py-3 font-bold text-emerald-700">$@u.CreditBalance.ToString("F2")</td>
-                        <td class="px-6 py-3 text-xs text-slate-500">@u.CreatedAt.ToString("yyyy-MM-dd")</td>
-                        <td class="px-6 py-3 text-right">
-                            <form asp-action="TopUpUser" method="post" class="inline-flex items-center gap-2">
-                                <input type="hidden" name="userId" value="@u.Id" />
-                                <input name="amount" type="number" step="0.01" min="1" value="50" class="w-24 rounded-lg border border-slate-300 px-2.5 py-1 text-xs" />
-                                <button type="submit" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
-                                    + Add
-                                </button>
-                            </form>
-                        </td>
+                        <td class="px-5 py-2.5 font-semibold text-slate-700">@u.VmCount</td>
+                        <td class="px-5 py-2.5 text-slate-400">@u.CreatedAt.ToString("yyyy-MM-dd")</td>
                     </tr>
                 }
             </tbody>

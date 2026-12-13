@@ -13,7 +13,7 @@
             <p class="text-xs text-indigo-700">Scan your Proxmox nodes and import any untracked QEMU VMs under the Administrator account.</p>
         </div>
         <form asp-action="ImportProxmoxVms" method="post">
-            <button type="submit" class="px-4 py-2 rounded-lg bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold shadow-sm transition whitespace-nowrap">
+            <button type="submit" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-sm transition whitespace-nowrap">
                 Sync &amp; Import VMs
             </button>
         </form>
@@ -43,7 +43,9 @@
                     @foreach (var node in Model)
                     {
                         <tr class="hover:bg-slate-50/80 transition">
-                            <td class="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">@node.Name</td>
+                            <td class="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
+                                <a asp-action="NodeDetails" asp-route-id="@node.Id" class="hover:text-brand-600 hover:underline">@node.Name</a>
+                            </td>
                             <td class="px-4 py-2.5 font-mono text-slate-600 whitespace-nowrap">
                                 <span class="font-semibold text-slate-800">@node.NodeName</span> &bull; @node.Host:@node.Port
                             </td>
@@ -66,6 +68,10 @@
                                 —
                             </td>
                             <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
+                                <a asp-action="NodeDetails" asp-route-id="@node.Id"
+                                   class="inline-flex items-center px-2.5 py-1 rounded-md bg-brand-600 hover:bg-brand-700 text-white font-semibold transition">
+                                    Details
+                                </a>
                                 <button type="button" onclick="testNode(@node.Id)"
                                         class="px-2.5 py-1 rounded-md bg-brand-50 hover:bg-brand-100 text-brand-700 font-semibold transition">
                                     Test
@@ -97,7 +103,7 @@
             <input name="BridgeName" value="vmbr0" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Bridge" />
             <input name="ApiTokenId" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="API Token ID (optional)" />
             <input name="ApiTokenSecret" type="password" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="API Token Secret" />
-            <button type="submit" class="py-2 px-4 rounded-lg bg-brand-500 hover:bg-brand-600 text-white font-semibold transition">
+            <button type="submit" class="py-2 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-semibold transition">
                 + Add Node
             </button>
         </form>

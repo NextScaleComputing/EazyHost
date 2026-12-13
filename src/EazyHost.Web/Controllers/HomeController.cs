@@ -1,35 +1,17 @@
 using System.Diagnostics;
-using EazyHost.Core.Entities;
-using EazyHost.Infrastructure.Data;
 using EazyHost.Web.Models;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace EazyHost.Web.Controllers;
 
 public class HomeController : Controller
 {
-    private readonly EazyHostDbContext _db;
-
-    public HomeController(EazyHostDbContext db)
+    public IActionResult Index()
     {
-        _db = db;
-    }
+        if (User.Identity?.IsAuthenticated == true)
+            return RedirectToAction("Index", "Vm");
 
-    public async Task<IActionResult> Index()
-    {
-        var plans = await _db.VmPlans
-            .Where(p => p.IsActive)
-            .OrderBy(p => p.SortOrder)
-            .ToListAsync();
-
-        var templates = await _db.OsTemplates
-            .Where(t => t.IsActive)
-            .OrderBy(t => t.SortOrder)
-            .ToListAsync();
-
-        ViewBag.Templates = templates;
-        return View(plans);
+        return RedirectToAction("Login", "Account");
     }
 
     [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]

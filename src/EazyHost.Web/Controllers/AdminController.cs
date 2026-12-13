@@ -5,6 +5,7 @@ using EazyHost.Core.Interfaces;
 using EazyHost.Infrastructure.Data;
 using EazyHost.Web.Models;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,16 +17,21 @@ public class AdminController : Controller
     private readonly EazyHostDbContext _db;
     private readonly IProxmoxService _proxmox;
     private readonly IIpamService _ipam;
-    private readonly IWalletService _wallet;
     private readonly IVmService _vmService;
+    private readonly UserManager<ApplicationUser> _userManager;
 
-    public AdminController(EazyHostDbContext db, IProxmoxService proxmox, IIpamService ipam, IWalletService wallet, IVmService vmService)
+    public AdminController(
+        EazyHostDbContext db,
+        IProxmoxService proxmox,
+        IIpamService ipam,
+        IVmService vmService,
+        UserManager<ApplicationUser> userManager)
     {
         _db = db;
         _proxmox = proxmox;
         _ipam = ipam;
-        _wallet = wallet;
         _vmService = vmService;
+        _userManager = userManager;
     }
 
     public async Task<IActionResult> Index()
@@ -56,6 +62,34 @@ public class AdminController : Controller
             .OrderBy(n => n.Id)
             .ToListAsync();
         return View(nodes);
+    }
+
+    public async Task<IActionResult> NodeDetails(int id)
+    {
+        var node = await _db.ProxmoxNodes
+            .Include(n => n.IpAddresses)
+            .FirstOrDefaultAsync(n => n.Id == id);
+        if (node == null) return NotFound();
+
+        var liveStatus = await _proxmox.TestConnectionAsync(node);
+        var vms = await _db.VirtualMachines
+            .Include(v => v.User)
+            .Include(v => v.VmPlan)
+            .Include(v => v.AssignedIp)
+            .Include(v => v.Shares)
+            .Where(v => v.ProxmoxNodeId == id && v.Status != VmStatus.Deleted)
+            .OrderBy(v => v.ProxmoxVmId)
+            .ToListAsync();
+
+        var model = new AdminNodeDetailsViewModel
+        {
+            Node = node,
+            LiveStatus = liveStatus,
+            Vms = vms,
+            TotalIpCount = node.IpAddresses.Count,
+            FreeIpCount = node.IpAddresses.Count(ip => ip.VirtualMachineId == null && !ip.IsReserved)
+        };
+        return View(model);
     }
 
     [HttpPost]
@@ -169,7 +203,7 @@ public class AdminController : Controller
         return RedirectToAction(nameof(IpPool));
     }
 
-    // --- VM PLANS ---
+    // --- VM SIZE PROFILES ---
     public async Task<IActionResult> Plans()
     {
         var plans = await _db.VmPlans.OrderBy(p => p.SortOrder).ThenBy(p => p.Id).ToListAsync();
@@ -182,15 +216,16 @@ public class AdminController : Controller
     {
         if (string.IsNullOrWhiteSpace(plan.Name) || string.IsNullOrWhiteSpace(plan.Slug))
         {
-            TempData["Error"] = "Plan Name and Slug are required.";
+            TempData["Error"] = "Profile Name and Slug are required.";
             return RedirectToAction(nameof(Plans));
         }
 
         plan.Slug = plan.Slug.Trim().ToLowerInvariant();
+        plan.MonthlyPrice = 0m;
         plan.IsActive = true;
         _db.VmPlans.Add(plan);
         await _db.SaveChangesAsync();
-        TempData["Success"] = $"Created plan '{plan.Name}'.";
+        TempData["Success"] = $"Created VM profile '{plan.Name}'.";
         return RedirectToAction(nameof(Plans));
     }
 
@@ -245,35 +280,60 @@ public class AdminController : Controller
         return RedirectToAction(nameof(Templates));
     }
 
-    // --- USERS & WALLET ---
+    // --- ENTERPRISE USERS (ADMIN-PROVISIONED ONLY) ---
     public async Task<IActionResult> Users()
     {
         var users = await _db.Users
+            .Include(u => u.VirtualMachines)
             .OrderByDescending(u => u.CreatedAt)
-            .Select(u => new AdminUserRow
+            .ToListAsync();
+
+        var rows = new List<AdminUserRow>();
+        foreach (var u in users)
+        {
+            var roles = await _userManager.GetRolesAsync(u);
+            rows.Add(new AdminUserRow
             {
                 Id = u.Id,
                 Email = u.Email ?? string.Empty,
                 FullName = u.FullName,
-                CreditBalance = u.CreditBalance,
+                Role = roles.Contains(DbSeeder.AdminRole) ? "Admin" : "User",
                 VmCount = u.VirtualMachines.Count(v => v.Status != VmStatus.Deleted),
                 CreatedAt = u.CreatedAt
-            })
-            .ToListAsync();
+            });
+        }
 
-        return View(users);
+        return View(rows);
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> TopUpUser(string userId, decimal amount, string? note)
+    public async Task<IActionResult> CreateUser(string fullName, string email, string password, string role)
     {
-        var res = await _wallet.CreditAsync(userId, amount, WalletTransactionType.AdminAdjustment, string.IsNullOrWhiteSpace(note) ? "Admin credit top-up" : note);
-        if (res.Success)
-            TempData["Success"] = $"Added ${amount:F2} to user wallet.";
-        else
-            TempData["Error"] = res.Error;
+        if (string.IsNullOrWhiteSpace(fullName) || string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
+        {
+            TempData["Error"] = "Full name, email, and password are required.";
+            return RedirectToAction(nameof(Users));
+        }
 
+        var user = new ApplicationUser
+        {
+            UserName = email.Trim(),
+            Email = email.Trim(),
+            FullName = fullName.Trim(),
+            EmailConfirmed = true
+        };
+
+        var result = await _userManager.CreateAsync(user, password);
+        if (!result.Succeeded)
+        {
+            TempData["Error"] = string.Join(" ", result.Errors.Select(e => e.Description));
+            return RedirectToAction(nameof(Users));
+        }
+
+        var assignedRole = role == DbSeeder.AdminRole ? DbSeeder.AdminRole : DbSeeder.CustomerRole;
+        await _userManager.AddToRoleAsync(user, assignedRole);
+        TempData["Success"] = $"Created enterprise user '{user.FullName}' ({user.Email}) as {assignedRole}.";
         return RedirectToAction(nameof(Users));
     }
 }

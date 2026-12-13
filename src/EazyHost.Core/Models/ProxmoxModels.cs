@@ -17,10 +17,27 @@ public class ProxmoxNodeStatus
     public bool IsOnline { get; set; }
     public string? Version { get; set; }
     public double CpuUsagePercent { get; set; }
+    public int CpuCores { get; set; }
+    public string? CpuModel { get; set; }
     public long MemoryUsedBytes { get; set; }
     public long MemoryTotalBytes { get; set; }
+    public long RootFsUsedBytes { get; set; }
+    public long RootFsTotalBytes { get; set; }
     public long UptimeSeconds { get; set; }
+    public string? KernelVersion { get; set; }
+    public List<ProxmoxStorageInfo> Storages { get; set; } = new();
     public string? ErrorMessage { get; set; }
+}
+
+public class ProxmoxStorageInfo
+{
+    public string Storage { get; set; } = string.Empty;
+    public string Type { get; set; } = string.Empty;
+    public string Content { get; set; } = string.Empty;
+    public long UsedBytes { get; set; }
+    public long TotalBytes { get; set; }
+    public long AvailBytes { get; set; }
+    public bool Active { get; set; }
 }
 
 public class ProxmoxVmStats

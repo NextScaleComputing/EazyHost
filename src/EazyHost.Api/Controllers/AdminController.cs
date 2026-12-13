@@ -1,9 +1,11 @@
 using System.Security.Claims;
 using EazyHost.Api.Models;
+using EazyHost.Core.Entities;
 using EazyHost.Core.Enums;
 using EazyHost.Core.Interfaces;
 using EazyHost.Infrastructure.Data;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,16 +19,21 @@ public class AdminController : ControllerBase
     private readonly EazyHostDbContext _db;
     private readonly IProxmoxService _proxmox;
     private readonly IIpamService _ipam;
-    private readonly IWalletService _wallet;
     private readonly IVmService _vmService;
+    private readonly UserManager<ApplicationUser> _userManager;
 
-    public AdminController(EazyHostDbContext db, IProxmoxService proxmox, IIpamService ipam, IWalletService wallet, IVmService vmService)
+    public AdminController(
+        EazyHostDbContext db,
+        IProxmoxService proxmox,
+        IIpamService ipam,
+        IVmService vmService,
+        UserManager<ApplicationUser> userManager)
     {
         _db = db;
         _proxmox = proxmox;
         _ipam = ipam;
-        _wallet = wallet;
         _vmService = vmService;
+        _userManager = userManager;
     }
 
     [HttpGet("overview")]
@@ -66,6 +73,35 @@ public class AdminController : ControllerBase
         return Ok(nodes);
     }
 
+    [HttpGet("nodes/{id:int}")]
+    public async Task<IActionResult> NodeDetails(int id)
+    {
+        var node = await _db.ProxmoxNodes.FindAsync(id);
+        if (node == null) return NotFound();
+
+        var liveStatus = await _proxmox.TestConnectionAsync(node);
+        var vms = await _db.VirtualMachines
+            .Where(v => v.ProxmoxNodeId == id && v.Status != VmStatus.Deleted)
+            .OrderBy(v => v.ProxmoxVmId)
+            .Select(v => new
+            {
+                v.Id,
+                v.ProxmoxVmId,
+                v.Hostname,
+                Status = v.Status.ToString(),
+                Owner = v.User.FullName,
+                IpAddress = v.AssignedIp != null ? v.AssignedIp.Address : null
+            })
+            .ToListAsync();
+
+        return Ok(new
+        {
+            node = new { node.Id, node.Name, node.Host, node.Port, node.NodeName, node.StoragePool, node.BridgeName, node.IsActive },
+            liveStatus,
+            vms
+        });
+    }
+
     [HttpGet("nodes/{id:int}/test")]
     public async Task<IActionResult> TestNode(int id)
     {
@@ -90,12 +126,24 @@ public class AdminController : ControllerBase
         }
     }
 
-    [HttpPost("users/{userId}/topup")]
-    public async Task<IActionResult> TopUpUser(string userId, [FromBody] TopUpRequest request)
+    [HttpPost("users")]
+    public async Task<IActionResult> CreateUser([FromBody] CreateEnterpriseUserRequest request)
     {
-        var res = await _wallet.CreditAsync(userId, request.Amount, WalletTransactionType.AdminAdjustment, request.Note ?? "Admin API credit top-up");
-        if (!res.Success) return BadRequest(new { error = res.Error });
-        return Ok(new { balanceAfter = res.Data!.BalanceAfter });
+        var user = new ApplicationUser
+        {
+            UserName = request.Email.Trim(),
+            Email = request.Email.Trim(),
+            FullName = request.FullName.Trim(),
+            EmailConfirmed = true
+        };
+
+        var res = await _userManager.CreateAsync(user, request.Password);
+        if (!res.Succeeded)
+            return BadRequest(new { errors = res.Errors.Select(e => e.Description) });
+
+        var role = request.Role == DbSeeder.AdminRole ? DbSeeder.AdminRole : DbSeeder.CustomerRole;
+        await _userManager.AddToRoleAsync(user, role);
+        return Ok(new { user.Id, user.Email, user.FullName, role });
     }
 
     [HttpPost("import-proxmox-vms")]

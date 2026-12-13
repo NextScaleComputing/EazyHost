@@ -56,9 +56,6 @@ public class VmService : IVmService
         var hasFreeIp = await _db.IpAddresses.AnyAsync(ip => ip.ProxmoxNodeId == node.Id && ip.VirtualMachineId == null && !ip.IsReserved, ct);
         if (!hasFreeIp) return ServiceResult<VirtualMachine>.Fail("No available IP addresses left in the IP pool.");
 
-        var debit = await _wallet.DebitAsync(userId, plan.MonthlyPrice, WalletTransactionType.VmPurchase, $"Deploy {plan.Name} ({request.Hostname})", ct);
-        if (!debit.Success) return ServiceResult<VirtualMachine>.Fail(debit.Error!);
-
         var vm = new VirtualMachine
         {
             UserId = userId,
@@ -79,23 +76,10 @@ public class VmService : IVmService
         var assignedIp = await _ipam.AllocateIpAsync(node.Id, vm.Id, ct);
         if (assignedIp == null)
         {
-            await _wallet.CreditAsync(userId, plan.MonthlyPrice, WalletTransactionType.Refund, $"Refund: no IP available for {vm.Hostname}", ct);
             _db.VirtualMachines.Remove(vm);
             await _db.SaveChangesAsync(ct);
-            return ServiceResult<VirtualMachine>.Fail("Failed to allocate IP address. Credits refunded.");
+            return ServiceResult<VirtualMachine>.Fail("Failed to allocate IP address from pool.");
         }
-
-        var order = new Order
-        {
-            OrderNumber = $"EZH-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}",
-            UserId = userId,
-            VmPlanId = plan.Id,
-            VirtualMachineId = vm.Id,
-            Amount = plan.MonthlyPrice,
-            Status = OrderStatus.Paid,
-            CreatedAt = DateTime.UtcNow
-        };
-        _db.Orders.Add(order);
 
         var payload = new ProvisioningPayload
         {
