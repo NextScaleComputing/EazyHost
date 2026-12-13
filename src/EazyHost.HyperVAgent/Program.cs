@@ -10,6 +10,20 @@ var app = builder.Build();
 var configuredApiKey = app.Configuration["HyperVAgent:ApiKey"] ?? string.Empty;
 var enableClustering = app.Configuration.GetValue<bool>("HyperVAgent:EnableFailoverClustering", true);
 
+// Return actionable error details if PowerShell fails
+app.Use(async (ctx, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (Exception ex)
+    {
+        ctx.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        await ctx.Response.WriteAsync(ex.Message);
+    }
+});
+
 // API Key authentication middleware
 app.Use(async (ctx, next) =>
 {

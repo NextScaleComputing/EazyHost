@@ -43,16 +43,19 @@ public class HyperVManager
                     }
                 } catch {}
             }
+            $cpuLoad = if ($null -ne $cpu.LoadPercentage) { [double]$cpu.LoadPercentage } else { 0 }
+            $rootTotal = if ($null -ne $sysDrive -and $null -ne $sysDrive.Size) { [int64]$sysDrive.Size } else { 0 }
+            $rootFree = if ($null -ne $sysDrive -and $null -ne $sysDrive.FreeSpace) { [int64]$sysDrive.FreeSpace } else { 0 }
             [PSCustomObject]@{
                 isOnline = $true
                 version = "Hyper-V $($os.Version)"
-                cpuUsagePercent = [double]($cpu.LoadPercentage ?? 0)
+                cpuUsagePercent = $cpuLoad
                 cpuCores = [int]$cs.NumberOfLogicalProcessors
                 cpuModel = $cpu.Name
                 memoryTotalBytes = [int64]($os.TotalVisibleMemorySize * 1024)
                 memoryUsedBytes = [int64](($os.TotalVisibleMemorySize - $os.FreePhysicalMemory) * 1024)
-                rootFsTotalBytes = [int64]($sysDrive.Size ?? 0)
-                rootFsUsedBytes = [int64](($sysDrive.Size ?? 0) - ($sysDrive.FreeSpace ?? 0))
+                rootFsTotalBytes = $rootTotal
+                rootFsUsedBytes = [int64]($rootTotal - $rootFree)
                 uptimeSeconds = $uptime
                 kernelVersion = $os.Caption
                 storages = $storages

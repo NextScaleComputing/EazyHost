@@ -8,7 +8,14 @@
     ViewData["Title"] = isHyperV ? "Hyper-V Hosts" : "Proxmox Nodes";
 }
 
-<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5" x-data="{ drawerOpen: false }" @@keydown.escape.window="drawerOpen = false">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5"
+     x-data="{
+         drawerOpen: false,
+         editOpen: false,
+         editNode: { id: 0, name: '', host: '', port: 8006, nodeName: '', storagePool: '', bridgeName: '' },
+         openEdit(n) { this.editNode = n; this.editOpen = true; }
+     }"
+     @@keydown.escape.window="drawerOpen = false; editOpen = false">
     <!-- Page Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -93,6 +100,11 @@
                                     <button type="button" onclick="testNode(@node.Id)"
                                             class="px-2.5 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold transition-colors duration-150 cursor-pointer">
                                         Test
+                                    </button>
+                                    <button type="button"
+                                            @@click="openEdit({ id: @node.Id, name: '@Html.Raw(node.Name.Replace("'", "\\'"))', host: '@Html.Raw(node.Host.Replace("'", "\\'"))', port: @node.Port, nodeName: '@Html.Raw(node.NodeName.Replace("'", "\\'"))', storagePool: '@Html.Raw(node.StoragePool.Replace("\\", "\\\\").Replace("'", "\\'"))', bridgeName: '@Html.Raw(node.BridgeName.Replace("'", "\\'"))' })"
+                                            class="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium transition-colors duration-150 cursor-pointer">
+                                        Edit
                                     </button>
                                     <form asp-action="ToggleNode" method="post" class="inline">
                                         <input type="hidden" name="id" value="@node.Id" />
@@ -198,6 +210,68 @@
                         <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
                             Add Node
                         </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Node Slide-Over Drawer -->
+    <div x-show="editOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="edit-node-title">
+        <div x-show="editOpen" x-transition.opacity @@click="editOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+            <div x-show="editOpen"
+                 x-transition:enter="transform transition ease-out duration-200"
+                 x-transition:enter-start="translate-x-full"
+                 x-transition:enter-end="translate-x-0"
+                 x-transition:leave="transform transition ease-in duration-150"
+                 x-transition:leave-start="translate-x-0"
+                 x-transition:leave-end="translate-x-full"
+                 class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 id="edit-node-title" class="text-sm font-bold text-slate-900">@(isHyperV ? "Edit Hyper-V Host" : "Edit Proxmox Node")</h2>
+                    <button type="button" @@click="editOpen = false" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                </div>
+
+                <form asp-action="EditNode" method="post" class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+                    <input type="hidden" name="id" :value="editNode.id" />
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">Display name</label>
+                        <input name="name" :value="editNode.name" required class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    </div>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div class="col-span-2">
+                            <label class="block font-medium text-slate-700 mb-1">@(isHyperV ? "Agent Host / IP" : "Host / IP")</label>
+                            <input name="host" :value="editNode.host" required class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-medium text-slate-700 mb-1">Port</label>
+                            <input name="port" type="number" :value="editNode.port" required class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">@(isHyperV ? "Windows Server Hostname" : "Proxmox Node Name")</label>
+                        <input name="nodeName" :value="editNode.nodeName" required class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-medium text-slate-700 mb-1">@(isHyperV ? "VHDX Storage Path" : "Storage pool")</label>
+                            <input name="storagePool" :value="editNode.storagePool" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-medium text-slate-700 mb-1">@(isHyperV ? "Virtual Switch" : "Bridge")</label>
+                            <input name="bridgeName" :value="editNode.bridgeName" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
+                    <div class="pt-2 border-t border-slate-100">
+                        <label class="block font-medium text-slate-700 mb-1">@(isHyperV ? "New Agent X-Api-Key (leave blank to keep current)" : "New API Token Secret (leave blank to keep current)")</label>
+                        <input name="apiTokenSecret" type="password" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Leave blank to keep existing key" />
+                    </div>
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
+                        <button type="button" @@click="editOpen = false" class="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                        <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">Save Changes</button>
                     </div>
                 </form>
             </div>

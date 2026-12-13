@@ -201,6 +201,30 @@ public class AdminController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    public async Task<IActionResult> EditNode(int id, string name, string host, int port, string nodeName, string storagePool, string bridgeName, string? username, string? password, string? apiTokenId, string? apiTokenSecret)
+    {
+        var clusterId = await GetActiveClusterIdAsync();
+        var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == id && n.ProxmoxClusterId == clusterId);
+        if (node == null) return RedirectToAction(nameof(Nodes));
+
+        if (!string.IsNullOrWhiteSpace(name)) node.Name = name.Trim();
+        if (!string.IsNullOrWhiteSpace(host)) node.Host = host.Trim();
+        if (port > 0) node.Port = port;
+        if (!string.IsNullOrWhiteSpace(nodeName)) node.NodeName = nodeName.Trim();
+        if (!string.IsNullOrWhiteSpace(storagePool)) node.StoragePool = storagePool.Trim();
+        if (!string.IsNullOrWhiteSpace(bridgeName)) node.BridgeName = bridgeName.Trim();
+        if (!string.IsNullOrWhiteSpace(username)) node.Username = username.Trim();
+        if (!string.IsNullOrWhiteSpace(password)) node.Password = password;
+        if (!string.IsNullOrWhiteSpace(apiTokenId)) node.ApiTokenId = apiTokenId.Trim();
+        if (!string.IsNullOrWhiteSpace(apiTokenSecret)) node.ApiTokenSecret = apiTokenSecret.Trim();
+
+        await _db.SaveChangesAsync();
+        TempData["Success"] = $"Updated node '{node.Name}'.";
+        return RedirectToAction(nameof(Nodes));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> ToggleNode(int id)
     {
         var clusterId = await GetActiveClusterIdAsync();
