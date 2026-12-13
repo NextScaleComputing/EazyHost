@@ -26,7 +26,7 @@
                 <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="15 18 9 12 15 6" />
                 </svg>
-                Proxmox Nodes
+                @(node.HypervisorType == HypervisorType.HyperV ? "Hyper-V Hosts" : "Proxmox Nodes")
             </a>
             <div class="mt-1.5 flex flex-wrap items-center gap-2">
                 <h1 class="text-xl font-bold text-slate-900 tracking-tight">@node.Name</h1>
@@ -42,7 +42,7 @@
                 <span class="text-slate-300">|</span>
                 <span>Storage: <strong class="text-slate-700 font-medium">@node.StoragePool</strong></span>
                 <span class="text-slate-300">|</span>
-                <span>Bridge: <strong class="text-slate-700 font-medium">@node.BridgeName</strong></span>
+                <span>@(node.HypervisorType == HypervisorType.HyperV ? "Switch:" : "Bridge:") <strong class="text-slate-700 font-medium">@node.BridgeName</strong></span>
             </div>
         </div>
         <div class="flex flex-wrap items-center gap-2 text-xs shrink-0">
@@ -100,7 +100,7 @@
 
             <div class="bg-white rounded-xl border border-slate-200 p-4">
                 <div class="text-xs font-medium text-slate-500">System info</div>
-                <div class="text-lg font-bold text-slate-900 mt-1 font-mono">PVE @st.Version</div>
+                <div class="text-lg font-bold text-slate-900 mt-1 font-mono">@(node.HypervisorType == HypervisorType.HyperV ? st.Version : $"PVE {st.Version}")</div>
                 <div class="text-xs text-slate-600 mt-1.5 tabular-nums">Uptime: <strong class="font-semibold text-slate-900">@FmtUptime(st.UptimeSeconds)</strong></div>
                 <div class="text-[11px] font-mono text-slate-500 mt-1 truncate" title="@st.KernelVersion">@(st.KernelVersion ?? "—")</div>
             </div>

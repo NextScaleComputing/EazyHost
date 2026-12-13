@@ -1,4 +1,10 @@
+@using EazyHost.Core.Enums
+@using EazyHost.Web.Services
+@inject ITenantContext TenantContext
 @{
+    var activeCluster = await TenantContext.GetActiveClusterAsync(User);
+    var isHyperV = activeCluster?.HypervisorType == HypervisorType.HyperV;
+    var nodesLabel = isHyperV ? "Hyper-V Hosts" : "Proxmox Nodes";
     var currentController = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
     var currentAction = ViewContext.RouteData.Values["action"]?.ToString() ?? "";
     var isInfraSection = currentController.Equals("Admin", StringComparison.OrdinalIgnoreCase);
@@ -97,7 +103,7 @@
                 <span x-show="!sidebarCollapsed" class="truncate">Clusters</span>
             </a>
 
-            <a asp-controller="Admin" asp-action="Nodes" title="Proxmox Nodes"
+            <a asp-controller="Admin" asp-action="Nodes" title="@nodesLabel"
                :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : 'px-2.5'"
                class="group flex items-center gap-2.5 py-2 rounded-lg text-[13px] transition-colors duration-150 cursor-pointer @ItemClass(nodesActive)">
                 <svg class="w-4 h-4 shrink-0 @IconClass(nodesActive)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -106,7 +112,7 @@
                     <line x1="6" y1="6" x2="6.01" y2="6" />
                     <line x1="6" y1="18" x2="6.01" y2="18" />
                 </svg>
-                <span x-show="!sidebarCollapsed" class="truncate">Proxmox Nodes</span>
+                <span x-show="!sidebarCollapsed" class="truncate">@nodesLabel</span>
             </a>
 
             <a asp-controller="Admin" asp-action="IpPool" title="IP Pool (IPAM)"

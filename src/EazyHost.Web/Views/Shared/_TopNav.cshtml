@@ -1,4 +1,5 @@
 @using EazyHost.Core.Entities
+@using EazyHost.Core.Enums
 @using EazyHost.Web.Services
 @using Microsoft.AspNetCore.Identity
 @inject UserManager<ApplicationUser> UserManager
@@ -9,6 +10,7 @@
     var isMockMode = Configuration.GetValue<bool>("Proxmox:UseMockProxmox", true);
     var availableClusters = await TenantContext.GetAvailableClustersAsync(User);
     var activeCluster = await TenantContext.GetActiveClusterAsync(User);
+    var isHyperV = activeCluster?.HypervisorType == HypervisorType.HyperV;
     var currentPath = Context.Request.Path + Context.Request.QueryString;
     var currentController = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
 
@@ -54,7 +56,7 @@
             </div>
             <div x-show="!sidebarCollapsed" class="flex items-baseline gap-1.5 whitespace-nowrap overflow-hidden">
                 <span class="text-[15px] font-bold tracking-tight text-slate-900">EazyHost</span>
-                <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">KVM</span>
+                <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">@(isHyperV ? "Hyper-V" : "KVM")</span>
             </div>
         </a>
     </div>
@@ -77,7 +79,7 @@
 
                 <div x-show="open" x-cloak x-transition.origin.top.left
                      class="absolute left-0 mt-1.5 w-64 bg-white rounded-xl border border-slate-200 shadow-lg py-1.5 z-50 text-xs">
-                    <div class="px-3 py-1.5 text-[11px] font-semibold text-slate-400">Proxmox Cluster Tenant</div>
+                    <div class="px-3 py-1.5 text-[11px] font-semibold text-slate-400">Cluster Tenant</div>
                     @if (!availableClusters.Any())
                     {
                         <div class="px-3 py-2 text-slate-500">No clusters assigned.</div>
@@ -184,7 +186,7 @@
                     {
                         <div class="my-1 border-t border-slate-100"></div>
                         <div class="px-3 py-1.5 text-[11px] font-semibold text-slate-400">System settings</div>
-                        <a asp-controller="Admin" asp-action="Nodes" class="block px-3 py-1.5 text-slate-700 hover:bg-slate-50 hover:text-blue-700 cursor-pointer">Proxmox Nodes</a>
+                        <a asp-controller="Admin" asp-action="Nodes" class="block px-3 py-1.5 text-slate-700 hover:bg-slate-50 hover:text-blue-700 cursor-pointer">@(isHyperV ? "Hyper-V Hosts" : "Proxmox Nodes")</a>
                         <a asp-controller="Admin" asp-action="IpPool" class="block px-3 py-1.5 text-slate-700 hover:bg-slate-50 hover:text-blue-700 cursor-pointer">IP Pool (IPAM)</a>
                         <a asp-controller="Admin" asp-action="Plans" class="block px-3 py-1.5 text-slate-700 hover:bg-slate-50 hover:text-blue-700 cursor-pointer">VM Profiles</a>
                         <a asp-controller="Admin" asp-action="Templates" class="block px-3 py-1.5 text-slate-700 hover:bg-slate-50 hover:text-blue-700 cursor-pointer">OS Templates</a>

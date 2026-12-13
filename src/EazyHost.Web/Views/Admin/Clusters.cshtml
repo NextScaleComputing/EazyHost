@@ -17,7 +17,7 @@
      @@keydown.escape.window="drawerOpen = false; editOpen = false">
     <!-- Page Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <h1 class="text-lg font-bold text-slate-900 tracking-tight">Proxmox Clusters (Tenants)</h1>
+        <h1 class="text-lg font-bold text-slate-900 tracking-tight">Clusters (Tenants)</h1>
         <button type="button" @@click="drawerOpen = true"
                 class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors duration-150 cursor-pointer self-start sm:self-auto">
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -129,7 +129,7 @@
                  x-transition:leave-end="translate-x-full"
                  class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
                 <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                    <h2 id="add-cluster-title" class="text-sm font-bold text-slate-900">Create Proxmox Cluster Tenant</h2>
+                    <h2 id="add-cluster-title" class="text-sm font-bold text-slate-900">Create Cluster Tenant</h2>
                     <button type="button" @@click="drawerOpen = false" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
                         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
                     </button>

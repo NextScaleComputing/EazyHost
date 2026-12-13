@@ -151,7 +151,7 @@
 
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div class="rounded-lg border border-slate-200 px-3 py-2.5">
-                    <span class="text-[11px] text-slate-500 block">Proxmox node</span>
+                    <span class="text-[11px] text-slate-500 block">@(vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV ? "Hyper-V host" : "Proxmox node")</span>
                     <strong class="mt-0.5 block font-mono font-semibold text-slate-900">@vm.ProxmoxNode.NodeName</strong>
                 </div>
                 <div class="rounded-lg border border-slate-200 px-3 py-2.5">
@@ -310,7 +310,7 @@
                     <tr>
                         <th class="px-5 py-2.5 text-left">Type</th>
                         <th class="px-5 py-2.5 text-left">Status</th>
-                        <th class="px-5 py-2.5 text-left">Proxmox UPID / Message</th>
+                        <th class="px-5 py-2.5 text-left">Task / Message</th>
                         <th class="px-5 py-2.5 text-left">Time (UTC)</th>
                     </tr>
                 </thead>
