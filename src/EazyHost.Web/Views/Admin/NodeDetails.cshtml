@@ -38,7 +38,7 @@
             <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono text-slate-500">
                 <span>@node.NodeName</span>
                 <span class="text-slate-300">|</span>
-                <span>https://@node.Host:@node.Port</span>
+                <span>@(node.Host.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? node.Host : $"https://{node.Host}:{node.Port}")</span>
                 <span class="text-slate-300">|</span>
                 <span>Storage: <strong class="text-slate-700 font-medium">@node.StoragePool</strong></span>
                 <span class="text-slate-300">|</span>

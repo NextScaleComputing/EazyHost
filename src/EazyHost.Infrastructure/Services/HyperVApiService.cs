@@ -17,14 +17,17 @@ public class HyperVApiService : IHyperVService
         if (node.IgnoreSslErrors)
             handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
 
-        var baseUri = node.Host.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-                      node.Host.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-            ? node.Host.TrimEnd('/')
-            : $"https://{node.Host}:{node.Port}";
+        var rawHost = (node.Host ?? string.Empty).Trim().TrimEnd('/');
+        var hasScheme = rawHost.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                        rawHost.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+        var uriBuilder = new UriBuilder(hasScheme ? rawHost : $"http://{rawHost}");
+        if (!rawHost.Contains($":{uriBuilder.Port}") && node.Port > 0 && uriBuilder.IsDefaultPort)
+            uriBuilder.Port = node.Port;
 
         var client = new HttpClient(handler)
         {
-            BaseAddress = new Uri(baseUri),
+            BaseAddress = uriBuilder.Uri,
             Timeout = timeout ?? TimeSpan.FromSeconds(60)
         };
 
@@ -41,7 +44,11 @@ public class HyperVApiService : IHyperVService
             using var client = CreateClient(node, TimeSpan.FromSeconds(15));
             var resp = await client.GetAsync("/api/v1/host/status", ct);
             if (!resp.IsSuccessStatusCode)
-                return new ProxmoxNodeStatus { IsOnline = false, ErrorMessage = $"HTTP {(int)resp.StatusCode}: {resp.ReasonPhrase}" };
+            {
+                var body = (await resp.Content.ReadAsStringAsync(ct)).Trim();
+                var detail = string.IsNullOrWhiteSpace(body) ? resp.ReasonPhrase : body;
+                return new ProxmoxNodeStatus { IsOnline = false, ErrorMessage = $"HTTP {(int)resp.StatusCode}: {detail}" };
+            }
 
             var status = await resp.Content.ReadFromJsonAsync<ProxmoxNodeStatus>(JsonOpts, ct);
             return status ?? new ProxmoxNodeStatus { IsOnline = false, ErrorMessage = "Empty response from Hyper-V Agent." };
