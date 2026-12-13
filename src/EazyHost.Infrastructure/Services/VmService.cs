@@ -14,13 +14,15 @@ public class VmService : IVmService
     private readonly IWalletService _wallet;
     private readonly IIpamService _ipam;
     private readonly IProxmoxService _proxmox;
+    private readonly IHyperVService _hyperV;
 
-    public VmService(EazyHostDbContext db, IWalletService wallet, IIpamService ipam, IProxmoxService proxmox)
+    public VmService(EazyHostDbContext db, IWalletService wallet, IIpamService ipam, IProxmoxService proxmox, IHyperVService hyperV)
     {
         _db = db;
         _wallet = wallet;
         _ipam = ipam;
         _proxmox = proxmox;
+        _hyperV = hyperV;
     }
 
     private async Task<(VirtualMachine? Vm, bool IsOwner, VmSharePermission? SharePerm)> ResolveAccessAsync(string userId, int vmId, bool isAdmin, CancellationToken ct)
@@ -44,17 +46,27 @@ public class VmService : IVmService
         var plan = await _db.VmPlans.FirstOrDefaultAsync(p => p.Id == request.VmPlanId && p.IsActive, ct);
         if (plan == null) return ServiceResult<VirtualMachine>.Fail("Selected VM plan is not available.");
 
-        var template = await _db.OsTemplates.FirstOrDefaultAsync(t => t.Id == request.OsTemplateId && t.IsActive, ct);
-        if (template == null) return ServiceResult<VirtualMachine>.Fail("Selected OS template is not available.");
+        var template = await _db.OsTemplates.FirstOrDefaultAsync(t =>
+            t.Id == request.OsTemplateId &&
+            t.IsActive &&
+            (!request.ClusterId.HasValue || t.ProxmoxClusterId == request.ClusterId.Value), ct);
+        if (template == null) return ServiceResult<VirtualMachine>.Fail("Selected OS template is not available in this cluster.");
 
-        var node = await _db.ProxmoxNodes
-            .Where(n => n.IsActive)
+        var nodeQuery = _db.ProxmoxNodes
+            .Where(n => n.IsActive && (!request.ClusterId.HasValue || n.ProxmoxClusterId == request.ClusterId.Value));
+
+        var node = await nodeQuery
+            .Where(n => n.IpAddresses.Any(ip => ip.VirtualMachineId == null && !ip.IsReserved))
             .OrderBy(n => n.Id)
             .FirstOrDefaultAsync(ct);
-        if (node == null) return ServiceResult<VirtualMachine>.Fail("No active Proxmox node is configured.");
 
-        var hasFreeIp = await _db.IpAddresses.AnyAsync(ip => ip.ProxmoxNodeId == node.Id && ip.VirtualMachineId == null && !ip.IsReserved, ct);
-        if (!hasFreeIp) return ServiceResult<VirtualMachine>.Fail("No available IP addresses left in the IP pool.");
+        if (node == null)
+        {
+            var hasAnyNode = await nodeQuery.AnyAsync(ct);
+            return ServiceResult<VirtualMachine>.Fail(hasAnyNode
+                ? "No available IP addresses left in this cluster's IP pool."
+                : "No active Proxmox node is configured in this cluster.");
+        }
 
         var vm = new VirtualMachine
         {
@@ -110,8 +122,11 @@ public class VmService : IVmService
         if (vm.Status is VmStatus.Provisioning or VmStatus.Rebuilding or VmStatus.Deleting)
             return ServiceResult.Fail("VM is currently busy with another operation.");
 
-        var template = await _db.OsTemplates.FirstOrDefaultAsync(t => t.Id == request.OsTemplateId && t.IsActive, ct);
-        if (template == null) return ServiceResult.Fail("Selected OS template is not available.");
+        var template = await _db.OsTemplates.FirstOrDefaultAsync(t =>
+            t.Id == request.OsTemplateId &&
+            t.IsActive &&
+            t.ProxmoxClusterId == vm.ProxmoxNode.ProxmoxClusterId, ct);
+        if (template == null) return ServiceResult.Fail("Selected OS template is not available in this cluster.");
 
         vm.Status = VmStatus.Rebuilding;
         vm.OsTemplateId = template.Id;
@@ -162,15 +177,22 @@ public class VmService : IVmService
     public async Task<ServiceResult> PowerActionAsync(string userId, int vmId, VmPowerAction action, bool isAdmin = false, CancellationToken ct = default)
     {
         var (vm, isOwner, sharePerm) = await ResolveAccessAsync(userId, vmId, isAdmin, ct);
-        if (vm == null || vm.ProxmoxVmId == null)
-            return ServiceResult.Fail("Virtual machine not ready or not found.");
+        if (vm == null) return ServiceResult.Fail("Virtual machine not found.");
+
+        var isHyperV = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV;
+        if ((!isHyperV && vm.ProxmoxVmId == null) || (isHyperV && string.IsNullOrWhiteSpace(vm.ExternalVmId)))
+            return ServiceResult.Fail("Virtual machine is not yet provisioned.");
 
         if (!isOwner && sharePerm == VmSharePermission.Viewer)
             return ServiceResult.Fail("Viewers cannot control VM power state. Ask the owner for Operator or CoAdmin access.");
 
         try
         {
-            await _proxmox.PowerActionAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value, action, ct);
+            if (isHyperV)
+                await _hyperV.PowerActionAsync(vm.ProxmoxNode, vm.ExternalVmId!, action, ct);
+            else
+                await _proxmox.PowerActionAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, action, ct);
+
             vm.Status = action is VmPowerAction.Start or VmPowerAction.Reboot ? VmStatus.Running : VmStatus.Stopped;
             vm.UpdatedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync(ct);
@@ -185,12 +207,17 @@ public class VmService : IVmService
     public async Task<ServiceResult<ProxmoxVmStats>> GetVmStatsAsync(string userId, int vmId, bool isAdmin = false, CancellationToken ct = default)
     {
         var (vm, _, _) = await ResolveAccessAsync(userId, vmId, isAdmin, ct);
-        if (vm == null || vm.ProxmoxVmId == null)
-            return ServiceResult<ProxmoxVmStats>.Fail("VM not found or not yet provisioned.");
+        if (vm == null) return ServiceResult<ProxmoxVmStats>.Fail("VM not found.");
+
+        var isHyperV = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV;
+        if ((!isHyperV && vm.ProxmoxVmId == null) || (isHyperV && string.IsNullOrWhiteSpace(vm.ExternalVmId)))
+            return ServiceResult<ProxmoxVmStats>.Fail("VM not yet provisioned.");
 
         try
         {
-            var stats = await _proxmox.GetVmStatsAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value, ct);
+            var stats = isHyperV
+                ? await _hyperV.GetVmStatsAsync(vm.ProxmoxNode, vm.ExternalVmId!, ct)
+                : await _proxmox.GetVmStatsAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, ct);
             return ServiceResult<ProxmoxVmStats>.Ok(stats);
         }
         catch (Exception ex)
@@ -247,59 +274,100 @@ public class VmService : IVmService
         return ServiceResult.Ok();
     }
 
-    public async Task<ServiceResult<int>> ImportExistingVmsFromProxmoxAsync(string adminUserId, CancellationToken ct = default)
+    public async Task<ServiceResult<int>> ImportExistingVmsFromProxmoxAsync(string adminUserId, int? clusterId = null, CancellationToken ct = default)
     {
-        var nodes = await _db.ProxmoxNodes.Where(n => n.IsActive).OrderBy(n => n.Id).ToListAsync(ct);
-        if (!nodes.Any()) return ServiceResult<int>.Fail("No active Proxmox nodes configured.");
+        var nodesQuery = _db.ProxmoxNodes.Where(n => n.IsActive);
+        if (clusterId.HasValue)
+            nodesQuery = nodesQuery.Where(n => n.ProxmoxClusterId == clusterId.Value);
 
-        var primaryNode = nodes.First();
-        var clusterVms = await _proxmox.ListClusterVmsAsync(primaryNode, ct);
-
-        var defaultTemplate = await _db.OsTemplates.OrderBy(t => t.SortOrder).FirstOrDefaultAsync(ct);
-        if (defaultTemplate == null) return ServiceResult<int>.Fail("No OS template exists in database.");
+        var nodes = await nodesQuery.OrderBy(n => n.Id).ToListAsync(ct);
+        if (!nodes.Any()) return ServiceResult<int>.Fail("No active Proxmox nodes configured in this cluster.");
 
         var plans = await _db.VmPlans.OrderBy(p => p.CpuCores).ThenBy(p => p.MemoryMb).ToListAsync(ct);
         var defaultPlan = plans.FirstOrDefault();
         if (defaultPlan == null) return ServiceResult<int>.Fail("No VM plan exists in database.");
 
-        var existingVmIds = await _db.VirtualMachines
-            .Where(v => v.ProxmoxVmId != null && v.Status != VmStatus.Deleted)
-            .Select(v => v.ProxmoxVmId!.Value)
-            .ToHashSetAsync(ct);
-
-        var nodesByName = nodes.ToDictionary(n => n.NodeName, StringComparer.OrdinalIgnoreCase);
         var imported = 0;
+        var clusterGroups = nodes.GroupBy(n => n.ProxmoxClusterId);
 
-        foreach (var pveVm in clusterVms.Where(x => !x.IsTemplate && x.Type.Equals("qemu", StringComparison.OrdinalIgnoreCase)))
+        foreach (var group in clusterGroups)
         {
-            if (existingVmIds.Contains(pveVm.VmId)) continue;
-            if (!nodesByName.TryGetValue(pveVm.NodeName, out var targetNode)) continue;
+            var groupClusterId = group.Key;
+            var groupNodes = group.ToList();
+            var groupNodeIds = groupNodes.Select(n => n.Id).ToList();
 
-            var memMb = (int)Math.Max(512, pveVm.MaxMemBytes / (1024 * 1024));
-            var matchedPlan = plans.FirstOrDefault(p => p.CpuCores >= pveVm.MaxCpu && p.MemoryMb >= memMb)
-                ?? plans.Last();
+            var defaultTemplate = await _db.OsTemplates
+                .Where(t => t.ProxmoxClusterId == groupClusterId)
+                .OrderBy(t => t.SortOrder)
+                .FirstOrDefaultAsync(ct)
+                ?? await _db.OsTemplates.OrderBy(t => t.SortOrder).FirstOrDefaultAsync(ct);
 
-            var status = pveVm.Status.Equals("running", StringComparison.OrdinalIgnoreCase)
-                ? VmStatus.Running
-                : VmStatus.Stopped;
+            if (defaultTemplate == null) continue;
 
-            _db.VirtualMachines.Add(new VirtualMachine
+            var firstNode = groupNodes.First();
+            var isHyperV = firstNode.HypervisorType == HypervisorType.HyperV;
+            var clusterVms = isHyperV
+                ? await _hyperV.ListClusterVmsAsync(firstNode, ct)
+                : await _proxmox.ListClusterVmsAsync(firstNode, ct);
+
+            var existingVmIds = await _db.VirtualMachines
+                .Where(v => groupNodeIds.Contains(v.ProxmoxNodeId) && v.ProxmoxVmId != null && v.Status != VmStatus.Deleted)
+                .Select(v => v.ProxmoxVmId!.Value)
+                .ToHashSetAsync(ct);
+
+            var existingExternalIds = await _db.VirtualMachines
+                .Where(v => groupNodeIds.Contains(v.ProxmoxNodeId) && v.ExternalVmId != null && v.Status != VmStatus.Deleted)
+                .Select(v => v.ExternalVmId!)
+                .ToHashSetAsync(StringComparer.OrdinalIgnoreCase, ct);
+
+            var nodesByName = groupNodes.ToDictionary(n => n.NodeName, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var pveVm in clusterVms.Where(x => !x.IsTemplate && (isHyperV || x.Type.Equals("qemu", StringComparison.OrdinalIgnoreCase))))
             {
-                UserId = adminUserId,
-                ProxmoxNodeId = targetNode.Id,
-                VmPlanId = matchedPlan.Id,
-                OsTemplateId = defaultTemplate.Id,
-                ProxmoxVmId = pveVm.VmId,
-                Hostname = pveVm.Name,
-                Status = status,
-                RootUsername = "root",
-                IsImported = true,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            });
+                if (isHyperV)
+                {
+                    if (string.IsNullOrWhiteSpace(pveVm.ExternalVmId) || existingExternalIds.Contains(pveVm.ExternalVmId))
+                        continue;
+                }
+                else if (existingVmIds.Contains(pveVm.VmId))
+                {
+                    continue;
+                }
 
-            existingVmIds.Add(pveVm.VmId);
-            imported++;
+                if (!nodesByName.TryGetValue(pveVm.NodeName, out var targetNode))
+                    targetNode = isHyperV ? firstNode : null;
+                if (targetNode == null) continue;
+
+                var memMb = (int)Math.Max(512, pveVm.MaxMemBytes / (1024 * 1024));
+                var matchedPlan = plans.FirstOrDefault(p => p.CpuCores >= pveVm.MaxCpu && p.MemoryMb >= memMb)
+                    ?? plans.Last();
+
+                var status = pveVm.Status.Equals("running", StringComparison.OrdinalIgnoreCase)
+                    ? VmStatus.Running
+                    : VmStatus.Stopped;
+
+                _db.VirtualMachines.Add(new VirtualMachine
+                {
+                    UserId = adminUserId,
+                    ProxmoxNodeId = targetNode.Id,
+                    VmPlanId = matchedPlan.Id,
+                    OsTemplateId = defaultTemplate.Id,
+                    ProxmoxVmId = isHyperV ? null : pveVm.VmId,
+                    ExternalVmId = isHyperV ? pveVm.ExternalVmId : null,
+                    Hostname = pveVm.Name,
+                    Status = status,
+                    RootUsername = isHyperV ? "Administrator" : "root",
+                    IsImported = true,
+                    CreatedAt = DateTime.UtcNow,
+                    UpdatedAt = DateTime.UtcNow
+                });
+
+                if (isHyperV && pveVm.ExternalVmId != null)
+                    existingExternalIds.Add(pveVm.ExternalVmId);
+                else
+                    existingVmIds.Add(pveVm.VmId);
+                imported++;
+            }
         }
 
         await _db.SaveChangesAsync(ct);

@@ -57,3 +57,9 @@ public enum VmSharePermission
     Operator = 1,
     CoAdmin = 2
 }
+
+public enum HypervisorType
+{
+    Proxmox = 0,
+    HyperV = 1
+}

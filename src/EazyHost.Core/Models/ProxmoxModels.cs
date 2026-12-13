@@ -63,6 +63,7 @@ public class ProxmoxConsoleTicket
 
 public class VmDeployRequest
 {
+    public int? ClusterId { get; set; }
     public int VmPlanId { get; set; }
     public int OsTemplateId { get; set; }
     public string Hostname { get; set; } = string.Empty;
@@ -87,6 +88,7 @@ public class ProvisioningPayload
 public class ProxmoxClusterVmInfo
 {
     public int VmId { get; set; }
+    public string? ExternalVmId { get; set; }
     public string Name { get; set; } = string.Empty;
     public string NodeName { get; set; } = string.Empty;
     public string Type { get; set; } = "qemu";
@@ -95,4 +97,28 @@ public class ProxmoxClusterVmInfo
     public int MaxCpu { get; set; }
     public long MaxMemBytes { get; set; }
     public long MaxDiskBytes { get; set; }
+}
+
+public class HyperVProvisionRequest
+{
+    public string Hostname { get; set; } = string.Empty;
+    public string TemplateVhdxPath { get; set; } = string.Empty;
+    public string StorageRootPath { get; set; } = string.Empty;
+    public string SwitchName { get; set; } = string.Empty;
+    public int CpuCores { get; set; }
+    public int MemoryMb { get; set; }
+    public int DiskGb { get; set; }
+    public string IpCidr { get; set; } = string.Empty;
+    public string Gateway { get; set; } = string.Empty;
+    public string RootUsername { get; set; } = "Administrator";
+    public string? RootPassword { get; set; }
+    public string? SshPublicKey { get; set; }
+    public bool RegisterInCluster { get; set; } = true;
+}
+
+public class HyperVProvisionResponse
+{
+    public string VmGuid { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string HostNode { get; set; } = string.Empty;
 }

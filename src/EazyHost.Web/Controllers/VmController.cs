@@ -5,6 +5,7 @@ using EazyHost.Core.Interfaces;
 using EazyHost.Core.Models;
 using EazyHost.Infrastructure.Data;
 using EazyHost.Web.Models;
+using EazyHost.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -18,14 +19,16 @@ public class VmController : Controller
     private readonly IVmService _vmService;
     private readonly IWalletService _wallet;
     private readonly IProxmoxService _proxmox;
+    private readonly ITenantContext _tenantContext;
     private readonly ILogger<VmController> _logger;
 
-    public VmController(EazyHostDbContext db, IVmService vmService, IWalletService wallet, IProxmoxService proxmox, ILogger<VmController> logger)
+    public VmController(EazyHostDbContext db, IVmService vmService, IWalletService wallet, IProxmoxService proxmox, ITenantContext tenantContext, ILogger<VmController> logger)
     {
         _db = db;
         _vmService = vmService;
         _wallet = wallet;
         _proxmox = proxmox;
+        _tenantContext = tenantContext;
         _logger = logger;
     }
 
@@ -34,13 +37,17 @@ public class VmController : Controller
 
     public async Task<IActionResult> Index()
     {
+        var activeCluster = await _tenantContext.GetActiveClusterAsync(User);
+        if (activeCluster == null)
+            return View(new VmListViewModel());
+
         var ownedVms = await _db.VirtualMachines
             .Include(v => v.VmPlan)
             .Include(v => v.OsTemplate)
             .Include(v => v.AssignedIp)
             .Include(v => v.ProxmoxNode)
             .Include(v => v.Shares)
-            .Where(v => v.UserId == UserId && v.Status != VmStatus.Deleted)
+            .Where(v => v.UserId == UserId && v.Status != VmStatus.Deleted && v.ProxmoxNode.ProxmoxClusterId == activeCluster.Id)
             .OrderByDescending(v => v.CreatedAt)
             .ToListAsync();
 
@@ -50,7 +57,7 @@ public class VmController : Controller
             .Include(s => s.VirtualMachine).ThenInclude(v => v.OsTemplate)
             .Include(s => s.VirtualMachine).ThenInclude(v => v.AssignedIp)
             .Include(s => s.VirtualMachine).ThenInclude(v => v.ProxmoxNode)
-            .Where(s => s.SharedWithUserId == UserId && s.VirtualMachine.Status != VmStatus.Deleted)
+            .Where(s => s.SharedWithUserId == UserId && s.VirtualMachine.Status != VmStatus.Deleted && s.VirtualMachine.ProxmoxNode.ProxmoxClusterId == activeCluster.Id)
             .OrderByDescending(s => s.SharedAt)
             .ToListAsync();
 
@@ -64,8 +71,14 @@ public class VmController : Controller
     [HttpGet]
     public async Task<IActionResult> Deploy(int? planId = null)
     {
+        var activeCluster = await _tenantContext.GetActiveClusterAsync(User);
+        var clusterId = activeCluster?.Id ?? 0;
+
         var plans = await _db.VmPlans.Where(p => p.IsActive).OrderBy(p => p.SortOrder).ToListAsync();
-        var templates = await _db.OsTemplates.Where(t => t.IsActive).OrderBy(t => t.SortOrder).ToListAsync();
+        var templates = await _db.OsTemplates
+            .Where(t => t.IsActive && t.ProxmoxClusterId == clusterId)
+            .OrderBy(t => t.SortOrder)
+            .ToListAsync();
 
         var model = new VmDeployViewModel
         {
@@ -84,16 +97,22 @@ public class VmController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Deploy(VmDeployViewModel model)
     {
-        if (!ModelState.IsValid)
+        var activeCluster = await _tenantContext.GetActiveClusterAsync(User);
+        var clusterId = activeCluster?.Id ?? 0;
+
+        if (!ModelState.IsValid || activeCluster == null)
         {
+            if (activeCluster == null)
+                ModelState.AddModelError(string.Empty, "No active Proxmox cluster tenant is assigned to your account.");
             model.Plans = await _db.VmPlans.Where(p => p.IsActive).OrderBy(p => p.SortOrder).ToListAsync();
-            model.Templates = await _db.OsTemplates.Where(t => t.IsActive).OrderBy(t => t.SortOrder).ToListAsync();
+            model.Templates = await _db.OsTemplates.Where(t => t.IsActive && t.ProxmoxClusterId == clusterId).OrderBy(t => t.SortOrder).ToListAsync();
             model.UserBalance = await _wallet.GetBalanceAsync(UserId);
             return View(model);
         }
 
         var result = await _vmService.DeployVmAsync(UserId, new VmDeployRequest
         {
+            ClusterId = activeCluster.Id,
             VmPlanId = model.VmPlanId,
             OsTemplateId = model.OsTemplateId,
             Hostname = model.Hostname,
@@ -105,7 +124,7 @@ public class VmController : Controller
         {
             ModelState.AddModelError(string.Empty, result.Error!);
             model.Plans = await _db.VmPlans.Where(p => p.IsActive).OrderBy(p => p.SortOrder).ToListAsync();
-            model.Templates = await _db.OsTemplates.Where(t => t.IsActive).OrderBy(t => t.SortOrder).ToListAsync();
+            model.Templates = await _db.OsTemplates.Where(t => t.IsActive && t.ProxmoxClusterId == clusterId).OrderBy(t => t.SortOrder).ToListAsync();
             model.UserBalance = await _wallet.GetBalanceAsync(UserId);
             return View(model);
         }
@@ -116,6 +135,9 @@ public class VmController : Controller
 
     public async Task<IActionResult> Details(int id)
     {
+        var activeCluster = await _tenantContext.GetActiveClusterAsync(User);
+        if (activeCluster == null) return NotFound();
+
         var vm = await _db.VirtualMachines
             .Include(v => v.User)
             .Include(v => v.VmPlan)
@@ -123,7 +145,9 @@ public class VmController : Controller
             .Include(v => v.AssignedIp)
             .Include(v => v.ProxmoxNode)
             .Include(v => v.Shares).ThenInclude(s => s.SharedWithUser)
-            .FirstOrDefaultAsync(v => v.Id == id && (IsAdmin || v.UserId == UserId || v.Shares.Any(s => s.SharedWithUserId == UserId)));
+            .FirstOrDefaultAsync(v => v.Id == id &&
+                v.ProxmoxNode.ProxmoxClusterId == activeCluster.Id &&
+                (IsAdmin || v.UserId == UserId || v.Shares.Any(s => s.SharedWithUserId == UserId)));
 
         if (vm == null) return NotFound();
 
@@ -136,7 +160,10 @@ public class VmController : Controller
             IsOwnerOrAdmin = isOwnerOrAdmin,
             MySharePermission = myShare?.Permission,
             Shares = vm.Shares.OrderBy(s => s.SharedAt).ToList(),
-            Templates = await _db.OsTemplates.Where(t => t.IsActive).OrderBy(t => t.SortOrder).ToListAsync(),
+            Templates = await _db.OsTemplates
+                .Where(t => t.IsActive && t.ProxmoxClusterId == activeCluster.Id)
+                .OrderBy(t => t.SortOrder)
+                .ToListAsync(),
             RecentJobs = await _db.ProvisioningJobs
                 .Where(j => j.VirtualMachineId == vm.Id)
                 .OrderByDescending(j => j.CreatedAt)
@@ -177,18 +204,24 @@ public class VmController : Controller
     public async Task<IActionResult> Stats(int id)
     {
         var vm = await _db.VirtualMachines
+            .Include(v => v.ProxmoxNode)
             .Include(v => v.AssignedIp)
             .Include(v => v.Shares)
             .FirstOrDefaultAsync(v => v.Id == id && (IsAdmin || v.UserId == UserId || v.Shares.Any(s => s.SharedWithUserId == UserId)));
 
         if (vm == null) return NotFound();
 
-        if (vm.ProxmoxVmId == null || vm.Status is VmStatus.Pending or VmStatus.Provisioning or VmStatus.Rebuilding or VmStatus.Deleting or VmStatus.Deleted)
+        var isProvisioned = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV
+            ? !string.IsNullOrWhiteSpace(vm.ExternalVmId)
+            : vm.ProxmoxVmId.HasValue;
+
+        if (!isProvisioned || vm.Status is VmStatus.Pending or VmStatus.Provisioning or VmStatus.Rebuilding or VmStatus.Deleting or VmStatus.Deleted)
         {
             return Json(new
             {
                 dbStatus = vm.Status.ToString(),
                 proxmoxVmId = vm.ProxmoxVmId,
+                externalVmId = vm.ExternalVmId,
                 ipAddress = vm.AssignedIp?.Address,
                 lastError = vm.LastError,
                 stats = (object?)null
@@ -200,11 +233,48 @@ public class VmController : Controller
         {
             dbStatus = vm.Status.ToString(),
             proxmoxVmId = vm.ProxmoxVmId,
+            externalVmId = vm.ExternalVmId,
             ipAddress = vm.AssignedIp?.Address,
             lastError = vm.LastError,
             stats = statsResult.Success ? statsResult.Data : null,
             statsError = statsResult.Error
         });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> DownloadRdp(int id, string mode = "vmconnect")
+    {
+        var activeCluster = await _tenantContext.GetActiveClusterAsync(User);
+        if (activeCluster == null) return NotFound();
+
+        var vm = await _db.VirtualMachines
+            .Include(v => v.ProxmoxNode)
+            .Include(v => v.AssignedIp)
+            .Include(v => v.Shares)
+            .FirstOrDefaultAsync(v => v.Id == id &&
+                v.ProxmoxNode.ProxmoxClusterId == activeCluster.Id &&
+                (IsAdmin || v.UserId == UserId || v.Shares.Any(s => s.SharedWithUserId == UserId && s.Permission != VmSharePermission.Viewer)));
+
+        if (vm == null) return NotFound();
+
+        string rdp;
+        string fileName;
+        if (mode.Equals("guest", StringComparison.OrdinalIgnoreCase))
+        {
+            var ip = vm.AssignedIp?.Address ?? vm.Hostname;
+            rdp = $"full address:s:{ip}\r\nusername:s:{vm.RootUsername}\r\nprompt for credentials:i:1\r\nadministrative session:i:1\r\n";
+            fileName = $"{vm.Hostname}-rdp.rdp";
+        }
+        else
+        {
+            var host = vm.ProxmoxNode.Host.Replace("https://", "", StringComparison.OrdinalIgnoreCase)
+                .Replace("http://", "", StringComparison.OrdinalIgnoreCase)
+                .Split(':')[0];
+            rdp = $"full address:s:{host}\r\nserver port:i:2179\r\nvmconnect:i:1\r\npcb:s:{vm.ExternalVmId}\r\nnegotiate security layer:i:0\r\nauthentication level:i:0\r\n";
+            fileName = $"{vm.Hostname}-vmconnect.rdp";
+        }
+
+        return File(System.Text.Encoding.UTF8.GetBytes(rdp), "application/x-rdp", fileName);
     }
 
     [HttpPost]

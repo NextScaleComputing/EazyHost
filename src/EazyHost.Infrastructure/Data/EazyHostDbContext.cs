@@ -10,6 +10,8 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
     {
     }
 
+    public DbSet<ProxmoxCluster> ProxmoxClusters => Set<ProxmoxCluster>();
+    public DbSet<ClusterUserAccess> ClusterUserAccesses => Set<ClusterUserAccess>();
     public DbSet<ProxmoxNode> ProxmoxNodes => Set<ProxmoxNode>();
     public DbSet<OsTemplate> OsTemplates => Set<OsTemplate>();
     public DbSet<VmPlan> VmPlans => Set<VmPlan>();
@@ -30,6 +32,30 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
             e.Property(u => u.CreditBalance).HasPrecision(18, 2);
         });
 
+        builder.Entity<ProxmoxCluster>(e =>
+        {
+            e.Property(c => c.Name).HasMaxLength(100).IsRequired();
+            e.Property(c => c.Slug).HasMaxLength(100).IsRequired();
+            e.HasIndex(c => c.Slug).IsUnique();
+            e.Property(c => c.Location).HasMaxLength(120);
+            e.Property(c => c.Description).HasMaxLength(500);
+        });
+
+        builder.Entity<ClusterUserAccess>(e =>
+        {
+            e.HasIndex(a => new { a.ProxmoxClusterId, a.UserId }).IsUnique();
+
+            e.HasOne(a => a.ProxmoxCluster)
+                .WithMany(c => c.UserAccesses)
+                .HasForeignKey(a => a.ProxmoxClusterId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            e.HasOne(a => a.User)
+                .WithMany()
+                .HasForeignKey(a => a.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
         builder.Entity<ProxmoxNode>(e =>
         {
             e.Property(n => n.Name).HasMaxLength(100).IsRequired();
@@ -41,15 +67,26 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
             e.Property(n => n.ApiTokenSecret).HasMaxLength(255);
             e.Property(n => n.StoragePool).HasMaxLength(100);
             e.Property(n => n.BridgeName).HasMaxLength(64);
+
+            e.HasOne(n => n.ProxmoxCluster)
+                .WithMany(c => c.Nodes)
+                .HasForeignKey(n => n.ProxmoxClusterId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         builder.Entity<OsTemplate>(e =>
         {
             e.Property(t => t.Name).HasMaxLength(100).IsRequired();
             e.Property(t => t.Slug).HasMaxLength(100).IsRequired();
-            e.HasIndex(t => t.Slug).IsUnique();
+            e.HasIndex(t => new { t.ProxmoxClusterId, t.Slug }).IsUnique();
             e.Property(t => t.DefaultUsername).HasMaxLength(64);
+            e.Property(t => t.TemplatePath).HasMaxLength(500);
             e.Property(t => t.IconKey).HasMaxLength(64);
+
+            e.HasOne(t => t.ProxmoxCluster)
+                .WithMany(c => c.OsTemplates)
+                .HasForeignKey(t => t.ProxmoxClusterId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<VmPlan>(e =>
@@ -64,7 +101,7 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
         {
             e.Property(ip => ip.Address).HasMaxLength(45).IsRequired();
             e.Property(ip => ip.Gateway).HasMaxLength(45).IsRequired();
-            e.HasIndex(ip => ip.Address).IsUnique();
+            e.HasIndex(ip => new { ip.ProxmoxNodeId, ip.Address }).IsUnique();
 
             e.HasOne(ip => ip.ProxmoxNode)
                 .WithMany(n => n.IpAddresses)
@@ -80,6 +117,7 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<VirtualMachine>(e =>
         {
             e.Property(vm => vm.Hostname).HasMaxLength(128).IsRequired();
+            e.Property(vm => vm.ExternalVmId).HasMaxLength(100);
             e.Property(vm => vm.RootUsername).HasMaxLength(64);
             e.Property(vm => vm.LastError).HasMaxLength(1000);
 

@@ -18,6 +18,7 @@ public class VirtualMachine
     public OsTemplate OsTemplate { get; set; } = null!;
 
     public int? ProxmoxVmId { get; set; }
+    public string? ExternalVmId { get; set; }
     public string Hostname { get; set; } = string.Empty;
     public VmStatus Status { get; set; } = VmStatus.Pending;
     public string RootUsername { get; set; } = "root";

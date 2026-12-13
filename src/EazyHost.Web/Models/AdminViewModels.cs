@@ -28,6 +28,7 @@ public class AdminUserRow
     public string FullName { get; set; } = string.Empty;
     public string Role { get; set; } = "User";
     public int VmCount { get; set; }
+    public bool HasActiveClusterAccess { get; set; }
     public DateTime CreatedAt { get; set; }
 }
 

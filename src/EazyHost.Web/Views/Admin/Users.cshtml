@@ -29,8 +29,10 @@
                         <th class="px-4 py-2.5 text-left">Name</th>
                         <th class="px-4 py-2.5 text-left">Email</th>
                         <th class="px-4 py-2.5 text-left">Role</th>
+                        <th class="px-4 py-2.5 text-left">Cluster access</th>
                         <th class="px-4 py-2.5 text-left">Owned VMs</th>
                         <th class="px-4 py-2.5 text-left">Created</th>
+                        <th class="px-4 py-2.5 text-right">Action</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 bg-white">
@@ -44,8 +46,33 @@
                                     @u.Role
                                 </span>
                             </td>
+                            <td class="px-4 py-2.5 whitespace-nowrap">
+                                @if (u.Role == "Admin")
+                                {
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">All clusters</span>
+                                }
+                                else if (u.HasActiveClusterAccess)
+                                {
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Assigned</span>
+                                }
+                                else
+                                {
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200">No access</span>
+                                }
+                            </td>
                             <td class="px-4 py-2.5 font-semibold text-slate-700 tabular-nums whitespace-nowrap">@u.VmCount</td>
                             <td class="px-4 py-2.5 font-mono text-slate-500 tabular-nums whitespace-nowrap">@u.CreatedAt.ToString("yyyy-MM-dd")</td>
+                            <td class="px-4 py-2.5 text-right whitespace-nowrap">
+                                @if (u.Role != "Admin")
+                                {
+                                    <form asp-action="ToggleUserClusterAccess" method="post" class="inline">
+                                        <input type="hidden" name="userId" value="@u.Id" />
+                                        <button type="submit" class="text-xs font-semibold @(u.HasActiveClusterAccess ? "text-rose-600 hover:text-rose-800" : "text-blue-600 hover:text-blue-800") hover:underline cursor-pointer">
+                                            @(u.HasActiveClusterAccess ? "Revoke access" : "Grant access")
+                                        </button>
+                                    </form>
+                                }
+                            </td>
                         </tr>
                     }
                 </tbody>

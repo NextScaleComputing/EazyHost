@@ -1,8 +1,13 @@
+using EazyHost.Core.Enums;
+
 namespace EazyHost.Core.Entities;
 
 public class ProxmoxNode
 {
     public int Id { get; set; }
+    public int? ProxmoxClusterId { get; set; }
+    public ProxmoxCluster? ProxmoxCluster { get; set; }
+    public HypervisorType HypervisorType { get; set; } = HypervisorType.Proxmox;
     public string Name { get; set; } = string.Empty;
     public string Host { get; set; } = string.Empty;
     public int Port { get; set; } = 8006;

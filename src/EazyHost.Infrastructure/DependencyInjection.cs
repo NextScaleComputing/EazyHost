@@ -34,6 +34,7 @@ public static class DependencyInjection
         else
             services.AddScoped<IProxmoxService, ProxmoxApiService>();
 
+        services.AddScoped<IHyperVService, HyperVApiService>();
         services.AddScoped<IWalletService, WalletService>();
         services.AddScoped<IIpamService, IpamService>();
         services.AddScoped<IVmService, VmService>();

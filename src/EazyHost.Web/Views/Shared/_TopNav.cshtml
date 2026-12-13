@@ -1,10 +1,15 @@
 @using EazyHost.Core.Entities
+@using EazyHost.Web.Services
 @using Microsoft.AspNetCore.Identity
 @inject UserManager<ApplicationUser> UserManager
 @inject IConfiguration Configuration
+@inject ITenantContext TenantContext
 @{
     var currentUser = await UserManager.GetUserAsync(User);
     var isMockMode = Configuration.GetValue<bool>("Proxmox:UseMockProxmox", true);
+    var availableClusters = await TenantContext.GetAvailableClustersAsync(User);
+    var activeCluster = await TenantContext.GetActiveClusterAsync(User);
+    var currentPath = Context.Request.Path + Context.Request.QueryString;
     var currentController = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
 
     var isCompute = currentController.Equals("Vm", StringComparison.OrdinalIgnoreCase);
@@ -54,34 +59,96 @@
         </a>
     </div>
 
-    <!-- Right Split: Navigation (Left) + Action Menu (Right) -->
+    <!-- Right Split: Navigation + Tenant Switcher (Left) | Action Menu (Right) -->
     <div class="flex-1 h-full px-4 sm:px-6 flex items-center justify-between gap-4 min-w-0">
-        <!-- Workspace Navigation -->
-        <nav class="flex items-center gap-1" aria-label="Workspace sections">
-            <a asp-controller="Vm" asp-action="Index"
-               class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-colors duration-150 cursor-pointer @TopNavClass(isCompute)">
-                <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="2" y="3" width="20" height="14" rx="2" />
-                    <line x1="8" y1="21" x2="16" y2="21" />
-                    <line x1="12" y1="17" x2="12" y2="21" />
-                </svg>
-                <span>Compute</span>
-            </a>
-
-            @if (User.IsInRole("Admin"))
-            {
-                <a asp-controller="Admin" asp-action="Index"
-                   class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-colors duration-150 cursor-pointer @TopNavClass(isInfra)">
-                    <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="2" y="2" width="20" height="8" rx="2" />
-                        <rect x="2" y="14" width="20" height="8" rx="2" />
-                        <line x1="6" y1="6" x2="6.01" y2="6" />
-                        <line x1="6" y1="18" x2="6.01" y2="18" />
+        <!-- Tenant Switcher + Workspace Navigation -->
+        <div class="flex items-center gap-3 min-w-0">
+            <!-- Tenant / Cluster Switcher -->
+            <div class="relative" x-data="{ open: false }" @@click.outside="open = false" @@keydown.escape.window="open = false">
+                <button type="button" @@click="open = !open"
+                        class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-slate-100 text-xs font-semibold text-slate-800 transition-colors duration-150 cursor-pointer max-w-[180px] sm:max-w-[220px]"
+                        aria-label="Switch cluster tenant" :aria-expanded="open">
+                    <span class="w-2 h-2 rounded-full bg-blue-600 shrink-0"></span>
+                    <span class="truncate">@(activeCluster?.Name ?? "No Cluster")</span>
+                    <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="6 9 12 15 18 9" />
                     </svg>
-                    <span>Infrastructure</span>
+                </button>
+
+                <div x-show="open" x-cloak x-transition.origin.top.left
+                     class="absolute left-0 mt-1.5 w-64 bg-white rounded-xl border border-slate-200 shadow-lg py-1.5 z-50 text-xs">
+                    <div class="px-3 py-1.5 text-[11px] font-semibold text-slate-400">Proxmox Cluster Tenant</div>
+                    @if (!availableClusters.Any())
+                    {
+                        <div class="px-3 py-2 text-slate-500">No clusters assigned.</div>
+                    }
+                    else
+                    {
+                        @foreach (var cluster in availableClusters)
+                        {
+                            var isSelected = activeCluster?.Id == cluster.Id;
+                            <form asp-controller="Tenant" asp-action="Switch" method="post">
+                                <input type="hidden" name="clusterId" value="@cluster.Id" />
+                                <input type="hidden" name="returnUrl" value="@currentPath" />
+                                <button type="submit"
+                                        class="w-full flex items-center justify-between gap-2 px-3 py-2 text-left transition-colors duration-150 cursor-pointer @(isSelected ? "bg-blue-50 text-blue-700 font-semibold" : "text-slate-700 hover:bg-slate-50")">
+                                    <div class="min-w-0">
+                                        <div class="truncate">@cluster.Name</div>
+                                        @if (!string.IsNullOrWhiteSpace(cluster.Location))
+                                        {
+                                            <div class="text-[10px] font-normal text-slate-400 truncate">@cluster.Location</div>
+                                        }
+                                    </div>
+                                    @if (isSelected)
+                                    {
+                                        <svg class="w-3.5 h-3.5 text-blue-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <polyline points="20 6 9 17 4 12" />
+                                        </svg>
+                                    }
+                                </button>
+                            </form>
+                        }
+                    }
+                    @if (User.IsInRole("Admin"))
+                    {
+                        <div class="my-1 border-t border-slate-100"></div>
+                        <a asp-controller="Admin" asp-action="Clusters" class="flex items-center gap-1.5 px-3 py-1.5 text-blue-600 hover:bg-blue-50 font-semibold cursor-pointer">
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                            Manage Clusters
+                        </a>
+                    }
+                </div>
+            </div>
+
+            <span class="hidden sm:block h-4 w-px bg-slate-200"></span>
+
+            <!-- Workspace Navigation -->
+            <nav class="flex items-center gap-1" aria-label="Workspace sections">
+                <a asp-controller="Vm" asp-action="Index"
+                   class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-colors duration-150 cursor-pointer @TopNavClass(isCompute)">
+                    <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="2" y="3" width="20" height="14" rx="2" />
+                        <line x1="8" y1="21" x2="16" y2="21" />
+                        <line x1="12" y1="17" x2="12" y2="21" />
+                    </svg>
+                    <span>Compute</span>
                 </a>
-            }
-        </nav>
+
+                @if (User.IsInRole("Admin"))
+                {
+                    <a asp-controller="Admin" asp-action="Index"
+                       class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-colors duration-150 cursor-pointer @TopNavClass(isInfra)">
+                        <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="2" y="2" width="20" height="8" rx="2" />
+                            <rect x="2" y="14" width="20" height="8" rx="2" />
+                            <line x1="6" y1="6" x2="6.01" y2="6" />
+                            <line x1="6" y1="18" x2="6.01" y2="18" />
+                        </svg>
+                        <span>Infrastructure</span>
+                    </a>
+                }
+            </nav>
+        </div>
 
         <!-- Right Action Menu -->
         <div class="flex items-center gap-2 shrink-0">

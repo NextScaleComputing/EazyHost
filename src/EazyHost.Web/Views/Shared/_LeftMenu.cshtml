@@ -67,6 +67,7 @@
         else if (User.IsInRole("Admin"))
         {
             var overviewActive = IsActive("Admin", "Index");
+            var clustersActive = IsActive("Admin", "Clusters");
             var nodesActive = IsActive("Admin", "Nodes", "NodeDetails");
             var ipActive = IsActive("Admin", "IpPool");
             var plansActive = IsActive("Admin", "Plans");
@@ -83,6 +84,17 @@
                     <rect x="14" y="14" width="7" height="7" rx="1" />
                 </svg>
                 <span x-show="!sidebarCollapsed" class="truncate">Overview</span>
+            </a>
+
+            <a asp-controller="Admin" asp-action="Clusters" title="Clusters (Tenants)"
+               :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : 'px-2.5'"
+               class="group flex items-center gap-2.5 py-2 rounded-lg text-[13px] transition-colors duration-150 cursor-pointer @ItemClass(clustersActive)">
+                <svg class="w-4 h-4 shrink-0 @IconClass(clustersActive)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <ellipse cx="12" cy="5" rx="9" ry="3" />
+                    <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
+                    <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+                </svg>
+                <span x-show="!sidebarCollapsed" class="truncate">Clusters</span>
             </a>
 
             <a asp-controller="Admin" asp-action="Nodes" title="Proxmox Nodes"

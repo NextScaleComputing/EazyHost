@@ -42,17 +42,38 @@
             </div>
         </div>
 
-        @if (vm.ProxmoxVmId.HasValue && canPower)
+        @{
+            var isHyperV = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV;
+            var isProvisioned = isHyperV ? !string.IsNullOrWhiteSpace(vm.ExternalVmId) : vm.ProxmoxVmId.HasValue;
+        }
+        @if (isProvisioned && canPower)
         {
             <div class="flex flex-wrap items-center gap-2 shrink-0">
-                <a asp-action="Console" asp-route-id="@vm.Id" target="_blank"
-                   class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors duration-150 cursor-pointer">
-                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <polyline points="4 17 10 11 4 5" />
-                        <line x1="12" y1="19" x2="20" y2="19" />
-                    </svg>
-                    Web Console
-                </a>
+                @if (isHyperV)
+                {
+                    <a asp-action="DownloadRdp" asp-route-id="@vm.Id" asp-route-mode="vmconnect"
+                       class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors duration-150 cursor-pointer">
+                        VMConnect (.rdp)
+                    </a>
+                    @if (vm.AssignedIp != null)
+                    {
+                        <a asp-action="DownloadRdp" asp-route-id="@vm.Id" asp-route-mode="guest"
+                           class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors duration-150 cursor-pointer">
+                            Guest RDP
+                        </a>
+                    }
+                }
+                else
+                {
+                    <a asp-action="Console" asp-route-id="@vm.Id" target="_blank"
+                       class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors duration-150 cursor-pointer">
+                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="4 17 10 11 4 5" />
+                            <line x1="12" y1="19" x2="20" y2="19" />
+                        </svg>
+                        Web Console
+                    </a>
+                }
 
                 <div class="inline-flex items-center rounded-lg border border-slate-200 bg-white divide-x divide-slate-200 overflow-hidden">
                     <form asp-action="Power" method="post" class="inline">
@@ -124,8 +145,8 @@
                     <strong class="mt-0.5 block font-mono font-semibold text-slate-900">@vm.ProxmoxNode.NodeName</strong>
                 </div>
                 <div class="rounded-lg border border-slate-200 px-3 py-2.5">
-                    <span class="text-[11px] text-slate-500 block">Proxmox VMID</span>
-                    <strong id="stat-vmid" class="mt-0.5 block font-mono font-semibold text-slate-900 tabular-nums">@(vm.ProxmoxVmId?.ToString() ?? "Pending")</strong>
+                    <span class="text-[11px] text-slate-500 block">@(vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV ? "Hyper-V GUID" : "Proxmox VMID")</span>
+                    <strong id="stat-vmid" class="mt-0.5 block font-mono font-semibold text-slate-900 tabular-nums truncate" title="@(vm.ExternalVmId ?? vm.ProxmoxVmId?.ToString())">@(vm.ProxmoxVmId?.ToString() ?? vm.ExternalVmId ?? "Pending")</strong>
                 </div>
                 <div class="rounded-lg border border-slate-200 px-3 py-2.5">
                     <span class="text-[11px] text-slate-500 block">Network in</span>

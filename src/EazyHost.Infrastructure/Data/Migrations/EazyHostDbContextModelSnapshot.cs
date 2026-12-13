@@ -98,6 +98,34 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("EazyHost.Core.Entities.ClusterUserAccess", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("ProxmoxClusterId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("varchar(255)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("ProxmoxClusterId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("ClusterUserAccesses");
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.IpAddress", b =>
                 {
                     b.Property<int>("Id")
@@ -133,12 +161,10 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Address")
+                    b.HasIndex("VirtualMachineId")
                         .IsUnique();
 
-                    b.HasIndex("ProxmoxNodeId");
-
-                    b.HasIndex("VirtualMachineId")
+                    b.HasIndex("ProxmoxNodeId", "Address")
                         .IsUnique();
 
                     b.ToTable("IpAddresses");
@@ -221,6 +247,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
 
+                    b.Property<int?>("ProxmoxClusterId")
+                        .HasColumnType("int");
+
                     b.Property<int>("ProxmoxTemplateVmId")
                         .HasColumnType("int");
 
@@ -232,9 +261,13 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Property<int>("SortOrder")
                         .HasColumnType("int");
 
+                    b.Property<string>("TemplatePath")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("Slug")
+                    b.HasIndex("ProxmoxClusterId", "Slug")
                         .IsUnique();
 
                     b.ToTable("OsTemplates");
@@ -287,6 +320,49 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.ToTable("ProvisioningJobs");
                 });
 
+            modelBuilder.Entity("EazyHost.Core.Entities.ProxmoxCluster", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<int>("HypervisorType")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.ToTable("ProxmoxClusters");
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.ProxmoxNode", b =>
                 {
                     b.Property<int>("Id")
@@ -316,6 +392,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("varchar(255)");
 
+                    b.Property<int>("HypervisorType")
+                        .HasColumnType("int");
+
                     b.Property<bool>("IgnoreSslErrors")
                         .HasColumnType("tinyint(1)");
 
@@ -339,6 +418,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Property<int>("Port")
                         .HasColumnType("int");
 
+                    b.Property<int?>("ProxmoxClusterId")
+                        .HasColumnType("int");
+
                     b.Property<string>("StoragePool")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -356,6 +438,8 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ProxmoxClusterId");
+
                     b.ToTable("ProxmoxNodes");
                 });
 
@@ -369,6 +453,10 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
+
+                    b.Property<string>("ExternalVmId")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
 
                     b.Property<string>("Hostname")
                         .IsRequired()
@@ -681,6 +769,25 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("EazyHost.Core.Entities.ClusterUserAccess", b =>
+                {
+                    b.HasOne("EazyHost.Core.Entities.ProxmoxCluster", "ProxmoxCluster")
+                        .WithMany("UserAccesses")
+                        .HasForeignKey("ProxmoxClusterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EazyHost.Core.Entities.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ProxmoxCluster");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.IpAddress", b =>
                 {
                     b.HasOne("EazyHost.Core.Entities.ProxmoxNode", "ProxmoxNode")
@@ -725,6 +832,16 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Navigation("VmPlan");
                 });
 
+            modelBuilder.Entity("EazyHost.Core.Entities.OsTemplate", b =>
+                {
+                    b.HasOne("EazyHost.Core.Entities.ProxmoxCluster", "ProxmoxCluster")
+                        .WithMany("OsTemplates")
+                        .HasForeignKey("ProxmoxClusterId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("ProxmoxCluster");
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.ProvisioningJob", b =>
                 {
                     b.HasOne("EazyHost.Core.Entities.VirtualMachine", "VirtualMachine")
@@ -734,6 +851,16 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("VirtualMachine");
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.ProxmoxNode", b =>
+                {
+                    b.HasOne("EazyHost.Core.Entities.ProxmoxCluster", "ProxmoxCluster")
+                        .WithMany("Nodes")
+                        .HasForeignKey("ProxmoxClusterId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ProxmoxCluster");
                 });
 
             modelBuilder.Entity("EazyHost.Core.Entities.VirtualMachine", b =>
@@ -859,6 +986,15 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Navigation("VirtualMachines");
 
                     b.Navigation("WalletTransactions");
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.ProxmoxCluster", b =>
+                {
+                    b.Navigation("Nodes");
+
+                    b.Navigation("OsTemplates");
+
+                    b.Navigation("UserAccesses");
                 });
 
             modelBuilder.Entity("EazyHost.Core.Entities.ProxmoxNode", b =>

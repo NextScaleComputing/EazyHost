@@ -156,7 +156,7 @@
                                 data-search="@searchText"
                                 data-status="@vm.Status.ToString().ToLowerInvariant()">
                                 <td class="px-4 py-2.5 font-mono font-medium text-slate-600 tabular-nums whitespace-nowrap">
-                                    @(vm.ProxmoxVmId?.ToString() ?? "—")
+                                    @(vm.ProxmoxVmId?.ToString() ?? (vm.ExternalVmId != null ? vm.ExternalVmId[..Math.Min(8, vm.ExternalVmId.Length)] : "—"))
                                 </td>
                                 <td class="px-4 py-2.5 whitespace-nowrap">
                                     <div class="flex items-center gap-2">
@@ -195,7 +195,14 @@
                                 </td>
                                 <td class="px-4 py-2.5 text-right whitespace-nowrap">
                                     <div class="inline-flex items-center gap-1.5">
-                                        @if (vm.ProxmoxVmId.HasValue && vm.Status == VmStatus.Running)
+                                        @if (vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV && !string.IsNullOrWhiteSpace(vm.ExternalVmId) && vm.Status == VmStatus.Running)
+                                        {
+                                            <a asp-action="DownloadRdp" asp-route-id="@vm.Id" asp-route-mode="vmconnect"
+                                               class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium transition-colors duration-150 cursor-pointer">
+                                                RDP
+                                            </a>
+                                        }
+                                        else if (vm.ProxmoxVmId.HasValue && vm.Status == VmStatus.Running)
                                         {
                                             <a asp-action="Console" asp-route-id="@vm.Id" target="_blank"
                                                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium transition-colors duration-150 cursor-pointer">
@@ -224,7 +231,7 @@
                                 data-search="@searchText"
                                 data-status="@vm.Status.ToString().ToLowerInvariant()">
                                 <td class="px-4 py-2.5 font-mono font-medium text-slate-600 tabular-nums whitespace-nowrap">
-                                    @(vm.ProxmoxVmId?.ToString() ?? "—")
+                                    @(vm.ProxmoxVmId?.ToString() ?? (vm.ExternalVmId != null ? vm.ExternalVmId[..Math.Min(8, vm.ExternalVmId.Length)] : "—"))
                                 </td>
                                 <td class="px-4 py-2.5 whitespace-nowrap">
                                     <div class="flex items-center gap-2">

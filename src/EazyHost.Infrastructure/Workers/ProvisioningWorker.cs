@@ -50,6 +50,7 @@ public class ProvisioningWorker : BackgroundService
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<EazyHostDbContext>();
         var proxmox = scope.ServiceProvider.GetRequiredService<IProxmoxService>();
+        var hyperV = scope.ServiceProvider.GetRequiredService<IHyperVService>();
         var ipam = scope.ServiceProvider.GetRequiredService<IIpamService>();
 
         var job = await db.ProvisioningJobs
@@ -78,13 +79,13 @@ public class ProvisioningWorker : BackgroundService
             switch (job.JobType)
             {
                 case ProvisioningJobType.Provision:
-                    await RunProvisionAsync(db, proxmox, job, vm, payload, ct);
+                    await RunProvisionAsync(db, proxmox, hyperV, job, vm, payload, ct);
                     break;
                 case ProvisioningJobType.Rebuild:
-                    await RunRebuildAsync(db, proxmox, job, vm, payload, ct);
+                    await RunRebuildAsync(db, proxmox, hyperV, job, vm, payload, ct);
                     break;
                 case ProvisioningJobType.Delete:
-                    await RunDeleteAsync(db, proxmox, ipam, job, vm, ct);
+                    await RunDeleteAsync(db, proxmox, hyperV, ipam, job, vm, ct);
                     break;
             }
 
@@ -111,6 +112,7 @@ public class ProvisioningWorker : BackgroundService
     private static async Task RunProvisionAsync(
         EazyHostDbContext db,
         IProxmoxService proxmox,
+        IHyperVService hyperV,
         ProvisioningJob job,
         VirtualMachine vm,
         ProvisioningPayload payload,
@@ -120,6 +122,38 @@ public class ProvisioningWorker : BackgroundService
         vm.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
 
+        var ipCidr = vm.AssignedIp != null
+            ? $"{vm.AssignedIp.Address}/{vm.AssignedIp.CidrPrefix}"
+            : "dhcp";
+        var gateway = vm.AssignedIp?.Gateway ?? string.Empty;
+
+        if (vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV)
+        {
+            var res = await hyperV.ProvisionVmAsync(vm.ProxmoxNode, new HyperVProvisionRequest
+            {
+                Hostname = vm.Hostname,
+                TemplateVhdxPath = vm.OsTemplate.TemplatePath ?? string.Empty,
+                StorageRootPath = vm.ProxmoxNode.StoragePool,
+                SwitchName = vm.ProxmoxNode.BridgeName,
+                CpuCores = vm.VmPlan.CpuCores,
+                MemoryMb = vm.VmPlan.MemoryMb,
+                DiskGb = vm.VmPlan.DiskGb,
+                IpCidr = ipCidr,
+                Gateway = gateway,
+                RootUsername = vm.RootUsername,
+                RootPassword = payload.RootPassword,
+                SshPublicKey = payload.SshPublicKey
+            }, ct);
+
+            vm.ExternalVmId = res.VmGuid;
+            job.ProxmoxUpid = $"hyperv:{res.VmGuid}";
+            vm.Status = VmStatus.Running;
+            vm.LastError = null;
+            vm.UpdatedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
         var newVmId = await proxmox.GetNextAvailableVmIdAsync(vm.ProxmoxNode, ct);
         vm.ProxmoxVmId = newVmId;
         await db.SaveChangesAsync(ct);
@@ -128,11 +162,6 @@ public class ProvisioningWorker : BackgroundService
         job.ProxmoxUpid = cloneUpid;
         await db.SaveChangesAsync(ct);
         await proxmox.WaitForTaskAsync(vm.ProxmoxNode, cloneUpid, ct);
-
-        var ipCidr = vm.AssignedIp != null
-            ? $"{vm.AssignedIp.Address}/{vm.AssignedIp.CidrPrefix}"
-            : "dhcp";
-        var gateway = vm.AssignedIp?.Gateway ?? string.Empty;
 
         await proxmox.ConfigureVmAsync(
             vm.ProxmoxNode,
@@ -160,11 +189,22 @@ public class ProvisioningWorker : BackgroundService
     private static async Task RunRebuildAsync(
         EazyHostDbContext db,
         IProxmoxService proxmox,
+        IHyperVService hyperV,
         ProvisioningJob job,
         VirtualMachine vm,
         ProvisioningPayload payload,
         CancellationToken ct)
     {
+        if (vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV)
+        {
+            if (!string.IsNullOrWhiteSpace(vm.ExternalVmId))
+            {
+                try { await hyperV.DeleteVmAsync(vm.ProxmoxNode, vm.ExternalVmId, ct); } catch { }
+            }
+            await RunProvisionAsync(db, proxmox, hyperV, job, vm, payload, ct);
+            return;
+        }
+
         if (vm.ProxmoxVmId.HasValue)
         {
             try
@@ -181,18 +221,28 @@ public class ProvisioningWorker : BackgroundService
             await proxmox.WaitForTaskAsync(vm.ProxmoxNode, delUpid, ct);
         }
 
-        await RunProvisionAsync(db, proxmox, job, vm, payload, ct);
+        await RunProvisionAsync(db, proxmox, hyperV, job, vm, payload, ct);
     }
 
     private static async Task RunDeleteAsync(
         EazyHostDbContext db,
         IProxmoxService proxmox,
+        IHyperVService hyperV,
         IIpamService ipam,
         ProvisioningJob job,
         VirtualMachine vm,
         CancellationToken ct)
     {
-        if (vm.ProxmoxVmId.HasValue)
+        if (vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV)
+        {
+            if (!string.IsNullOrWhiteSpace(vm.ExternalVmId))
+            {
+                await hyperV.DeleteVmAsync(vm.ProxmoxNode, vm.ExternalVmId, ct);
+                job.ProxmoxUpid = $"hyperv:delete:{vm.ExternalVmId}";
+                await db.SaveChangesAsync(ct);
+            }
+        }
+        else if (vm.ProxmoxVmId.HasValue)
         {
             try
             {

@@ -111,6 +111,22 @@ public static class DbSeeder
             await db.SaveChangesAsync();
         }
 
+        // 3b. Ensure Default Proxmox Cluster (Tenant) exists
+        var defaultCluster = await db.ProxmoxClusters.OrderBy(c => c.Id).FirstOrDefaultAsync();
+        if (defaultCluster == null)
+        {
+            defaultCluster = new ProxmoxCluster
+            {
+                Name = "Primary Cluster",
+                Slug = "primary",
+                Location = "Default",
+                Description = "Default Proxmox VE cluster tenant",
+                IsActive = true
+            };
+            db.ProxmoxClusters.Add(defaultCluster);
+            await db.SaveChangesAsync();
+        }
+
         // 4. Seed Default OS Templates (Cloud-Init KVM templates)
         if (!await db.OsTemplates.AnyAsync())
         {
@@ -223,6 +239,21 @@ public static class DbSeeder
                 IsActive = true
             };
             db.ProxmoxNodes.Add(node);
+            await db.SaveChangesAsync();
+        }
+
+        // Attach any unassigned templates/nodes to the default cluster
+        var unassignedTemplates = await db.OsTemplates.Where(t => t.ProxmoxClusterId == null).ToListAsync();
+        if (unassignedTemplates.Any())
+        {
+            foreach (var t in unassignedTemplates) t.ProxmoxClusterId = defaultCluster.Id;
+            await db.SaveChangesAsync();
+        }
+
+        var unassignedNodes = await db.ProxmoxNodes.Where(n => n.ProxmoxClusterId == null).ToListAsync();
+        if (unassignedNodes.Any())
+        {
+            foreach (var n in unassignedNodes) n.ProxmoxClusterId = defaultCluster.Id;
             await db.SaveChangesAsync();
         }
 
