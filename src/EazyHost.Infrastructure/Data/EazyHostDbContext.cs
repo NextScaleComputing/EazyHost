@@ -14,6 +14,7 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<ClusterUserAccess> ClusterUserAccesses => Set<ClusterUserAccess>();
     public DbSet<ProxmoxNode> ProxmoxNodes => Set<ProxmoxNode>();
     public DbSet<OsTemplate> OsTemplates => Set<OsTemplate>();
+    public DbSet<OsTemplateNodeReplica> OsTemplateNodeReplicas => Set<OsTemplateNodeReplica>();
     public DbSet<VmPlan> VmPlans => Set<VmPlan>();
     public DbSet<IpGroup> IpGroups => Set<IpGroup>();
     public DbSet<IpAddress> IpAddresses => Set<IpAddress>();
@@ -104,6 +105,23 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
             e.HasOne(t => t.ProxmoxCluster)
                 .WithMany(c => c.OsTemplates)
                 .HasForeignKey(t => t.ProxmoxClusterId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<OsTemplateNodeReplica>(e =>
+        {
+            e.ToTable("OsTemplateNodeReplicas");
+            e.HasIndex(r => new { r.OsTemplateId, r.ProxmoxNodeId }).IsUnique();
+            e.Property(r => r.LastError).HasMaxLength(2000);
+
+            e.HasOne(r => r.OsTemplate)
+                .WithMany(t => t.NodeReplicas)
+                .HasForeignKey(r => r.OsTemplateId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            e.HasOne(r => r.ProxmoxNode)
+                .WithMany()
+                .HasForeignKey(r => r.ProxmoxNodeId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

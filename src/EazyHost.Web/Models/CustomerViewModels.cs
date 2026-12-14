@@ -75,4 +75,5 @@ public class VmDetailsViewModel
     public string? SnapshotBackupError { get; set; }
     public List<VmProvisioningScript> ProvisioningScripts { get; set; } = new();
     public List<VmScriptExecution> ScriptExecutions { get; set; } = new();
+    public List<ProxmoxNode> MigrationTargetNodes { get; set; } = new();
 }

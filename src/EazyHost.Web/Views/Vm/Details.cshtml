@@ -561,7 +561,8 @@ async function pollStats() {
         badgeEl.className = badgeClassFor(data.dbStatus);
         if (data.proxmoxVmId) document.getElementById('stat-vmid').textContent = data.proxmoxVmId;
 
-        if ((lastDbStatus === "Pending" || lastDbStatus === "Provisioning" || lastDbStatus === "Rebuilding") && data.dbStatus === "Running") {
+        if ((lastDbStatus === "Pending" || lastDbStatus === "Provisioning" || lastDbStatus === "Rebuilding" || lastDbStatus === "Migrating") &&
+            (data.dbStatus === "Running" || data.dbStatus === "Stopped")) {
             window.location.reload();
             return;
         }

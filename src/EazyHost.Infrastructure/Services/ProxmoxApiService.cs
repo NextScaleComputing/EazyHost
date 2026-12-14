@@ -181,6 +181,50 @@ public class ProxmoxApiService : IProxmoxService
         return int.Parse(idStr!);
     }
 
+    public async Task<int> GetNextAvailableTemplateVmIdAsync(ProxmoxNode node, int rangeStart = 9000, int rangeEnd = 9999, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var usedIds = new HashSet<int>();
+        var resp = await client.GetAsync("cluster/resources?type=vm", ct);
+        if (resp.IsSuccessStatusCode)
+        {
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            foreach (var item in doc.RootElement.GetProperty("data").EnumerateArray())
+            {
+                if (item.TryGetProperty("vmid", out var idEl) && idEl.TryGetInt32(out var vmid))
+                    usedIds.Add(vmid);
+            }
+        }
+
+        for (var id = rangeStart; id <= rangeEnd; id++)
+        {
+            if (!usedIds.Contains(id)) return id;
+        }
+
+        return await GetNextAvailableVmIdAsync(node, ct);
+    }
+
+    public async Task<string?> FindVmNodeAsync(ProxmoxNode node, int vmId, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        try
+        {
+            var resp = await client.GetAsync("cluster/resources?type=vm", ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            foreach (var item in doc.RootElement.GetProperty("data").EnumerateArray())
+            {
+                if (item.TryGetProperty("vmid", out var idEl) && idEl.TryGetInt32(out var id) && id == vmId
+                    && item.TryGetProperty("node", out var nodeEl) && !string.IsNullOrWhiteSpace(nodeEl.GetString()))
+                {
+                    return nodeEl.GetString()!;
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
     public async Task<string> CloneTemplateAsync(ProxmoxNode node, int templateVmId, int newVmId, string name, CancellationToken ct = default)
     {
         using var client = await CreateClientAsync(node, ct);
@@ -202,6 +246,77 @@ public class ProxmoxApiService : IProxmoxService
 
         var doc = JsonDocument.Parse(body);
         return doc.RootElement.GetProperty("data").GetString()!;
+    }
+
+    public async Task<string> CloneTemplateOnNodeAsync(ProxmoxNode node, string sourceNodeName, int templateVmId, int newVmId, string name, string? storage = null, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var form = new Dictionary<string, string>
+        {
+            ["newid"] = newVmId.ToString(),
+            ["name"] = name,
+            ["full"] = "1"
+        };
+        if (!string.IsNullOrWhiteSpace(storage))
+            form["storage"] = storage;
+
+        var resp = await client.PostAsync($"nodes/{sourceNodeName}/qemu/{templateVmId}/clone", new FormUrlEncodedContent(form), ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Proxmox local clone on '{sourceNodeName}' failed ({resp.StatusCode}): {body}");
+
+        using var doc = JsonDocument.Parse(body);
+        return doc.RootElement.GetProperty("data").GetString()!;
+    }
+
+    public async Task<string> MigrateVmAsync(ProxmoxNode node, string sourceNodeName, int vmId, string targetNodeName, bool online, string? targetStorage = null, bool withLocalDisks = true, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var form = new Dictionary<string, string>
+        {
+            ["target"] = targetNodeName,
+            ["online"] = online ? "1" : "0",
+            ["with-local-disks"] = withLocalDisks ? "1" : "0"
+        };
+        if (!string.IsNullOrWhiteSpace(targetStorage))
+            form["targetstorage"] = targetStorage;
+
+        var resp = await client.PostAsync($"nodes/{sourceNodeName}/qemu/{vmId}/migrate", new FormUrlEncodedContent(form), ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Proxmox migrate VM {vmId} ({sourceNodeName} -> {targetNodeName}) failed ({resp.StatusCode}): {body}");
+
+        using var doc = JsonDocument.Parse(body);
+        return doc.RootElement.GetProperty("data").GetString()!;
+    }
+
+    public async Task ConvertToTemplateAsync(ProxmoxNode node, string nodeName, int vmId, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var resp = await client.PostAsync($"nodes/{nodeName}/qemu/{vmId}/template", null, ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Proxmox convert VM {vmId} to template on '{nodeName}' failed ({resp.StatusCode}): {body}");
+    }
+
+    public async Task<string> DeleteVmOnNodeAsync(ProxmoxNode node, string nodeName, int vmId, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var resp = await client.DeleteAsync($"nodes/{nodeName}/qemu/{vmId}?purge=1&destroy-unreferenced-disks=1", ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound ||
+                body.Contains("does not exist", StringComparison.OrdinalIgnoreCase) ||
+                body.Contains("no such VM", StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Empty;
+            }
+            throw new InvalidOperationException($"Proxmox delete VM {vmId} on '{nodeName}' failed ({resp.StatusCode}): {body}");
+        }
+
+        using var doc = JsonDocument.Parse(body);
+        return doc.RootElement.GetProperty("data").GetString() ?? string.Empty;
     }
 
     public async Task ConfigureVmAsync(ProxmoxNode node, int vmId, int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, CancellationToken ct = default)
@@ -354,12 +469,13 @@ public class ProxmoxApiService : IProxmoxService
         if (string.IsNullOrWhiteSpace(upid)) return;
 
         using var client = await CreateClientAsync(node, ct);
+        var taskNode = ParseTaskNodeFromUpid(upid, node.NodeName);
         var encodedUpid = Uri.EscapeDataString(upid);
 
-        for (var i = 0; i < 180; i++)
+        for (var i = 0; i < 450; i++)
         {
             ct.ThrowIfCancellationRequested();
-            var resp = await client.GetAsync($"nodes/{node.NodeName}/tasks/{encodedUpid}/status", ct);
+            var resp = await client.GetAsync($"nodes/{taskNode}/tasks/{encodedUpid}/status", ct);
             resp.EnsureSuccessStatusCode();
             var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
             var data = doc.RootElement.GetProperty("data");
@@ -377,6 +493,14 @@ public class ProxmoxApiService : IProxmoxService
         }
 
         throw new TimeoutException($"Timed out waiting for Proxmox task {upid}");
+    }
+
+    private static string ParseTaskNodeFromUpid(string upid, string fallbackNode)
+    {
+        var parts = upid.Split(':');
+        if (parts.Length >= 2 && parts[0].Equals("UPID", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(parts[1]))
+            return parts[1];
+        return fallbackNode;
     }
 
     public async Task<ProxmoxVmStats> GetVmStatsAsync(ProxmoxNode node, int vmId, CancellationToken ct = default)

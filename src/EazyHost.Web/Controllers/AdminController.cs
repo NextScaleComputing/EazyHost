@@ -22,6 +22,7 @@ public class AdminController : Controller
     private readonly IDockerHostService _docker;
     private readonly IIpamService _ipam;
     private readonly IVmService _vmService;
+    private readonly ITemplateSyncService _templateSync;
     private readonly UserManager<ApplicationUser> _userManager;
 
     public AdminController(
@@ -32,6 +33,7 @@ public class AdminController : Controller
         IDockerHostService docker,
         IIpamService ipam,
         IVmService vmService,
+        ITemplateSyncService templateSync,
         UserManager<ApplicationUser> userManager)
     {
         _db = db;
@@ -41,6 +43,7 @@ public class AdminController : Controller
         _docker = docker;
         _ipam = ipam;
         _vmService = vmService;
+        _templateSync = templateSync;
         _userManager = userManager;
     }
 
@@ -1001,13 +1004,33 @@ public class AdminController : Controller
         {
             Templates = await _db.OsTemplates
                 .Include(t => t.ProxmoxCluster)
+                .Include(t => t.NodeReplicas).ThenInclude(r => r.ProxmoxNode)
                 .OrderBy(t => t.ProxmoxClusterId)
                 .ThenBy(t => t.SortOrder)
                 .ThenBy(t => t.Id)
                 .ToListAsync(),
-            Clusters = await _db.ProxmoxClusters.OrderBy(c => c.Id).ToListAsync()
+            Clusters = await _db.ProxmoxClusters.OrderBy(c => c.Id).ToListAsync(),
+            ProxmoxNodes = await _db.ProxmoxNodes
+                .Where(n => n.IsActive && n.HypervisorType == HypervisorType.Proxmox)
+                .OrderBy(n => n.NodeName)
+                .ToListAsync()
         };
         return View(model);
+    }
+
+    [HttpPost("/Templates/Sync")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SyncTemplate(Guid id, bool forceReplace = false, CancellationToken ct = default)
+    {
+        var res = await _templateSync.QueueSyncAsync(id, forceReplace, null, ct);
+        if (!res.Success)
+            TempData["Error"] = res.Error!;
+        else if (res.Data == 0)
+            TempData["Success"] = "All Proxmox cluster nodes already have this template synced.";
+        else
+            TempData["Success"] = $"Queued template {(forceReplace ? "re-sync" : "sync")} to {res.Data} Proxmox node(s).";
+
+        return RedirectToAction(nameof(Templates));
     }
 
     [HttpPost("/Templates/Create")]

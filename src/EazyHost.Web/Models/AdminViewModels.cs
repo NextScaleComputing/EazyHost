@@ -46,6 +46,7 @@ public class AdminTemplatesViewModel
 {
     public List<OsTemplate> Templates { get; set; } = new();
     public List<ProxmoxCluster> Clusters { get; set; } = new();
+    public List<ProxmoxNode> ProxmoxNodes { get; set; } = new();
 }
 
 public class AdminIpGroupsViewModel

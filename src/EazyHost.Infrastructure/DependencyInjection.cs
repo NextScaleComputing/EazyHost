@@ -58,6 +58,7 @@ public static class DependencyInjection
         services.AddScoped<IVmService, VmService>();
         services.AddSingleton<ISshScriptRunner, SshScriptRunner>();
         services.AddScoped<IVmScriptService, VmScriptService>();
+        services.AddScoped<ITemplateSyncService, TemplateSyncService>();
 
         var logChannel = new SystemLogChannel();
         services.AddSingleton(logChannel);
@@ -69,6 +70,7 @@ public static class DependencyInjection
         {
             services.AddHostedService<ProvisioningWorker>();
             services.AddHostedService<VmScriptWorker>();
+            services.AddHostedService<TemplateSyncWorker>();
         }
 
         return services;

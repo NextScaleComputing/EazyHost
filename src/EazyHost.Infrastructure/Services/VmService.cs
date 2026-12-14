@@ -258,6 +258,57 @@ public class VmService : IVmService
         }
     }
 
+    public async Task<ServiceResult> MigrateVmAsync(string userId, Guid vmId, VmMigrateRequest request, bool isAdmin = false, CancellationToken ct = default)
+    {
+        var (vm, isOwner, sharePerm) = await ResolveAccessAsync(userId, vmId, isAdmin, ct);
+        if (vm == null) return ServiceResult.Fail("Virtual machine not found.");
+        if (!isOwner && sharePerm != VmSharePermission.CoAdmin)
+            return ServiceResult.Fail("Only the VM owner, Co-Admin, Project Admin, or System Admin can migrate this VM.");
+
+        if (vm.ProxmoxNode.HypervisorType != HypervisorType.Proxmox || !vm.ProxmoxVmId.HasValue)
+            return ServiceResult.Fail("Node migration is only supported for provisioned Proxmox VE virtual machines.");
+
+        if (vm.Status is VmStatus.Pending or VmStatus.Provisioning or VmStatus.Rebuilding or VmStatus.Deleting or VmStatus.Deleted or VmStatus.Migrating)
+            return ServiceResult.Fail($"VM cannot be migrated while in '{vm.Status}' state.");
+
+        if (request.TargetNodeId == vm.ProxmoxNodeId)
+            return ServiceResult.Fail("Selected target node is already the VM's current node.");
+
+        var targetNode = await _db.ProxmoxNodes.FirstOrDefaultAsync(n =>
+            n.Id == request.TargetNodeId &&
+            n.IsActive &&
+            n.HypervisorType == HypervisorType.Proxmox &&
+            n.ProxmoxClusterId == vm.ProxmoxNode.ProxmoxClusterId, ct);
+        if (targetNode == null)
+            return ServiceResult.Fail("Target node must be an active Proxmox VE node in the same cluster.");
+
+        var previousStatus = vm.Status;
+        vm.Status = VmStatus.Migrating;
+        vm.LastError = null;
+        vm.UpdatedAt = DateTime.UtcNow;
+
+        var payload = new ProvisioningPayload
+        {
+            TargetNodeId = targetNode.Id,
+            TargetStorage = string.IsNullOrWhiteSpace(request.TargetStorage) ? targetNode.StoragePool : request.TargetStorage.Trim(),
+            OnlineMigrate = request.Online,
+            PreviousVmStatus = (int)previousStatus,
+            TriggeredByUserId = userId
+        };
+
+        _db.ProvisioningJobs.Add(new ProvisioningJob
+        {
+            VirtualMachineId = vm.Id,
+            JobType = ProvisioningJobType.Migrate,
+            Status = ProvisioningJobStatus.Queued,
+            PayloadJson = JsonSerializer.Serialize(payload),
+            CreatedAt = DateTime.UtcNow
+        });
+
+        await _db.SaveChangesAsync(ct);
+        return ServiceResult.Ok();
+    }
+
     public async Task<ServiceResult> CreateSnapshotAsync(string userId, Guid vmId, string name, string? description, bool includeRam, bool isAdmin = false, CancellationToken ct = default)
     {
         var (vm, err) = await ResolveProxmoxManageableVmAsync(userId, vmId, isAdmin, ct);

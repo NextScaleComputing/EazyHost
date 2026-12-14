@@ -647,7 +647,16 @@ public class VmController : Controller
             Plans = await _db.VmPlans
                 .Where(p => p.IsActive)
                 .OrderBy(p => p.SortOrder)
-                .ToListAsync()
+                .ToListAsync(),
+            MigrationTargetNodes = vm.ProxmoxNode.HypervisorType == HypervisorType.Proxmox
+                ? await _db.ProxmoxNodes
+                    .Where(n => n.IsActive &&
+                                n.HypervisorType == HypervisorType.Proxmox &&
+                                n.ProxmoxClusterId == vm.ProxmoxNode.ProxmoxClusterId &&
+                                n.Id != vm.ProxmoxNodeId)
+                    .OrderBy(n => n.NodeName)
+                    .ToListAsync()
+                : new List<EazyHost.Core.Entities.ProxmoxNode>()
         };
 
         ViewData["Breadcrumbs"] = new List<BreadcrumbItem>
@@ -679,6 +688,32 @@ public class VmController : Controller
         }
         else
             TempData["Error"] = res.Error;
+
+        return RedirectAfterVmAction(id, returnUrl);
+    }
+
+    [HttpPost("/Vms/Migrate")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Migrate(Guid id, Guid targetNodeId, string? targetStorage, bool online = true, string? returnUrl = null)
+    {
+        var res = await _vmService.MigrateVmAsync(UserId, id, new VmMigrateRequest
+        {
+            TargetNodeId = targetNodeId,
+            TargetStorage = targetStorage,
+            Online = online
+        }, IsAdmin);
+
+        if (res.Success)
+        {
+            await InvalidateVmSpecsCacheAsync(id);
+            TempData["Success"] = online
+                ? "Live VM migration queued. The VM will move to the selected node shortly."
+                : "Offline VM migration queued. The VM will shut down, migrate, and restart on the target node.";
+        }
+        else
+        {
+            TempData["Error"] = res.Error;
+        }
 
         return RedirectAfterVmAction(id, returnUrl);
     }

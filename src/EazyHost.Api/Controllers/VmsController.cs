@@ -168,6 +168,14 @@ public class VmsController : ControllerBase
         return Ok(new { message = "OS rebuild queued." });
     }
 
+    [HttpPost("{id:guid}/migrate")]
+    public async Task<IActionResult> MigrateVm(Guid id, [FromBody] VmMigrateRequest request)
+    {
+        var res = await _vmService.MigrateVmAsync(UserId, id, request, IsAdmin);
+        if (!res.Success) return BadRequest(new { error = res.Error });
+        return Ok(new { message = "VM migration queued." });
+    }
+
     [HttpPost("{id:guid}/shares")]
     public async Task<IActionResult> ShareVm(Guid id, [FromBody] ShareVmRequest request)
     {

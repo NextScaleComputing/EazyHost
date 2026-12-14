@@ -48,6 +48,7 @@
                         <th class="px-5 py-3 text-left">Template</th>
                         <th class="px-5 py-3 text-left">Cluster</th>
                         <th class="px-5 py-3 text-left">VMID / VHDX Path</th>
+                        <th class="px-5 py-3 text-left">Node Replicas</th>
                         <th class="px-5 py-3 text-left">Default user</th>
                         <th class="px-5 py-3 text-left">Status</th>
                         <th class="px-5 py-3 text-right">Actions</th>
@@ -88,6 +89,35 @@
                             <td class="px-5 py-3.5 font-mono text-[13px] font-semibold text-blue-700 max-w-[260px] truncate" title="@(isHv ? t.TemplatePath : t.ProxmoxTemplateVmId.ToString())">
                                 @(isHv ? (t.TemplatePath ?? "—") : t.ProxmoxTemplateVmId.ToString())
                             </td>
+                            <td class="px-5 py-3.5">
+                                @if (!isHv && t.ProxmoxClusterId.HasValue)
+                                {
+                                    var clusterPveNodes = Model.ProxmoxNodes.Where(n => n.ProxmoxClusterId == t.ProxmoxClusterId).ToList();
+                                    <div class="flex flex-wrap gap-1.5">
+                                        @foreach (var r in t.NodeReplicas.OrderBy(x => x.ProxmoxNode.NodeName))
+                                        {
+                                            var rCls = r.Status switch
+                                            {
+                                                TemplateReplicaStatus.Synced => "bg-emerald-50 text-emerald-700 border-emerald-200",
+                                                TemplateReplicaStatus.Failed => "bg-rose-50 text-rose-700 border-rose-200",
+                                                _ => "bg-blue-50 text-blue-700 border-blue-200"
+                                            };
+                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-mono font-semibold border @rCls"
+                                                  title="@(r.LastError ?? $"{r.ProxmoxNode.NodeName}: {r.Status}")">
+                                                @r.ProxmoxNode.NodeName @(r.ProxmoxTemplateVmId.HasValue ? $"#{r.ProxmoxTemplateVmId}" : r.Status.ToString())
+                                            </span>
+                                        }
+                                        @if (!t.NodeReplicas.Any())
+                                        {
+                                            <span class="text-xs text-slate-400">@(clusterPveNodes.Count > 1 ? "Master only (auto-migrates)" : "Single node")</span>
+                                        }
+                                    </div>
+                                }
+                                else
+                                {
+                                    <span class="text-slate-400">—</span>
+                                }
+                            </td>
                             <td class="px-5 py-3.5 font-mono text-slate-700 whitespace-nowrap">@t.DefaultUsername</td>
                             <td class="px-5 py-3.5 whitespace-nowrap">
                                 <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(t.IsActive ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200")">
@@ -97,6 +127,30 @@
                             </td>
                             <td class="px-5 py-3.5 text-right whitespace-nowrap">
                                 <div class="inline-flex items-center gap-1.5">
+                                    @if (!isHv && Model.ProxmoxNodes.Count(n => n.ProxmoxClusterId == t.ProxmoxClusterId) > 1)
+                                    {
+                                        <form action="/Templates/Sync" method="post" class="inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@t.Id" />
+                                            <input type="hidden" name="forceReplace" value="false" />
+                                            <button type="submit" title="Sync template to missing Proxmox nodes"
+                                                    class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs transition-colors cursor-pointer">
+                                                Sync Nodes
+                                            </button>
+                                        </form>
+                                        @if (t.NodeReplicas.Any(r => r.Status == TemplateReplicaStatus.Synced))
+                                        {
+                                            <form action="/Templates/Sync" method="post" class="inline" onsubmit="return confirm('Replace all existing template replicas on other nodes from the master template?');">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="id" value="@t.Id" />
+                                                <input type="hidden" name="forceReplace" value="true" />
+                                                <button type="submit" title="Replace all node replicas from master"
+                                                        class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 text-slate-600 hover:text-amber-700 font-semibold text-xs transition-colors cursor-pointer">
+                                                    Re-sync
+                                                </button>
+                                            </form>
+                                        }
+                                    }
                                     <button type="button" data-item="@editJson" @@click="openEdit($el)"
                                             class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm transition-colors cursor-pointer">
                                         <svg class="w-4 h-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" /></svg>
@@ -115,7 +169,7 @@
                         </tr>
                     }
                     <tr id="template-empty-filter" class="hidden">
-                        <td colspan="6" class="px-5 py-10 text-center text-sm text-slate-500">No templates match your search.</td>
+                        <td colspan="7" class="px-5 py-10 text-center text-sm text-slate-500">No templates match your search.</td>
                     </tr>
                 </tbody>
             </table>
@@ -246,6 +300,10 @@
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     window.eazyFilterTable('template-search', '.template-row', 'template-empty-filter');
+    @if (Model.Templates.Any(t => t.NodeReplicas.Any(r => r.Status is TemplateReplicaStatus.Queued or TemplateReplicaStatus.Syncing)))
+    {
+        <text>setTimeout(() => window.location.reload(), 5000);</text>
+    }
 });
 </script>
 }

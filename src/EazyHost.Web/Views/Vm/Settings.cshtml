@@ -16,7 +16,12 @@
 }
 
 <div class="w-full px-5 sm:px-7 py-6 space-y-6"
-     x-data="{ confirmHost: '' }">
+     x-data="{
+         confirmHost: '',
+         migrateTargetId: '@(Model.MigrationTargetNodes.FirstOrDefault()?.Id.ToString() ?? "")',
+         migrateStorage: '@(Model.MigrationTargetNodes.FirstOrDefault()?.StoragePool ?? "")',
+         migrateNodes: @System.Text.Json.JsonSerializer.Serialize(Model.MigrationTargetNodes.Select(n => new { id = n.Id, name = n.Name, nodeName = n.NodeName, storage = n.StoragePool }))
+     }">
 
     <!-- Header -->
     <div class="bg-white rounded-xl border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -94,6 +99,80 @@
                     <input type="hidden" name="autoReboot" value="false" />
                 }
             </form>
+        </section>
+    }
+
+    <!-- 2. Migrate to Another Proxmox Node -->
+    @if (!isHyperV && isProvisioned && canRebuild && Model.MigrationTargetNodes.Any())
+    {
+        <section id="migrate" class="bg-white rounded-xl border border-slate-200 p-5 space-y-4 scroll-mt-20">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <div class="flex items-center gap-2">
+                    <svg class="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="17 1 21 5 17 9" />
+                        <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                        <polyline points="7 23 3 19 7 15" />
+                        <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+                    </svg>
+                    <h2 class="text-base font-semibold text-slate-900">Migrate to another node</h2>
+                    <span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[13px] font-mono font-semibold">Current: @vm.ProxmoxNode.NodeName</span>
+                </div>
+                <span class="text-[13px] text-slate-500">Moves local disks to target node storage pool</span>
+            </div>
+
+            @if (vm.Status == VmStatus.Migrating)
+            {
+                <div class="rounded-xl bg-blue-50 border border-blue-200 px-4 py-3 text-sm text-blue-800 font-medium">
+                    Migration is currently in progress. Check the Activity tab on the VM page for status.
+                </div>
+            }
+            else
+            {
+                <form asp-action="Migrate" method="post" class="space-y-3 text-sm"
+                      onsubmit="return confirm('Migrate @vm.Hostname from @vm.ProxmoxNode.NodeName to the selected node?');">
+                    <input type="hidden" name="id" value="@vm.Id" />
+                    <input type="hidden" name="returnUrl" value="/Vms/@vm.Id" />
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                        <div class="md:col-span-2">
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Target Proxmox node</label>
+                            <select name="targetNodeId" x-model="migrateTargetId"
+                                    @@change="const n = migrateNodes.find(x => x.id === migrateTargetId); if (n) migrateStorage = n.storage;"
+                                    class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                @foreach (var n in Model.MigrationTargetNodes)
+                                {
+                                    <option value="@n.Id">@n.Name (@n.NodeName · @n.StoragePool)</option>
+                                }
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Target storage pool</label>
+                            <input name="targetStorage" x-model="migrateStorage" required
+                                   class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div class="flex items-end">
+                            <button type="submit"
+                                    class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
+                                Migrate VM
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (vm.Status == VmStatus.Running)
+                    {
+                        <label class="inline-flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
+                            <input type="checkbox" name="online" value="true" checked
+                                   class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+                            <span>Live migration (keep VM running during transfer; uncheck for offline shutdown → migrate → start)</span>
+                        </label>
+                        <input type="hidden" name="online" value="false" />
+                    }
+                    else
+                    {
+                        <input type="hidden" name="online" value="false" />
+                        <p class="text-xs text-slate-500">VM is currently stopped — offline migration will be used.</p>
+                    }
+                </form>
+            }
         </section>
     }
 

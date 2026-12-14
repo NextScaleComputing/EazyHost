@@ -691,6 +691,50 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.ToTable("OsTemplates");
                 });
 
+            modelBuilder.Entity("EazyHost.Core.Entities.OsTemplateNodeReplica", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<bool>("ForceReplace")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)");
+
+                    b.Property<Guid>("OsTemplateId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("ProxmoxNodeId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int?>("ProxmoxTemplateVmId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("SyncedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProxmoxNodeId");
+
+                    b.HasIndex("OsTemplateId", "ProxmoxNodeId")
+                        .IsUnique();
+
+                    b.ToTable("OsTemplateNodeReplicas", (string)null);
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.Project", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1781,6 +1825,25 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Navigation("ProxmoxCluster");
                 });
 
+            modelBuilder.Entity("EazyHost.Core.Entities.OsTemplateNodeReplica", b =>
+                {
+                    b.HasOne("EazyHost.Core.Entities.OsTemplate", "OsTemplate")
+                        .WithMany("NodeReplicas")
+                        .HasForeignKey("OsTemplateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EazyHost.Core.Entities.ProxmoxNode", "ProxmoxNode")
+                        .WithMany()
+                        .HasForeignKey("ProxmoxNodeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("OsTemplate");
+
+                    b.Navigation("ProxmoxNode");
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.Project", b =>
                 {
                     b.HasOne("EazyHost.Core.Entities.ApplicationUser", "CreatedByUser")
@@ -2008,6 +2071,11 @@ namespace EazyHost.Infrastructure.Data.Migrations
             modelBuilder.Entity("EazyHost.Core.Entities.IpGroup", b =>
                 {
                     b.Navigation("IpAddresses");
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.OsTemplate", b =>
+                {
+                    b.Navigation("NodeReplicas");
                 });
 
             modelBuilder.Entity("EazyHost.Core.Entities.Project", b =>

@@ -14,4 +14,6 @@ public class OsTemplate
     public string IconKey { get; set; } = "linux";
     public bool IsActive { get; set; } = true;
     public int SortOrder { get; set; } = 0;
+
+    public ICollection<OsTemplateNodeReplica> NodeReplicas { get; set; } = new List<OsTemplateNodeReplica>();
 }

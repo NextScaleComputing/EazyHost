@@ -40,6 +40,12 @@ public class MockProxmoxService : IProxmoxService
         return Task.FromResult(id);
     }
 
+    public Task<int> GetNextAvailableTemplateVmIdAsync(ProxmoxNode node, int rangeStart = 9000, int rangeEnd = 9999, CancellationToken ct = default)
+        => Task.FromResult(Random.Shared.Next(rangeStart, rangeEnd));
+
+    public Task<string?> FindVmNodeAsync(ProxmoxNode node, int vmId, CancellationToken ct = default)
+        => Task.FromResult<string?>(node.NodeName);
+
     public async Task<string> CloneTemplateAsync(ProxmoxNode node, int templateVmId, int newVmId, string name, CancellationToken ct = default)
     {
         _logger.LogInformation("[MockProxmox] Cloning template {TemplateId} -> VM {VmId} ({Name})", templateVmId, newVmId, name);
@@ -47,6 +53,25 @@ public class MockProxmoxService : IProxmoxService
         VmStates[newVmId] = "stopped";
         return $"UPID:{node.NodeName}:00001234:0000ABCD:67890000:qmclone:{newVmId}:root@pam:";
     }
+
+    public Task<string> CloneTemplateOnNodeAsync(ProxmoxNode node, string sourceNodeName, int templateVmId, int newVmId, string name, string? storage = null, CancellationToken ct = default)
+        => CloneTemplateAsync(node, templateVmId, newVmId, name, ct);
+
+    public async Task<string> MigrateVmAsync(ProxmoxNode node, string sourceNodeName, int vmId, string targetNodeName, bool online, string? targetStorage = null, bool withLocalDisks = true, CancellationToken ct = default)
+    {
+        _logger.LogInformation("[MockProxmox] Migrating VM {VmId} from {Src} -> {Dst} (online={Online})", vmId, sourceNodeName, targetNodeName, online);
+        await Task.Delay(800, ct);
+        return $"UPID:{sourceNodeName}:00001237:0000ABD0:67890003:qmigrate:{vmId}:root@pam:";
+    }
+
+    public Task ConvertToTemplateAsync(ProxmoxNode node, string nodeName, int vmId, CancellationToken ct = default)
+    {
+        _logger.LogInformation("[MockProxmox] Converting VM {VmId} on {Node} to template", vmId, nodeName);
+        return Task.CompletedTask;
+    }
+
+    public Task<string> DeleteVmOnNodeAsync(ProxmoxNode node, string nodeName, int vmId, CancellationToken ct = default)
+        => DeleteVmAsync(node, vmId, ct);
 
     public async Task ConfigureVmAsync(ProxmoxNode node, int vmId, int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, CancellationToken ct = default)
     {

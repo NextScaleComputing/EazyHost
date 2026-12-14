@@ -117,6 +117,13 @@ public class VmRebuildRequest
     public string? SshPublicKey { get; set; }
 }
 
+public class VmMigrateRequest
+{
+    public Guid TargetNodeId { get; set; }
+    public string? TargetStorage { get; set; }
+    public bool Online { get; set; } = true;
+}
+
 public class ProvisioningPayload
 {
     public string? RootPassword { get; set; }
@@ -124,6 +131,10 @@ public class ProvisioningPayload
     public Guid? NewOsTemplateId { get; set; }
     public List<VmDeployScriptSelection>? PostInstallScripts { get; set; }
     public string? TriggeredByUserId { get; set; }
+    public Guid? TargetNodeId { get; set; }
+    public string? TargetStorage { get; set; }
+    public bool OnlineMigrate { get; set; } = true;
+    public int? PreviousVmStatus { get; set; }
 }
 
 public class ProxmoxClusterVmInfo

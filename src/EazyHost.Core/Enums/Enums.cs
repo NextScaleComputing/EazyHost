@@ -9,7 +9,8 @@ public enum VmStatus
     Rebuilding = 4,
     Deleting = 5,
     Deleted = 6,
-    Error = 7
+    Error = 7,
+    Migrating = 8
 }
 
 public enum ProvisioningJobType
@@ -19,7 +20,16 @@ public enum ProvisioningJobType
     Delete = 2,
     Resize = 3,
     Snapshot = 4,
-    Backup = 5
+    Backup = 5,
+    Migrate = 6
+}
+
+public enum TemplateReplicaStatus
+{
+    Queued = 0,
+    Syncing = 1,
+    Synced = 2,
+    Failed = 3
 }
 
 public enum ProvisioningJobStatus
