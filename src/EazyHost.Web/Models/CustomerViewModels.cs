@@ -61,6 +61,7 @@ public class VmDetailsViewModel
     public List<Project> AssignableProjects { get; set; } = new();
     public List<VirtualMachineShare> Shares { get; set; } = new();
     public List<OsTemplate> Templates { get; set; } = new();
+    public List<VmPlan> Plans { get; set; } = new();
     public List<ProvisioningJob> RecentJobs { get; set; } = new();
     public EazyHost.Core.Models.ProxmoxVmHardwareConfig? HardwareConfig { get; set; }
     public string? HardwareError { get; set; }

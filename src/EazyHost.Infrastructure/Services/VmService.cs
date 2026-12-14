@@ -177,6 +177,68 @@ public class VmService : IVmService
         return ServiceResult.Ok();
     }
 
+    public async Task<ServiceResult> ResizeVmAsync(string userId, int vmId, int newPlanId, bool autoReboot = true, bool isAdmin = false, CancellationToken ct = default)
+    {
+        var (vm, isOwner, sharePerm) = await ResolveAccessAsync(userId, vmId, isAdmin, ct);
+        if (vm == null) return ServiceResult.Fail("Virtual machine not found.");
+        if (!isOwner && sharePerm != VmSharePermission.CoAdmin)
+            return ServiceResult.Fail("Only the VM owner, a Co-Admin, or an administrator can resize this VM.");
+
+        if (vm.Status is VmStatus.Pending or VmStatus.Provisioning or VmStatus.Rebuilding or VmStatus.Deleting or VmStatus.Deleted)
+            return ServiceResult.Fail("VM is currently busy or not provisioned.");
+
+        if (vm.ProxmoxNode.HypervisorType != HypervisorType.Proxmox || !vm.ProxmoxVmId.HasValue)
+            return ServiceResult.Fail("Plan resize is currently supported for provisioned Proxmox VMs.");
+
+        var plan = await _db.VmPlans.FirstOrDefaultAsync(p => p.Id == newPlanId && p.IsActive, ct);
+        if (plan == null) return ServiceResult.Fail("Selected VM profile is not available.");
+
+        try
+        {
+            await ApplyProxmoxPlanResizeAsync(vm, plan, autoReboot, ct);
+            vm.VmPlanId = plan.Id;
+            vm.UpdatedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
+            return ServiceResult.Ok();
+        }
+        catch (Exception ex)
+        {
+            return ServiceResult.Fail($"Failed to resize VM on Proxmox: {ex.Message}");
+        }
+    }
+
+    private async Task ApplyProxmoxPlanResizeAsync(VirtualMachine vm, VmPlan plan, bool autoReboot, CancellationToken ct)
+    {
+        var node = vm.ProxmoxNode;
+        var vmId = vm.ProxmoxVmId!.Value;
+        var shouldRestart = autoReboot && vm.Status == VmStatus.Running;
+
+        if (shouldRestart)
+        {
+            var stopUpid = await _proxmox.PowerActionAsync(node, vmId, VmPowerAction.Stop, ct);
+            if (!string.IsNullOrWhiteSpace(stopUpid))
+                await _proxmox.WaitForTaskAsync(node, stopUpid, ct);
+        }
+
+        await _proxmox.UpdateVmConfigAsync(node, vmId, new Dictionary<string, string>
+        {
+            ["sockets"] = "1",
+            ["cores"] = plan.CpuCores.ToString(),
+            ["memory"] = plan.MemoryMb.ToString(),
+            ["balloon"] = "0"
+        }, ct);
+
+        await _proxmox.ResizeDiskAsync(node, vmId, "scsi0", plan.DiskGb, ct);
+
+        if (shouldRestart)
+        {
+            var startUpid = await _proxmox.PowerActionAsync(node, vmId, VmPowerAction.Start, ct);
+            if (!string.IsNullOrWhiteSpace(startUpid))
+                await _proxmox.WaitForTaskAsync(node, startUpid, ct);
+            vm.Status = VmStatus.Running;
+        }
+    }
+
     public async Task<ServiceResult> DeleteVmAsync(string userId, int vmId, bool isAdmin = false, CancellationToken ct = default)
     {
         var (vm, isOwner, _) = await ResolveAccessAsync(userId, vmId, isAdmin, ct);

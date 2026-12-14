@@ -260,6 +260,10 @@ public class VmController : Controller
                 .Where(t => t.IsActive && t.ProxmoxClusterId == vm.ProxmoxNode.ProxmoxClusterId)
                 .OrderBy(t => t.SortOrder)
                 .ToListAsync(),
+            Plans = await _db.VmPlans
+                .Where(p => p.IsActive)
+                .OrderBy(p => p.SortOrder)
+                .ToListAsync(),
             RecentJobs = await _db.ProvisioningJobs
                 .Where(j => j.VirtualMachineId == vm.Id)
                 .OrderByDescending(j => j.CreatedAt)
@@ -351,6 +355,21 @@ public class VmController : Controller
 
         var myRole = vm.Project?.Members.FirstOrDefault(m => m.UserId == UserId)?.Role;
         return IsAdmin || vm.UserId == UserId || myRole is ProjectRole.Owner or ProjectRole.Admin ? vm : null;
+    }
+
+    [HttpPost("/Vms/Resize")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Resize(int id, int planId, bool autoReboot = true)
+    {
+        var res = await _vmService.ResizeVmAsync(UserId, id, planId, autoReboot, IsAdmin);
+        if (res.Success)
+            TempData["Success"] = autoReboot
+                ? "VM resized to the selected hardware profile and rebooted to apply CPU/RAM."
+                : "VM resized to the selected hardware profile. CPU/RAM changes take effect on next power cycle.";
+        else
+            TempData["Error"] = res.Error;
+
+        return RedirectToAction(nameof(Details), new { id });
     }
 
     [HttpPost("/Vms/Hardware/Compute")]

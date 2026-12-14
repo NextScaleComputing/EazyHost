@@ -181,6 +181,7 @@ public class ProxmoxApiService : IProxmoxService
     public async Task<string> CloneTemplateAsync(ProxmoxNode node, int templateVmId, int newVmId, string name, CancellationToken ct = default)
     {
         using var client = await CreateClientAsync(node, ct);
+        var sourceNode = await FindTemplateNodeAsync(client, templateVmId, node.NodeName, ct);
         var form = new Dictionary<string, string>
         {
             ["newid"] = newVmId.ToString(),
@@ -188,8 +189,10 @@ public class ProxmoxApiService : IProxmoxService
             ["full"] = "1",
             ["storage"] = node.StoragePool
         };
+        if (!sourceNode.Equals(node.NodeName, StringComparison.OrdinalIgnoreCase))
+            form["target"] = node.NodeName;
 
-        var resp = await client.PostAsync($"nodes/{node.NodeName}/qemu/{templateVmId}/clone", new FormUrlEncodedContent(form), ct);
+        var resp = await client.PostAsync($"nodes/{sourceNode}/qemu/{templateVmId}/clone", new FormUrlEncodedContent(form), ct);
         var body = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
             throw new InvalidOperationException($"Proxmox clone failed ({resp.StatusCode}): {body}");
@@ -201,12 +204,15 @@ public class ProxmoxApiService : IProxmoxService
     public async Task ConfigureVmAsync(ProxmoxNode node, int vmId, int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, CancellationToken ct = default)
     {
         using var client = await CreateClientAsync(node, ct);
+        var ipCfg = string.IsNullOrWhiteSpace(gateway) ? $"ip={ipCidr}" : $"ip={ipCidr},gw={gateway}";
         var form = new Dictionary<string, string>
         {
+            ["sockets"] = "1",
             ["cores"] = cpuCores.ToString(),
             ["memory"] = memoryMb.ToString(),
+            ["balloon"] = "0",
             ["vga"] = "std",
-            ["ipconfig0"] = $"ip={ipCidr},gw={gateway}",
+            ["ipconfig0"] = ipCfg,
             ["ciuser"] = rootUser
         };
 
@@ -225,9 +231,16 @@ public class ProxmoxApiService : IProxmoxService
     public async Task ResizeDiskAsync(ProxmoxNode node, int vmId, string diskName, int sizeGb, CancellationToken ct = default)
     {
         using var client = await CreateClientAsync(node, ct);
+        var (resolvedDisk, currentGb) = await DetectBootDiskAsync(client, node.NodeName, vmId, diskName, ct);
+        if (currentGb > 0 && sizeGb <= currentGb)
+        {
+            _logger.LogInformation("Skipping disk resize for VM {VmId} ({Disk}): target {Target}G <= current {Current}G", vmId, resolvedDisk, sizeGb, currentGb);
+            return;
+        }
+
         var form = new Dictionary<string, string>
         {
-            ["disk"] = diskName,
+            ["disk"] = resolvedDisk,
             ["size"] = $"{sizeGb}G"
         };
 
@@ -235,6 +248,60 @@ public class ProxmoxApiService : IProxmoxService
         var body = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
             throw new InvalidOperationException($"Proxmox disk resize failed ({resp.StatusCode}): {body}");
+    }
+
+    private static async Task<string> FindTemplateNodeAsync(HttpClient client, int templateVmId, string fallbackNode, CancellationToken ct)
+    {
+        try
+        {
+            var resp = await client.GetAsync("cluster/resources?type=vm", ct);
+            if (!resp.IsSuccessStatusCode) return fallbackNode;
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            foreach (var item in doc.RootElement.GetProperty("data").EnumerateArray())
+            {
+                if (item.TryGetProperty("vmid", out var idEl) && idEl.GetInt32() == templateVmId
+                    && item.TryGetProperty("node", out var nodeEl) && !string.IsNullOrWhiteSpace(nodeEl.GetString()))
+                {
+                    return nodeEl.GetString()!;
+                }
+            }
+        }
+        catch { }
+        return fallbackNode;
+    }
+
+    private static async Task<(string DiskName, int CurrentGb)> DetectBootDiskAsync(HttpClient client, string nodeName, int vmId, string preferredDisk, CancellationToken ct)
+    {
+        try
+        {
+            var resp = await client.GetAsync($"nodes/{nodeName}/qemu/{vmId}/config", ct);
+            if (!resp.IsSuccessStatusCode) return (preferredDisk, 0);
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            var data = doc.RootElement.GetProperty("data");
+            string[] candidates = { preferredDisk, "scsi0", "virtio0", "sata0", "ide0" };
+            foreach (var key in candidates.Distinct())
+            {
+                if (!data.TryGetProperty(key, out var valEl)) continue;
+                var val = valEl.GetString() ?? "";
+                if (val.Contains("media=cdrom", StringComparison.OrdinalIgnoreCase)) continue;
+                return (key, ParseDiskSizeGb(val));
+            }
+        }
+        catch { }
+        return (preferredDisk, 0);
+    }
+
+    private static int ParseDiskSizeGb(string diskConfig)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(diskConfig, @"size=(\d+(?:\.\d+)?)([KMGTP])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!m.Success || !double.TryParse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out var num)) return 0;
+        return m.Groups[2].Value.ToUpperInvariant() switch
+        {
+            "T" => (int)Math.Ceiling(num * 1024),
+            "G" => (int)Math.Ceiling(num),
+            "M" => (int)Math.Ceiling(num / 1024.0),
+            _ => 0
+        };
     }
 
     public async Task<string> PowerActionAsync(ProxmoxNode node, int vmId, VmPowerAction action, CancellationToken ct = default)

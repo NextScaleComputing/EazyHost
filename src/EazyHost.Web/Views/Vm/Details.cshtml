@@ -261,6 +261,59 @@
         </div>
     </div>
 
+    <!-- Resize Hardware Profile (Plan Switch) -->
+    @if (!isHyperV && isProvisioned && (Model.IsOwnerOrAdmin || Model.MySharePermission == VmSharePermission.CoAdmin) && Model.Plans.Any())
+    {
+        <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <div class="flex items-center gap-2">
+                    <svg class="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="15 3 21 3 21 9" />
+                        <polyline points="9 21 3 21 3 15" />
+                        <line x1="21" y1="3" x2="14" y2="10" />
+                        <line x1="3" y1="21" x2="10" y2="14" />
+                    </svg>
+                    <h2 class="text-base font-semibold text-slate-900">Resize hardware profile</h2>
+                    <span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[13px] font-semibold">Current: @vm.VmPlan.Name</span>
+                </div>
+                <span class="text-[13px] text-slate-500">Disk grows automatically if larger; never shrinks</span>
+            </div>
+
+            <form asp-action="Resize" method="post" class="space-y-3 text-sm"
+                  onsubmit="return confirm('Apply the selected hardware profile to @vm.Hostname?');">
+                <input type="hidden" name="id" value="@vm.Id" />
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                    <select name="planId"
+                            class="md:col-span-3 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                        @foreach (var p in Model.Plans)
+                        {
+                            var ramGb = p.MemoryMb >= 1024 ? $"{p.MemoryMb / 1024} GB" : $"{p.MemoryMb} MB";
+                            <option value="@p.Id" selected="@(p.Id == vm.VmPlanId)">@p.Name — @p.CpuCores vCPU / @ramGb RAM / @p.DiskGb GB Disk</option>
+                        }
+                    </select>
+                    <button type="submit"
+                            class="py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
+                        Apply Resize
+                    </button>
+                </div>
+
+                @if (vm.Status == VmStatus.Running)
+                {
+                    <label class="inline-flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
+                        <input type="checkbox" name="autoReboot" value="true" checked
+                               class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+                        <span>Automatically reboot VM now to apply CPU/RAM immediately</span>
+                    </label>
+                    <input type="hidden" name="autoReboot" value="false" />
+                }
+                else
+                {
+                    <input type="hidden" name="autoReboot" value="false" />
+                }
+            </form>
+        </div>
+    }
+
     <!-- Proxmox Hardware & Options -->
     @if (!isHyperV && isProvisioned)
     {
