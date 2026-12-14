@@ -81,6 +81,13 @@ public class ProjectsController : Controller
                 .ToListAsync()
             : new List<VirtualMachine>();
 
+        var dockerApps = await _db.DockerAppInstances
+            .Include(a => a.DockerHostNode)
+            .Include(a => a.Template)
+            .Where(a => a.ProjectId == id && a.Status != DockerAppStatus.Deleted)
+            .OrderByDescending(a => a.CreatedAt)
+            .ToListAsync();
+
         ViewData["Breadcrumbs"] = new List<BreadcrumbItem>
         {
             new("Projects", "/Projects"),
@@ -93,6 +100,7 @@ public class ProjectsController : Controller
             MyRole = myRole,
             IsSystemAdmin = IsSystemAdmin,
             Vms = vms,
+            DockerApps = dockerApps,
             Members = project.Members.OrderByDescending(m => m.Role).ThenBy(m => m.User.FullName).ToList(),
             AssignableVms = assignableVms
         });

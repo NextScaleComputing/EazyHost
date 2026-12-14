@@ -4,6 +4,7 @@ using EazyHost.Infrastructure.Data;
 using EazyHost.Infrastructure.Logging;
 using EazyHost.Infrastructure.Services;
 using EazyHost.Infrastructure.Workers;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -36,9 +37,21 @@ public static class DependencyInjection
         else
             services.AddScoped<IProxmoxService, ProxmoxApiService>();
 
+        var dataProtection = services.AddDataProtection()
+            .SetApplicationName("EazyHost");
+        var dataProtectionKeysPath = configuration["DataProtection:KeysPath"];
+        if (!string.IsNullOrWhiteSpace(dataProtectionKeysPath))
+        {
+            Directory.CreateDirectory(dataProtectionKeysPath);
+            dataProtection.PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
+        }
+        services.AddHttpClient();
+        services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
         services.AddScoped<IHyperVService, HyperVApiService>();
         services.AddScoped<IProxmoxBackupService, ProxmoxBackupApiService>();
         services.AddScoped<IDockerHostService, DockerHostApiService>();
+        services.AddScoped<IDockerAgentService, DockerAgentApiService>();
+        services.AddScoped<IDockerAppService, DockerAppService>();
         services.AddScoped<IStorageNasService, StorageNasService>();
         services.AddScoped<IWalletService, WalletService>();
         services.AddScoped<IIpamService, IpamService>();

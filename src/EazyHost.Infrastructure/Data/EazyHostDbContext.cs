@@ -27,6 +27,11 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
     public DbSet<SystemLog> SystemLogs => Set<SystemLog>();
+    public DbSet<DockerRegistry> DockerRegistries => Set<DockerRegistry>();
+    public DbSet<DockerAppTemplate> DockerAppTemplates => Set<DockerAppTemplate>();
+    public DbSet<DockerAppVariable> DockerAppVariables => Set<DockerAppVariable>();
+    public DbSet<DockerAppInstance> DockerAppInstances => Set<DockerAppInstance>();
+    public DbSet<DockerAppJob> DockerAppJobs => Set<DockerAppJob>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -73,6 +78,10 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
             e.Property(n => n.ApiTokenSecret).HasMaxLength(255);
             e.Property(n => n.StoragePool).HasMaxLength(100);
             e.Property(n => n.BridgeName).HasMaxLength(64);
+            e.Property(n => n.DockerAgentUrl).HasMaxLength(255);
+            e.Property(n => n.DockerStacksPath).HasMaxLength(255);
+            e.Property(n => n.DockerBaseDomain).HasMaxLength(255);
+            e.Property(n => n.DockerProxyNetwork).HasMaxLength(100);
 
             e.HasOne(n => n.ProxmoxCluster)
                 .WithMany(c => c.Nodes)
@@ -321,6 +330,100 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
             e.HasIndex(l => new { l.Level, l.CreatedAtUtc });
             e.HasIndex(l => new { l.Category, l.CreatedAtUtc });
             e.HasIndex(l => new { l.UserId, l.CreatedAtUtc });
+        });
+
+        builder.Entity<DockerRegistry>(e =>
+        {
+            e.ToTable("DockerRegistries");
+            e.Property(r => r.Name).HasMaxLength(120).IsRequired();
+            e.Property(r => r.ServerUrl).HasMaxLength(255).IsRequired();
+            e.Property(r => r.Username).HasMaxLength(128).IsRequired();
+            e.Property(r => r.EncryptedPassword).HasMaxLength(2000).IsRequired();
+            e.Property(r => r.Description).HasMaxLength(500);
+        });
+
+        builder.Entity<DockerAppTemplate>(e =>
+        {
+            e.ToTable("DockerAppTemplates");
+            e.Property(t => t.Name).HasMaxLength(120).IsRequired();
+            e.Property(t => t.Slug).HasMaxLength(120).IsRequired();
+            e.HasIndex(t => t.Slug).IsUnique();
+            e.Property(t => t.Category).HasMaxLength(64).IsRequired();
+            e.Property(t => t.Description).HasMaxLength(1000);
+            e.Property(t => t.IconKey).HasMaxLength(64);
+            e.Property(t => t.IconUrl).HasMaxLength(500);
+            e.Property(t => t.Version).HasMaxLength(64);
+            e.Property(t => t.SourceUrl).HasMaxLength(500);
+            e.Property(t => t.DefaultServiceName).HasMaxLength(120);
+
+            e.HasOne(t => t.DefaultRegistry)
+                .WithMany()
+                .HasForeignKey(t => t.DefaultRegistryId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<DockerAppVariable>(e =>
+        {
+            e.ToTable("DockerAppVariables");
+            e.Property(v => v.Key).HasMaxLength(120).IsRequired();
+            e.Property(v => v.Label).HasMaxLength(150).IsRequired();
+            e.Property(v => v.Description).HasMaxLength(500);
+            e.Property(v => v.DefaultValue).HasMaxLength(500);
+            e.Property(v => v.OptionsJson).HasMaxLength(2000);
+            e.HasIndex(v => new { v.DockerAppTemplateId, v.Key }).IsUnique();
+
+            e.HasOne(v => v.Template)
+                .WithMany(t => t.Variables)
+                .HasForeignKey(v => v.DockerAppTemplateId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<DockerAppInstance>(e =>
+        {
+            e.ToTable("DockerAppInstances");
+            e.Property(i => i.Name).HasMaxLength(120).IsRequired();
+            e.Property(i => i.StackSlug).HasMaxLength(80).IsRequired();
+            e.HasIndex(i => new { i.DockerHostNodeId, i.StackSlug }).IsUnique();
+            e.Property(i => i.AssignedPortsJson).HasMaxLength(1000);
+            e.Property(i => i.DomainName).HasMaxLength(255);
+            e.Property(i => i.LastError).HasMaxLength(2000);
+
+            e.HasOne(i => i.Project)
+                .WithMany(p => p.DockerAppInstances)
+                .HasForeignKey(i => i.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(i => i.DockerHostNode)
+                .WithMany(n => n.DockerAppInstances)
+                .HasForeignKey(i => i.DockerHostNodeId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(i => i.Template)
+                .WithMany(t => t.Instances)
+                .HasForeignKey(i => i.TemplateId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            e.HasOne(i => i.Registry)
+                .WithMany()
+                .HasForeignKey(i => i.RegistryId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            e.HasOne(i => i.DeployedByUser)
+                .WithMany()
+                .HasForeignKey(i => i.DeployedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<DockerAppJob>(e =>
+        {
+            e.ToTable("DockerAppJobs");
+            e.Property(j => j.TriggeredByUserId).HasMaxLength(255);
+            e.Property(j => j.ErrorMessage).HasMaxLength(2000);
+
+            e.HasOne(j => j.Instance)
+                .WithMany(i => i.Jobs)
+                .HasForeignKey(j => j.DockerAppInstanceId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

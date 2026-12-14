@@ -1,0 +1,364 @@
+@model List<EazyHost.Core.Entities.DockerAppTemplate>
+@using EazyHost.Core.Entities
+@using EazyHost.Core.Enums
+@using System.Text.Json
+@{
+    ViewData["Title"] = "App Catalog";
+    var projects = ViewBag.Projects as List<Project> ?? new List<Project>();
+    var selectedProjectId = ViewBag.SelectedProjectId as Guid?;
+    var dockerHosts = ViewBag.DockerHosts as List<ProxmoxNode> ?? new List<ProxmoxNode>();
+    var registries = ViewBag.Registries as List<DockerRegistry> ?? new List<DockerRegistry>();
+    var categories = Model.Select(t => t.Category).Distinct().OrderBy(c => c).ToList();
+    var jsonOpts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+}
+
+<div class="w-full px-5 sm:px-7 py-6 space-y-6"
+     x-data="{
+         search: '',
+         category: '',
+         deployOpen: false,
+         customMode: false,
+         loadingDefaults: false,
+         showYamlPreview: false,
+         selectedTemplate: null,
+         projectId: '@(selectedProjectId?.ToString() ?? "")',
+         nodeId: '@(dockerHosts.FirstOrDefault()?.Id.ToString() ?? "")',
+         registryId: '',
+         appName: '',
+         stackSlug: '',
+         proxyEnabled: false,
+         domainName: '',
+         supportsProxy: false,
+         hostBaseDomain: '',
+         extraEnvRaw: '',
+         customComposeYaml: '',
+         envValues: {},
+         async openDeploy(el) {
+             this.customMode = false;
+             this.selectedTemplate = JSON.parse(el.dataset.template);
+             this.appName = this.selectedTemplate.name;
+             this.stackSlug = this.selectedTemplate.slug;
+             this.registryId = this.selectedTemplate.defaultRegistryId || '';
+             this.proxyEnabled = false;
+             this.domainName = '';
+             this.extraEnvRaw = '';
+             this.showYamlPreview = false;
+             this.envValues = {};
+             this.deployOpen = true;
+             await this.refreshDefaults();
+         },
+         openCustomDeploy() {
+             this.customMode = true;
+             this.selectedTemplate = null;
+             this.appName = 'Custom Stack';
+             this.stackSlug = 'custom-stack';
+             this.registryId = '';
+             this.proxyEnabled = false;
+             this.domainName = '';
+             this.extraEnvRaw = '';
+             this.customComposeYaml = 'services:\n  app:\n    image: nginx:alpine\n    restart: unless-stopped\n    ports:\n      - &quot;10080:80&quot;\n'.replaceAll('&quot;', String.fromCharCode(34));
+             this.envValues = {};
+             this.deployOpen = true;
+         },
+         async refreshDefaults() {
+             if (!this.selectedTemplate) return;
+             this.loadingDefaults = true;
+             try {
+                 const qs = `templateId=${this.selectedTemplate.id}` + (this.nodeId ? `&nodeId=${this.nodeId}` : '');
+                 const res = await fetch('/Apps/Catalog/Defaults?' + qs);
+                 if (res.ok) {
+                     const data = await res.json();
+                     this.envValues = data.defaults || {};
+                     this.supportsProxy = !!data.supportsProxy;
+                     this.hostBaseDomain = data.baseDomain || '';
+                     if (this.supportsProxy && this.hostBaseDomain && !this.domainName) {
+                         this.domainName = `${this.stackSlug}.${this.hostBaseDomain}`;
+                     }
+                 }
+             } finally {
+                 this.loadingDefaults = false;
+             }
+         },
+         matchesFilter(name, cat, desc) {
+             if (this.category && cat !== this.category) return false;
+             if (!this.search) return true;
+             const q = this.search.toLowerCase();
+             return (name + ' ' + cat + ' ' + desc).toLowerCase().includes(q);
+         }
+     }"
+     @@keydown.escape.window="deployOpen = false">
+
+    <!-- Page Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                    <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                    <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                    <path d="M17.5 14v7M14 17.5h7" />
+                </svg>
+            </div>
+            <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Docker App Catalog</h1>
+        </div>
+        <div class="flex items-center gap-2.5 self-start sm:self-auto">
+            <a href="/Apps" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold">
+                Deployed Apps
+            </a>
+            @if (projects.Any() && dockerHosts.Any())
+            {
+                <button type="button" @@click="openCustomDeploy()"
+                        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                    Custom Compose
+                </button>
+            }
+        </div>
+    </div>
+
+    @if (!dockerHosts.Any())
+    {
+        <div class="rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
+            No accessible <strong>Docker Host</strong> nodes are configured for your account yet. Ask a System Admin to add a Docker Host running <code class="font-mono">EazyHost.DockerAgent</code> and grant cluster access.
+        </div>
+    }
+
+    <!-- Filter Bar -->
+    <div class="bg-white rounded-xl border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" @@click="category = ''"
+                    :class="category === '' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer">
+                All (@Model.Count)
+            </button>
+            @foreach (var cat in categories)
+            {
+                <button type="button" @@click="category = '@cat'"
+                        :class="category === '@cat' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer">
+                    @cat
+                </button>
+            }
+        </div>
+        <div class="relative w-full lg:w-72">
+            <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+            <input type="search" x-model="search" placeholder="Search apps..."
+                   class="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+        </div>
+    </div>
+
+    <!-- App Catalog Card Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        @foreach (var t in Model)
+        {
+            var templateJson = JsonSerializer.Serialize(new
+            {
+                id = t.Id,
+                name = t.Name,
+                slug = t.Slug,
+                category = t.Category,
+                version = t.Version,
+                description = t.Description,
+                composeYaml = t.ComposeYaml,
+                defaultRegistryId = t.DefaultRegistryId?.ToString() ?? "",
+                supportsReverseProxy = t.SupportsReverseProxy,
+                variables = t.Variables.OrderBy(v => v.SortOrder).Select(v => new
+                {
+                    key = v.Key,
+                    label = v.Label,
+                    description = v.Description ?? "",
+                    type = (int)v.Type,
+                    defaultValue = v.DefaultValue ?? "",
+                    optionsJson = v.OptionsJson ?? "",
+                    isRequired = v.IsRequired,
+                    autoGenerate = v.AutoGenerate
+                })
+            }, jsonOpts);
+            var safeName = t.Name.Replace("'", "\\'");
+            var safeCat = t.Category.Replace("'", "\\'");
+            var safeDesc = (t.Description ?? "").Replace("'", "\\'");
+
+            <div x-show="matchesFilter('@safeName', '@safeCat', '@safeDesc')"
+                 class="bg-white rounded-xl border border-slate-200 p-5 flex flex-col justify-between gap-4 hover:border-blue-300 transition-colors">
+                <div class="space-y-3">
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-600 flex items-center justify-center shrink-0 font-mono text-xs font-bold uppercase">
+                                @(t.Name.Length >= 2 ? t.Name[..2] : t.Name)
+                            </div>
+                            <div class="min-w-0">
+                                <h2 class="text-base font-bold text-slate-900 truncate">@t.Name</h2>
+                                <div class="flex items-center gap-1.5 mt-0.5">
+                                    <span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[11px] font-semibold">@t.Category</span>
+                                    <span class="font-mono text-[11px] text-slate-400">@t.Version</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <p class="text-[13px] text-slate-600 line-clamp-2">@t.Description</p>
+                </div>
+
+                <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <span class="text-xs font-mono text-slate-400">@t.Variables.Count config var(s)</span>
+                    @if (projects.Any() && dockerHosts.Any())
+                    {
+                        <button type="button" data-template="@templateJson" @@click="openDeploy($el)"
+                                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors cursor-pointer">
+                            Deploy
+                        </button>
+                    }
+                    else
+                    {
+                        <span class="text-xs text-slate-400">Operator role &amp; host required</span>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+
+    <!-- Deploy Drawer -->
+    <div x-show="deployOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+        <div x-show="deployOpen" x-transition.opacity @@click="deployOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+            <div x-show="deployOpen"
+                 x-transition:enter="transform transition ease-out duration-200"
+                 x-transition:enter-start="translate-x-full"
+                 x-transition:enter-end="translate-x-0"
+                 class="w-screen max-w-2xl bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 class="text-base font-bold text-slate-900" x-text="customMode ? 'Deploy Custom Docker Compose' : ('Deploy ' + (selectedTemplate?.name || 'App'))"></h2>
+                    <button type="button" @@click="deployOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                </div>
+
+                <form action="/Apps/Deploy" method="post" class="flex-1 overflow-y-auto p-6 space-y-5 text-sm">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="templateId" :value="selectedTemplate ? selectedTemplate.id : ''" />
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Project</label>
+                            <select name="projectId" x-model="projectId" required class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                @foreach (var pr in projects)
+                                {
+                                    <option value="@pr.Id">@pr.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Target Docker Host</label>
+                            <select name="dockerHostNodeId" x-model="nodeId" @@change="refreshDefaults()" required class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                @foreach (var host in dockerHosts)
+                                {
+                                    <option value="@host.Id">@host.Name (@host.Host)</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Instance Name</label>
+                            <input name="name" x-model="appName" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Stack Slug</label>
+                            <input name="stackSlug" x-model="stackSlug" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="my-app" />
+                        </div>
+                    </div>
+
+                    <!-- Private Registry -->
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Container Registry (optional)</label>
+                        <select name="registryId" x-model="registryId" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                            <option value="">Public / No Registry Auth</option>
+                            @foreach (var reg in registries)
+                            {
+                                <option value="@reg.Id">@reg.Name (@reg.ServerUrl)</option>
+                            }
+                        </select>
+                    </div>
+
+                    <!-- Reverse Proxy Option -->
+                    <div x-show="supportsProxy || customMode" class="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                        <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                            <input type="checkbox" name="proxyEnabled" value="true" x-model="proxyEnabled" class="rounded border-slate-300 text-blue-600" />
+                            <span>Enable Reverse Proxy &amp; Custom Domain</span>
+                        </label>
+                        <div x-show="proxyEnabled" x-cloak>
+                            <input name="domainName" x-model="domainName" placeholder="app.example.local"
+                                   class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 font-mono text-sm focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
+
+                    <!-- Typed Template Variables -->
+                    <template x-if="!customMode && selectedTemplate && selectedTemplate.variables.length > 0">
+                        <div class="space-y-3">
+                            <div class="flex items-center justify-between">
+                                <span class="font-semibold text-slate-800">Environment Configuration</span>
+                                <span x-show="loadingDefaults" class="text-xs text-blue-600">Allocating free ports &amp; secrets...</span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                <template x-for="v in selectedTemplate.variables" :key="v.key">
+                                    <div>
+                                        <label class="block text-xs font-semibold text-slate-700 mb-1">
+                                            <span x-text="v.label"></span>
+                                            <span class="font-mono text-slate-400 font-normal ml-1" x-text="v.key"></span>
+                                        </label>
+                                        <template x-if="v.type === 5">
+                                            <select :name="'env[' + v.key + ']'" x-model="envValues[v.key]" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                                                <option value="true">true</option>
+                                                <option value="false">false</option>
+                                            </select>
+                                        </template>
+                                        <template x-if="v.type !== 5">
+                                            <input :type="v.type === 2 ? 'number' : 'text'"
+                                                   :name="'env[' + v.key + ']'"
+                                                   x-model="envValues[v.key]"
+                                                   :required="v.isRequired"
+                                                   class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                                        </template>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                    </template>
+
+                    <!-- Custom Compose YAML or Preview -->
+                    <template x-if="customMode">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">docker-compose.yml</label>
+                            <textarea name="customComposeYaml" x-model="customComposeYaml" rows="10" required
+                                      class="w-full rounded-xl border border-slate-300 bg-slate-950 text-slate-100 px-3.5 py-3 font-mono text-xs leading-relaxed outline-none"></textarea>
+                        </div>
+                    </template>
+
+                    <template x-if="!customMode && selectedTemplate">
+                        <div>
+                            <button type="button" @@click="showYamlPreview = !showYamlPreview"
+                                    class="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer">
+                                <span x-text="showYamlPreview ? 'Hide Compose YAML preview' : 'Show Compose YAML preview'"></span>
+                            </button>
+                            <pre x-show="showYamlPreview" x-cloak x-text="selectedTemplate.composeYaml"
+                                 class="mt-2 rounded-xl bg-slate-950 text-slate-100 p-3.5 font-mono text-xs overflow-x-auto max-h-56"></pre>
+                        </div>
+                    </template>
+
+                    <!-- Extra .env overrides -->
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Additional .env Overrides (optional)</label>
+                        <textarea name="extraEnvRaw" x-model="extraEnvRaw" rows="3" placeholder="CUSTOM_FLAG=true"
+                                  class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono text-xs focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"></textarea>
+                    </div>
+
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                        <button type="button" @@click="deployOpen = false" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Deploy Stack</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+

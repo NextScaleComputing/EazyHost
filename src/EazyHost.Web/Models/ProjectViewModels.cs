@@ -22,6 +22,7 @@ public class ProjectDetailsViewModel
     public bool CanDeployVm => IsSystemAdmin || MyRole is ProjectRole.Owner or ProjectRole.Admin or ProjectRole.Operator;
     public bool CanDeleteProject => IsSystemAdmin || MyRole == ProjectRole.Owner;
     public List<VirtualMachine> Vms { get; set; } = new();
+    public List<DockerAppInstance> DockerApps { get; set; } = new();
     public List<ProjectMember> Members { get; set; } = new();
     public List<VirtualMachine> AssignableVms { get; set; } = new();
 }

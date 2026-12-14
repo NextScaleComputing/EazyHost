@@ -16,4 +16,5 @@ public class Project
 
     public ICollection<ProjectMember> Members { get; set; } = new List<ProjectMember>();
     public ICollection<VirtualMachine> VirtualMachines { get; set; } = new List<VirtualMachine>();
+    public ICollection<DockerAppInstance> DockerAppInstances { get; set; } = new List<DockerAppInstance>();
 }

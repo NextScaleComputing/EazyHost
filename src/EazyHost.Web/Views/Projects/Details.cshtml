@@ -118,12 +118,26 @@
                         class="px-3.5 py-2 rounded-lg transition-colors cursor-pointer">
                     Virtual Machines <span class="ml-1 text-[13px] text-slate-400 tabular-nums">@Model.Vms.Count</span>
                 </button>
+                <button type="button" @@click="tab = 'apps'"
+                        :class="tab === 'apps' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                        class="px-3.5 py-2 rounded-lg transition-colors cursor-pointer">
+                    Docker Apps <span class="ml-1 text-[13px] text-slate-400 tabular-nums">@Model.DockerApps.Count</span>
+                </button>
                 <button type="button" @@click="tab = 'members'"
                         :class="tab === 'members' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
                         class="px-3.5 py-2 rounded-lg transition-colors cursor-pointer">
                     Project Members <span class="ml-1 text-[13px] text-slate-400 tabular-nums">@Model.Members.Count</span>
                 </button>
             </div>
+
+            @if (Model.CanDeployVm)
+            {
+                <a x-show="tab === 'apps'" x-cloak href="/Apps/Catalog?projectId=@p.Id"
+                   class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                    Deploy Docker App
+                </a>
+            }
 
             @if (Model.CanManageMembers)
             {
@@ -222,7 +236,53 @@
             </table>
         </div>
 
-        <!-- Tab 2: Project Members -->
+        <!-- Tab 2: Docker Apps -->
+        <div x-show="tab === 'apps'" x-cloak class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left">Application / Stack</th>
+                        <th class="px-5 py-3 text-left">Docker Host</th>
+                        <th class="px-5 py-3 text-left">Status</th>
+                        <th class="px-5 py-3 text-left">Domain / Template</th>
+                        <th class="px-5 py-3 text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (!Model.DockerApps.Any())
+                    {
+                        <tr>
+                            <td colspan="5" class="px-5 py-10 text-center text-sm text-slate-500">
+                                No Docker Apps deployed in this project yet.
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var app in Model.DockerApps)
+                    {
+                        <tr class="hover:bg-slate-50/80">
+                            <td class="px-5 py-3.5">
+                                <a href="/Apps/@app.Id" class="font-semibold text-slate-900 hover:text-blue-600">@app.Name</a>
+                                <div class="text-xs font-mono text-slate-500">@app.StackSlug</div>
+                            </td>
+                            <td class="px-5 py-3.5 font-mono text-[13px] text-slate-700">@app.DockerHostNode.Name</td>
+                            <td class="px-5 py-3.5">
+                                <span class="px-2.5 py-0.5 rounded-md text-xs font-semibold border @(app.Status == DockerAppStatus.Running ? "bg-emerald-50 text-emerald-700 border-emerald-200" : app.Status == DockerAppStatus.Error ? "bg-rose-50 text-rose-700 border-rose-200" : "bg-slate-100 text-slate-600 border-slate-200")">
+                                    @app.Status
+                                </span>
+                            </td>
+                            <td class="px-5 py-3.5 text-[13px] text-slate-600">
+                                @(app.ProxyEnabled && !string.IsNullOrWhiteSpace(app.DomainName) ? app.DomainName : (app.Template?.Name ?? "Custom Compose"))
+                            </td>
+                            <td class="px-5 py-3.5 text-right">
+                                <a href="/Apps/@app.Id" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">Manage</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Tab 3: Project Members -->
         <div x-show="tab === 'members'" x-cloak class="overflow-x-auto">
             <table class="min-w-full divide-y divide-slate-200 text-sm">
                 <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">

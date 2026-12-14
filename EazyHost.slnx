@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/EazyHost.Api/EazyHost.Api.csproj" />
     <Project Path="src/EazyHost.Core/EazyHost.Core.csproj" />
+    <Project Path="src/EazyHost.DockerAgent/EazyHost.DockerAgent.csproj" />
     <Project Path="src/EazyHost.HyperVAgent/EazyHost.HyperVAgent.csproj" />
     <Project Path="src/EazyHost.Infrastructure/EazyHost.Infrastructure.csproj" />
     <Project Path="src/EazyHost.Web/EazyHost.Web.csproj" />

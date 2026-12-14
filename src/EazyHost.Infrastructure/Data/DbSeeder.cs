@@ -273,6 +273,9 @@ public static class DbSeeder
                 // Proxmox may be temporarily unreachable during startup; Admin can also trigger import manually
             }
         }
+
+        // 8. Seed starter DockerApp Catalog templates
+        await DockerAppCatalogSeeder.SeedAsync(db);
     }
 
     private static async Task BackfillIpGroupsAsync(EazyHostDbContext db)

@@ -24,6 +24,16 @@ public class ProxmoxNode
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    // Docker Host / EazyHost.DockerAgent settings
+    public string? DockerAgentUrl { get; set; }
+    public string DockerStacksPath { get; set; } = "/opt/eazyhost/stacks";
+    public int DockerPortRangeStart { get; set; } = 10000;
+    public int DockerPortRangeEnd { get; set; } = 19999;
+    public DockerReverseProxyType DockerReverseProxy { get; set; } = DockerReverseProxyType.None;
+    public string? DockerBaseDomain { get; set; }
+    public string? DockerProxyNetwork { get; set; } = "proxy";
+
     public ICollection<IpAddress> IpAddresses { get; set; } = new List<IpAddress>();
     public ICollection<VirtualMachine> VirtualMachines { get; set; } = new List<VirtualMachine>();
+    public ICollection<DockerAppInstance> DockerAppInstances { get; set; } = new List<DockerAppInstance>();
 }

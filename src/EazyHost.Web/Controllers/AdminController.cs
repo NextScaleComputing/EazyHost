@@ -533,7 +533,12 @@ public class AdminController : Controller
     [HttpPost("/Nodes/Edit")]
     [HttpPost("/Admin/EditNode")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> EditNode(Guid id, Guid? proxmoxClusterId, HypervisorType? hypervisorType, string name, string host, int port, string nodeName, string storagePool, string bridgeName, string? username, string? password, string? apiTokenId, string? apiTokenSecret, string? returnUrl = null)
+    public async Task<IActionResult> EditNode(
+        Guid id, Guid? proxmoxClusterId, HypervisorType? hypervisorType, string name, string host, int port, string nodeName,
+        string storagePool, string bridgeName, string? username, string? password, string? apiTokenId, string? apiTokenSecret,
+        string? dockerAgentUrl = null, string? dockerStacksPath = null, int? dockerPortRangeStart = null, int? dockerPortRangeEnd = null,
+        DockerReverseProxyType? dockerReverseProxy = null, string? dockerBaseDomain = null, string? dockerProxyNetwork = null,
+        string? returnUrl = null)
     {
         var node = await _db.ProxmoxNodes.FindAsync(id);
         if (node == null) return RedirectToAction(nameof(Nodes));
@@ -560,6 +565,13 @@ public class AdminController : Controller
         if (!string.IsNullOrWhiteSpace(password)) node.Password = password;
         if (!string.IsNullOrWhiteSpace(apiTokenId)) node.ApiTokenId = apiTokenId.Trim();
         if (!string.IsNullOrWhiteSpace(apiTokenSecret)) node.ApiTokenSecret = apiTokenSecret.Trim();
+        if (dockerAgentUrl != null) node.DockerAgentUrl = string.IsNullOrWhiteSpace(dockerAgentUrl) ? null : dockerAgentUrl.Trim();
+        if (!string.IsNullOrWhiteSpace(dockerStacksPath)) node.DockerStacksPath = dockerStacksPath.Trim();
+        if (dockerPortRangeStart is > 1024) node.DockerPortRangeStart = dockerPortRangeStart.Value;
+        if (dockerPortRangeEnd is > 1024) node.DockerPortRangeEnd = dockerPortRangeEnd.Value;
+        if (dockerReverseProxy.HasValue) node.DockerReverseProxy = dockerReverseProxy.Value;
+        if (dockerBaseDomain != null) node.DockerBaseDomain = string.IsNullOrWhiteSpace(dockerBaseDomain) ? null : dockerBaseDomain.Trim();
+        if (dockerProxyNetwork != null) node.DockerProxyNetwork = string.IsNullOrWhiteSpace(dockerProxyNetwork) ? null : dockerProxyNetwork.Trim();
 
         await _db.SaveChangesAsync();
         TempData["Success"] = $"Updated node '{node.Name}'.";

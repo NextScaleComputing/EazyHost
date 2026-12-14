@@ -14,9 +14,9 @@
          addPort: 8006,
          onAddTypeChange() {
              const t = Number(this.addType);
-             this.addPort = t === 3 ? 9443 : (t === 2 ? 8007 : (t === 1 ? 8443 : 8006));
+             this.addPort = t === 3 ? 8543 : (t === 2 ? 8007 : (t === 1 ? 8443 : 8006));
          },
-         editNode: { id: 0, clusterId: 0, hypervisorType: 0, name: '', host: '', port: 8006, nodeName: '', storagePool: '', bridgeName: '' },
+         editNode: { id: 0, clusterId: 0, hypervisorType: 0, name: '', host: '', port: 8006, nodeName: '', storagePool: '', bridgeName: '', dockerAgentUrl: '', dockerStacksPath: '/opt/eazyhost/stacks', dockerPortRangeStart: 10000, dockerPortRangeEnd: 19999, dockerReverseProxy: 0, dockerBaseDomain: '', dockerProxyNetwork: 'proxy' },
          openEdit(el) { this.editNode = JSON.parse(el.dataset.item); this.editOpen = true; }
      }"
      @@keydown.escape.window="drawerOpen = false; editOpen = false">
@@ -110,7 +110,7 @@
                         var typeLabel = isDocker ? "Docker Host" : (isPbs ? "Proxmox PBS" : (isHv ? "Hyper-V" : "Proxmox VE"));
                         var nodeUrl = node.ProxmoxClusterId.HasValue ? $"/Clusters/{node.ProxmoxClusterId.Value}/Nodes/{node.Id}" : $"/Nodes/{node.Id}";
                         var searchText = $"{node.Name} {node.NodeName} {node.Host} {node.StoragePool} {node.BridgeName} {node.ProxmoxCluster?.Name} {typeLabel}".ToLowerInvariant();
-                        var editJson = System.Text.Json.JsonSerializer.Serialize(new { id = node.Id, clusterId = node.ProxmoxClusterId?.ToString() ?? "", hypervisorType = (int)node.HypervisorType, name = node.Name, host = node.Host, port = node.Port, nodeName = node.NodeName, storagePool = node.StoragePool, bridgeName = node.BridgeName });
+                        var editJson = System.Text.Json.JsonSerializer.Serialize(new { id = node.Id, clusterId = node.ProxmoxClusterId?.ToString() ?? "", hypervisorType = (int)node.HypervisorType, name = node.Name, host = node.Host, port = node.Port, nodeName = node.NodeName, storagePool = node.StoragePool, bridgeName = node.BridgeName, dockerAgentUrl = node.DockerAgentUrl ?? "", dockerStacksPath = node.DockerStacksPath, dockerPortRangeStart = node.DockerPortRangeStart, dockerPortRangeEnd = node.DockerPortRangeEnd, dockerReverseProxy = (int)node.DockerReverseProxy, dockerBaseDomain = node.DockerBaseDomain ?? "", dockerProxyNetwork = node.DockerProxyNetwork ?? "proxy" });
                         <tr class="node-row hover:bg-slate-50/80 transition-colors duration-150" data-cluster="@(node.ProxmoxClusterId?.ToString() ?? "")" data-search="@searchText">
                             <td class="px-5 py-3.5 whitespace-nowrap">
                                 <div class="flex items-center gap-3">
@@ -258,8 +258,48 @@
                             <input name="ApiTokenId" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="root@pam!eazyhost" />
                         </div>
                         <div>
-                            <label class="block font-semibold text-slate-700 mb-1.5">API Secret / Hyper-V Key / Portainer X-API-Key</label>
+                            <label class="block font-semibold text-slate-700 mb-1.5">API Secret / Hyper-V Key / DockerAgent Key</label>
                             <input name="ApiTokenSecret" type="password" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
+                    <div x-show="Number(addType) === 3" x-cloak class="space-y-3 pt-2 border-t border-slate-100">
+                        <div class="text-xs font-semibold uppercase tracking-wide text-blue-600">DockerApp Agent &amp; Routing</div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Docker Agent URL (optional override)</label>
+                            <input name="DockerAgentUrl" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="http://172.18.101.4:8543" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Stacks Base Path</label>
+                            <input name="DockerStacksPath" value="/opt/eazyhost/stacks" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">Port Range Start</label>
+                                <input name="DockerPortRangeStart" type="number" value="10000" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            </div>
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">Port Range End</label>
+                                <input name="DockerPortRangeEnd" type="number" value="19999" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">Reverse Proxy</label>
+                                <select name="DockerReverseProxy" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none">
+                                    <option value="0">None (Host Ports)</option>
+                                    <option value="1">Traefik</option>
+                                    <option value="2">Caddy</option>
+                                    <option value="3">Nginx Proxy Manager</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">Proxy Network</label>
+                                <input name="DockerProxyNetwork" value="proxy" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Base Domain (optional)</label>
+                            <input name="DockerBaseDomain" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="apps.internal.local" />
                         </div>
                     </div>
                     <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
@@ -334,8 +374,48 @@
                         </div>
                     </div>
                     <div class="pt-2 border-t border-slate-100">
-                        <label class="block font-semibold text-slate-700 mb-1.5">New API Secret / Hyper-V Key (optional)</label>
+                        <label class="block font-semibold text-slate-700 mb-1.5">New API Secret / Hyper-V / DockerAgent Key (optional)</label>
                         <input name="apiTokenSecret" type="password" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Leave blank to keep current key" />
+                    </div>
+                    <div x-show="Number(editNode.hypervisorType) === 3" x-cloak class="space-y-3 pt-2 border-t border-slate-100">
+                        <div class="text-xs font-semibold uppercase tracking-wide text-blue-600">DockerApp Agent &amp; Routing</div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Docker Agent URL (optional override)</label>
+                            <input name="dockerAgentUrl" :value="editNode.dockerAgentUrl" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="http://172.18.101.4:8543" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Stacks Base Path</label>
+                            <input name="dockerStacksPath" :value="editNode.dockerStacksPath" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">Port Range Start</label>
+                                <input name="dockerPortRangeStart" type="number" :value="editNode.dockerPortRangeStart" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            </div>
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">Port Range End</label>
+                                <input name="dockerPortRangeEnd" type="number" :value="editNode.dockerPortRangeEnd" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">Reverse Proxy</label>
+                                <select name="dockerReverseProxy" :value="editNode.dockerReverseProxy" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none">
+                                    <option value="0">None (Host Ports)</option>
+                                    <option value="1">Traefik</option>
+                                    <option value="2">Caddy</option>
+                                    <option value="3">Nginx Proxy Manager</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">Proxy Network</label>
+                                <input name="dockerProxyNetwork" :value="editNode.dockerProxyNetwork" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Base Domain (optional)</label>
+                            <input name="dockerBaseDomain" :value="editNode.dockerBaseDomain" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="apps.internal.local" />
+                        </div>
                     </div>
                     <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
                         <button type="button" @@click="editOpen = false" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>

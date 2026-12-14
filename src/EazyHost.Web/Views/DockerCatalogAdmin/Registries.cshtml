@@ -1,0 +1,176 @@
+@model List<EazyHost.Core.Entities.DockerRegistry>
+@using System.Text.Json
+@{
+    ViewData["Title"] = "Container Registries";
+    var jsonOpts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+}
+
+<div class="w-full px-5 sm:px-7 py-6 space-y-6"
+     x-data="{
+         drawerOpen: false,
+         isEdit: false,
+         form: { id: '', name: '', serverUrl: 'ghcr.io', username: '', description: '' },
+         openCreate() {
+             this.isEdit = false;
+             this.form = { id: '', name: '', serverUrl: 'ghcr.io', username: '', description: '' };
+             this.drawerOpen = true;
+         },
+         openEdit(el) {
+             this.isEdit = true;
+             this.form = JSON.parse(el.dataset.item);
+             this.drawerOpen = true;
+         }
+     }"
+     @@keydown.escape.window="drawerOpen = false">
+
+    <!-- Page Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+            </div>
+            <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Container Registries</h1>
+        </div>
+        <div class="flex items-center gap-2.5 self-start sm:self-auto">
+            <a href="/DockerCatalog"
+               class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer">
+                Back to Catalog
+            </a>
+            <button type="button" @@click="openCreate()"
+                    class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                Add Registry
+            </button>
+        </div>
+    </div>
+
+    <!-- Single Unified Table -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+            <h2 class="text-base font-semibold text-slate-900">Private registries <span class="text-slate-400 font-normal tabular-nums">(@Model.Count)</span></h2>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left">Name</th>
+                        <th class="px-5 py-3 text-left">Registry Server</th>
+                        <th class="px-5 py-3 text-left">Username</th>
+                        <th class="px-5 py-3 text-left">Status</th>
+                        <th class="px-5 py-3 text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (!Model.Any())
+                    {
+                        <tr>
+                            <td colspan="5" class="px-5 py-10 text-center text-sm text-slate-500">
+                                No private container registries configured yet. Public images deploy with zero configuration.
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var r in Model)
+                    {
+                        var editJson = JsonSerializer.Serialize(new { id = r.Id, name = r.Name, serverUrl = r.ServerUrl, username = r.Username, description = r.Description ?? "" }, jsonOpts);
+                        <tr class="hover:bg-slate-50/80 transition-colors">
+                            <td class="px-5 py-3.5">
+                                <div class="font-semibold text-slate-900">@r.Name</div>
+                                @if (!string.IsNullOrWhiteSpace(r.Description))
+                                {
+                                    <div class="text-[13px] text-slate-500">@r.Description</div>
+                                }
+                            </td>
+                            <td class="px-5 py-3.5 font-mono text-[13px] text-blue-700">@r.ServerUrl</td>
+                            <td class="px-5 py-3.5 font-mono text-[13px] text-slate-700">@r.Username</td>
+                            <td class="px-5 py-3.5">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(r.IsActive ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200")">
+                                    <span class="w-1.5 h-1.5 rounded-full @(r.IsActive ? "bg-emerald-500" : "bg-slate-400")"></span>
+                                    @(r.IsActive ? "Active" : "Disabled")
+                                </span>
+                            </td>
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                <div class="inline-flex items-center gap-1.5">
+                                    <button type="button" data-item="@editJson" @@click="openEdit($el)"
+                                            class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm cursor-pointer">
+                                        Edit
+                                    </button>
+                                    <form action="/DockerRegistries/Toggle" method="post" class="inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@r.Id" />
+                                        <button type="submit" title="@(r.IsActive ? "Disable" : "Enable")"
+                                                class="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 cursor-pointer">
+                                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0" /><line x1="12" y1="2" x2="12" y2="12" /></svg>
+                                        </button>
+                                    </form>
+                                    <form action="/DockerRegistries/Delete" method="post" class="inline" onsubmit="return confirm('Delete this registry credential?');">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@r.Id" />
+                                        <button type="submit" title="Delete"
+                                                class="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 cursor-pointer">
+                                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /></svg>
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Add / Edit Registry Drawer -->
+    <div x-show="drawerOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+        <div x-show="drawerOpen" x-transition.opacity @@click="drawerOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+            <div x-show="drawerOpen"
+                 x-transition:enter="transform transition ease-out duration-200"
+                 x-transition:enter-start="translate-x-full"
+                 x-transition:enter-end="translate-x-0"
+                 class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 class="text-base font-bold text-slate-900" x-text="isEdit ? 'Edit Registry' : 'Add Container Registry'"></h2>
+                    <button type="button" @@click="drawerOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                </div>
+
+                <form :action="isEdit ? '/DockerRegistries/Edit' : '/DockerRegistries/Create'" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="id" :value="form.id" />
+
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Display Name</label>
+                        <input name="name" x-model="form.name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="GitHub Container Registry" />
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Registry Server URL</label>
+                        <input name="serverUrl" x-model="form.serverUrl" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="ghcr.io" />
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Username</label>
+                        <input name="username" x-model="form.username" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5" x-text="isEdit ? 'New Password / PAT (leave blank to keep)' : 'Password / Personal Access Token'"></label>
+                        <input name="password" type="password" :required="!isEdit" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Description</label>
+                        <input name="description" x-model="form.description" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    </div>
+
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                        <button type="button" @@click="drawerOpen = false" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer" x-text="isEdit ? 'Save Changes' : 'Add Registry'"></button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+

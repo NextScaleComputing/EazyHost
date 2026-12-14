@@ -18,6 +18,8 @@
         : "text-slate-400 group-hover:text-slate-600";
 
     var projectsActive = IsActive("Projects");
+    var dockerAppsActive = IsActive("DockerApps", "Index", "Details");
+    var dockerAppCatalogActive = IsActive("DockerApps", "Catalog", "Deploy");
     var vmIndexActive = IsActive("Vm", "Index", "Details");
     var vmDeployActive = IsActive("Vm", "Deploy");
     var overviewActive = IsActive("Admin", "Index");
@@ -27,6 +29,8 @@
     var ipActive = IsActive("Admin", "IpPool", "IpGroupDetails", "IpPoolAll");
     var plansActive = IsActive("Admin", "Plans");
     var templatesActive = IsActive("Admin", "Templates");
+    var dockerCatalogAdminActive = IsActive("DockerCatalogAdmin", "Index");
+    var dockerRegistriesActive = IsActive("DockerCatalogAdmin", "Registries");
     var usersActive = IsActive("Admin", "Users") || IsActive("Users", "Details");
     var logsActive = IsActive("Logs");
 }
@@ -78,6 +82,29 @@
                     <line x1="8" y1="12" x2="16" y2="12" />
                 </svg>
                 <span x-show="!sidebarCollapsed" class="truncate">Deploy VM</span>
+            </a>
+
+            <a href="/Apps" title="Docker Apps"
+               :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : 'px-3'"
+               class="group flex items-center gap-3 py-2.5 rounded-xl text-[15px] transition-colors duration-150 cursor-pointer @ItemClass(dockerAppsActive)">
+                <svg class="w-5 h-5 shrink-0 @IconClass(dockerAppsActive)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                    <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                    <line x1="12" y1="22.08" x2="12" y2="12" />
+                </svg>
+                <span x-show="!sidebarCollapsed" class="truncate">Docker Apps</span>
+            </a>
+
+            <a href="/Apps/Catalog" title="App Catalog"
+               :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : 'px-3'"
+               class="group flex items-center gap-3 py-2.5 rounded-xl text-[15px] transition-colors duration-150 cursor-pointer @ItemClass(dockerAppCatalogActive)">
+                <svg class="w-5 h-5 shrink-0 @IconClass(dockerAppCatalogActive)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                    <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                    <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                    <path d="M17.5 14v7M14 17.5h7" />
+                </svg>
+                <span x-show="!sidebarCollapsed" class="truncate">App Catalog</span>
             </a>
         </div>
 
@@ -174,6 +201,27 @@
                         <polyline points="2 12 12 17 22 12" />
                     </svg>
                     <span x-show="!sidebarCollapsed" class="truncate">OS Templates</span>
+                </a>
+
+                <a href="/DockerCatalog" title="Docker Catalog"
+                   :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : 'px-3'"
+                   class="group flex items-center gap-3 py-2.5 rounded-xl text-[15px] transition-colors duration-150 cursor-pointer @ItemClass(dockerCatalogAdminActive)">
+                    <svg class="w-5 h-5 shrink-0 @IconClass(dockerCatalogAdminActive)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                        <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                        <line x1="12" y1="22.08" x2="12" y2="12" />
+                    </svg>
+                    <span x-show="!sidebarCollapsed" class="truncate">Docker Catalog</span>
+                </a>
+
+                <a href="/DockerRegistries" title="Registries"
+                   :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : 'px-3'"
+                   class="group flex items-center gap-3 py-2.5 rounded-xl text-[15px] transition-colors duration-150 cursor-pointer @ItemClass(dockerRegistriesActive)">
+                    <svg class="w-5 h-5 shrink-0 @IconClass(dockerRegistriesActive)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                    </svg>
+                    <span x-show="!sidebarCollapsed" class="truncate">Registries</span>
                 </a>
 
                 <a href="/Users" title="Users"
