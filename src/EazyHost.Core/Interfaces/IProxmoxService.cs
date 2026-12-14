@@ -19,4 +19,8 @@ public interface IProxmoxService
     Task<ProxmoxConsoleTicket> CreateVncTicketAsync(ProxmoxNode node, int vmId, CancellationToken ct = default);
     Task<ClientWebSocket> ConnectVncWebSocketAsync(ProxmoxNode node, int vmId, ProxmoxConsoleTicket ticket, CancellationToken ct = default);
     Task<List<ProxmoxClusterVmInfo>> ListClusterVmsAsync(ProxmoxNode node, CancellationToken ct = default);
+    Task<ProxmoxVmHardwareConfig> GetVmHardwareConfigAsync(ProxmoxNode node, int vmId, CancellationToken ct = default);
+    Task UpdateVmConfigAsync(ProxmoxNode node, int vmId, Dictionary<string, string> parameters, CancellationToken ct = default);
+    Task ResizeDiskByDeltaAsync(ProxmoxNode node, int vmId, string diskName, int addGb, CancellationToken ct = default);
+    Task<string> AddDiskAsync(ProxmoxNode node, int vmId, ProxmoxAddDiskRequest request, CancellationToken ct = default);
 }

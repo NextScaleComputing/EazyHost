@@ -125,3 +125,95 @@ public class HyperVProvisionResponse
     public string Name { get; set; } = string.Empty;
     public string HostNode { get; set; } = string.Empty;
 }
+
+public class ProxmoxVmHardwareConfig
+{
+    public int Sockets { get; set; } = 1;
+    public int Cores { get; set; } = 1;
+    public string CpuType { get; set; } = "x86-64-v2-AES";
+    public int MemoryMb { get; set; } = 1024;
+    public int? BalloonMb { get; set; }
+    public bool StartOnBoot { get; set; }
+    public bool QemuAgentEnabled { get; set; }
+    public string? Bios { get; set; }
+    public string? Machine { get; set; }
+    public string? ScsiHw { get; set; }
+    public List<ProxmoxVmDiskInfo> Disks { get; set; } = new();
+    public List<ProxmoxVmNicInfo> Nics { get; set; } = new();
+    public ProxmoxVmCdRomInfo CdRom { get; set; } = new();
+    public Dictionary<string, string> PendingChanges { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<string> AvailableStorages { get; set; } = new();
+    public List<string> AvailableBridges { get; set; } = new();
+    public List<string> AvailableIsos { get; set; } = new();
+    public bool HasPendingChanges => PendingChanges.Count > 0;
+}
+
+public class ProxmoxVmDiskInfo
+{
+    public string Key { get; set; } = string.Empty;
+    public string Storage { get; set; } = string.Empty;
+    public string Volume { get; set; } = string.Empty;
+    public string Size { get; set; } = string.Empty;
+    public string RawValue { get; set; } = string.Empty;
+    public bool IsPending { get; set; }
+}
+
+public class ProxmoxVmNicInfo
+{
+    public string Key { get; set; } = string.Empty;
+    public string Model { get; set; } = "virtio";
+    public string MacAddress { get; set; } = string.Empty;
+    public string Bridge { get; set; } = "vmbr0";
+    public int? VlanTag { get; set; }
+    public bool Firewall { get; set; }
+    public bool LinkDown { get; set; }
+    public string RawValue { get; set; } = string.Empty;
+    public bool IsPending { get; set; }
+}
+
+public class ProxmoxVmCdRomInfo
+{
+    public string Key { get; set; } = "ide2";
+    public string Media { get; set; } = "none";
+    public bool IsMounted => !string.IsNullOrWhiteSpace(Media) && !Media.Equals("none", StringComparison.OrdinalIgnoreCase);
+    public bool IsPending { get; set; }
+}
+
+public class ProxmoxUpdateComputeRequest
+{
+    public int Sockets { get; set; } = 1;
+    public int Cores { get; set; } = 1;
+    public string CpuType { get; set; } = "x86-64-v2-AES";
+    public int MemoryMb { get; set; } = 1024;
+    public int? BalloonMb { get; set; }
+    public bool RebootNow { get; set; }
+}
+
+public class ProxmoxAddDiskRequest
+{
+    public string Bus { get; set; } = "scsi";
+    public string Storage { get; set; } = string.Empty;
+    public int SizeGb { get; set; } = 20;
+    public bool Discard { get; set; } = true;
+    public bool SsdEmulation { get; set; } = true;
+}
+
+public class ProxmoxUpdateNicRequest
+{
+    public string NicKey { get; set; } = "net0";
+    public string Model { get; set; } = "virtio";
+    public string? MacAddress { get; set; }
+    public string Bridge { get; set; } = "vmbr0";
+    public int? VlanTag { get; set; }
+    public bool Firewall { get; set; }
+    public bool LinkDown { get; set; }
+}
+
+public class ProxmoxUpdateOptionsRequest
+{
+    public bool StartOnBoot { get; set; }
+    public bool QemuAgentEnabled { get; set; }
+    public string CdRomKey { get; set; } = "ide2";
+    public string? IsoVolume { get; set; }
+    public bool RebootNow { get; set; }
+}

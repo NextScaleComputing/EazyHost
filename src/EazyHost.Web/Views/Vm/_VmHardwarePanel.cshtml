@@ -1,0 +1,621 @@
+@model EazyHost.Web.Models.VmDetailsViewModel
+@using EazyHost.Core.Enums
+@{
+    var vm = Model.Vm;
+    var hw = Model.HardwareConfig;
+    var isRunning = vm.Status == VmStatus.Running;
+    var cpuPending = hw != null && (hw.PendingChanges.ContainsKey("cores") || hw.PendingChanges.ContainsKey("sockets") || hw.PendingChanges.ContainsKey("cpu"));
+    var memPending = hw != null && (hw.PendingChanges.ContainsKey("memory") || hw.PendingChanges.ContainsKey("balloon"));
+    var optPending = hw != null && (hw.PendingChanges.ContainsKey("onboot") || hw.PendingChanges.ContainsKey("agent"));
+}
+
+<div class="bg-white rounded-xl border border-slate-200 overflow-hidden"
+     x-data="{
+         drawer: null,
+         memMb: @(hw?.MemoryMb ?? vm.VmPlan.MemoryMb),
+         resizeDiskKey: '',
+         resizeDiskSize: '',
+         resizeAddGb: 20,
+         nicKey: 'net0',
+         nicModel: 'virtio',
+         nicMac: '',
+         nicBridge: '@(vm.ProxmoxNode.BridgeName)',
+         nicVlan: '',
+         nicFirewall: false,
+         nicLinkDown: false,
+         openResize(key, size) {
+             this.resizeDiskKey = key;
+             this.resizeDiskSize = size;
+             this.resizeAddGb = 20;
+             this.drawer = 'resize';
+         },
+         openNic(key, model, mac, bridge, vlan, fw, down) {
+             this.nicKey = key;
+             this.nicModel = model || 'virtio';
+             this.nicMac = mac || '';
+             this.nicBridge = bridge || '@(vm.ProxmoxNode.BridgeName)';
+             this.nicVlan = vlan || '';
+             this.nicFirewall = !!fw;
+             this.nicLinkDown = !!down;
+             this.drawer = 'nic';
+         }
+     }"
+     @@keydown.escape.window="drawer = null">
+
+    <!-- Header -->
+    <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+            <svg class="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4" y="4" width="16" height="16" rx="2" />
+                <rect x="9" y="9" width="6" height="6" />
+                <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" />
+            </svg>
+            <h2 class="text-base font-semibold text-slate-900">Hardware &amp; options</h2>
+            <span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[13px] font-mono font-semibold">Live Proxmox</span>
+            @if (hw?.HasPendingChanges == true)
+            {
+                <span class="px-2.5 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[13px] font-semibold">Pending reboot</span>
+            }
+        </div>
+        @if (Model.IsOwnerOrAdmin && hw != null)
+        {
+            <button type="button" @@click="drawer = 'addDisk'"
+                    class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                Add Disk
+            </button>
+        }
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(Model.HardwareError))
+    {
+        <div class="p-5">
+            <div class="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-800">
+                Could not load live hardware config from Proxmox: <span class="font-mono">@Model.HardwareError</span>
+            </div>
+        </div>
+    }
+    else if (hw != null)
+    {
+        @if (hw.HasPendingChanges)
+        {
+            <div class="px-5 pt-4">
+                <div class="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm text-amber-900">
+                    <div>
+                        <strong class="font-semibold">Pending hardware changes:</strong>
+                        <span class="font-mono text-[13px]">@string.Join(", ", hw.PendingChanges.Keys)</span>
+                        — will take effect after the next VM reboot.
+                    </div>
+                    @if (Model.IsOwnerOrAdmin && isRunning)
+                    {
+                        <form asp-action="Power" method="post" class="shrink-0">
+                            <input type="hidden" name="id" value="@vm.Id" />
+                            <input type="hidden" name="action" value="@VmPowerAction.Reboot" />
+                            <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold cursor-pointer">
+                                Reboot Now
+                            </button>
+                        </form>
+                    }
+                </div>
+            </div>
+        }
+
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left w-52">Device</th>
+                        <th class="px-5 py-3 text-left">Configuration</th>
+                        @if (Model.IsOwnerOrAdmin)
+                        {
+                            <th class="px-5 py-3 text-right w-32">Action</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    <!-- CPU -->
+                    <tr class="hover:bg-slate-50/80">
+                        <td class="px-5 py-3.5 font-semibold text-slate-900 whitespace-nowrap">Processors (CPU)</td>
+                        <td class="px-5 py-3.5 text-slate-700">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-mono font-semibold text-slate-900">@(hw.Sockets * hw.Cores) vCPU</span>
+                                <span class="text-slate-500">(@hw.Sockets socket@(hw.Sockets > 1 ? "s" : "") &times; @hw.Cores core@(hw.Cores > 1 ? "s" : ""))</span>
+                                <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 font-mono text-[13px]">@hw.CpuType</span>
+                                @if (cpuPending)
+                                {
+                                    <span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[13px] font-semibold">Pending</span>
+                                }
+                            </div>
+                        </td>
+                        @if (Model.IsOwnerOrAdmin)
+                        {
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                <button type="button" @@click="drawer = 'compute'" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm cursor-pointer">Edit</button>
+                            </td>
+                        }
+                    </tr>
+
+                    <!-- Memory -->
+                    <tr class="hover:bg-slate-50/80">
+                        <td class="px-5 py-3.5 font-semibold text-slate-900 whitespace-nowrap">Memory (RAM)</td>
+                        <td class="px-5 py-3.5 text-slate-700">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-mono font-semibold text-slate-900">@hw.MemoryMb MB</span>
+                                <span class="text-slate-500">(@Math.Round(hw.MemoryMb / 1024.0, 2) GB)</span>
+                                @if (hw.BalloonMb is > 0 && hw.BalloonMb < hw.MemoryMb)
+                                {
+                                    <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[13px] font-medium">Balloon min @hw.BalloonMb MB</span>
+                                }
+                                else
+                                {
+                                    <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 text-[13px]">Fixed</span>
+                                }
+                                @if (memPending)
+                                {
+                                    <span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[13px] font-semibold">Pending</span>
+                                }
+                            </div>
+                        </td>
+                        @if (Model.IsOwnerOrAdmin)
+                        {
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                <button type="button" @@click="drawer = 'compute'" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm cursor-pointer">Edit</button>
+                            </td>
+                        }
+                    </tr>
+
+                    <!-- Disks -->
+                    @foreach (var disk in hw.Disks)
+                    {
+                        <tr class="hover:bg-slate-50/80">
+                            <td class="px-5 py-3.5 font-semibold text-slate-900 whitespace-nowrap">
+                                Hard Disk <span class="font-mono text-blue-700">(@disk.Key)</span>
+                            </td>
+                            <td class="px-5 py-3.5 text-slate-700">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="font-mono font-semibold text-slate-900">@disk.Size</span>
+                                    <span class="font-mono text-[13px] text-slate-600">@disk.Storage:@disk.Volume</span>
+                                    @if (disk.IsPending)
+                                    {
+                                        <span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[13px] font-semibold">Pending</span>
+                                    }
+                                </div>
+                            </td>
+                            @if (Model.IsOwnerOrAdmin)
+                            {
+                                <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                    <button type="button"
+                                            @@click="openResize('@disk.Key', '@disk.Size')"
+                                            class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm cursor-pointer">
+                                        Expand
+                                    </button>
+                                </td>
+                            }
+                        </tr>
+                    }
+
+                    <!-- Network Adapters -->
+                    @foreach (var nic in hw.Nics)
+                    {
+                        <tr class="hover:bg-slate-50/80">
+                            <td class="px-5 py-3.5 font-semibold text-slate-900 whitespace-nowrap">
+                                Network <span class="font-mono text-blue-700">(@nic.Key)</span>
+                            </td>
+                            <td class="px-5 py-3.5 text-slate-700">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="font-mono font-semibold text-slate-900">@nic.Bridge</span>
+                                    <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 font-mono text-[13px]">@nic.Model</span>
+                                    @if (!string.IsNullOrWhiteSpace(nic.MacAddress))
+                                    {
+                                        <span class="font-mono text-[13px] text-slate-500">@nic.MacAddress</span>
+                                    }
+                                    @if (nic.VlanTag.HasValue)
+                                    {
+                                        <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-mono text-[13px]">VLAN @nic.VlanTag</span>
+                                    }
+                                    @if (nic.Firewall)
+                                    {
+                                        <span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[13px] font-medium">Firewall</span>
+                                    }
+                                    @if (nic.LinkDown)
+                                    {
+                                        <span class="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[13px] font-semibold">Disconnected</span>
+                                    }
+                                </div>
+                            </td>
+                            @if (Model.IsOwnerOrAdmin)
+                            {
+                                <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                    <button type="button"
+                                            @@click="openNic('@nic.Key', '@nic.Model', '@nic.MacAddress', '@nic.Bridge', '@(nic.VlanTag?.ToString() ?? "")', @(nic.Firewall ? "true" : "false"), @(nic.LinkDown ? "true" : "false"))"
+                                            class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm cursor-pointer">
+                                        Edit
+                                    </button>
+                                </td>
+                            }
+                        </tr>
+                    }
+
+                    <!-- CD/DVD ISO -->
+                    <tr class="hover:bg-slate-50/80">
+                        <td class="px-5 py-3.5 font-semibold text-slate-900 whitespace-nowrap">
+                            CD/DVD Drive <span class="font-mono text-slate-500">(@hw.CdRom.Key)</span>
+                        </td>
+                        <td class="px-5 py-3.5 text-slate-700">
+                            @if (hw.CdRom.IsMounted)
+                            {
+                                <span class="font-mono text-[13px] text-slate-900">@hw.CdRom.Media</span>
+                            }
+                            else
+                            {
+                                <span class="text-slate-400">No ISO mounted</span>
+                            }
+                        </td>
+                        @if (Model.IsOwnerOrAdmin)
+                        {
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                <button type="button" @@click="drawer = 'options'" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm cursor-pointer">Edit</button>
+                            </td>
+                        }
+                    </tr>
+
+                    <!-- Boot & Guest Agent -->
+                    <tr class="hover:bg-slate-50/80">
+                        <td class="px-5 py-3.5 font-semibold text-slate-900 whitespace-nowrap">Boot &amp; Agent</td>
+                        <td class="px-5 py-3.5 text-slate-700">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(hw.StartOnBoot ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-200")">
+                                    Start at boot: @(hw.StartOnBoot ? "On" : "Off")
+                                </span>
+                                <span class="px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(hw.QemuAgentEnabled ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-200")">
+                                    QEMU Guest Agent: @(hw.QemuAgentEnabled ? "Enabled" : "Disabled")
+                                </span>
+                                @if (optPending)
+                                {
+                                    <span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[13px] font-semibold">Pending</span>
+                                }
+                            </div>
+                        </td>
+                        @if (Model.IsOwnerOrAdmin)
+                        {
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                <button type="button" @@click="drawer = 'options'" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm cursor-pointer">Edit</button>
+                            </td>
+                        }
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        @if (Model.IsOwnerOrAdmin)
+        {
+            <!-- 1. Compute (CPU & Memory) Drawer -->
+            <div x-show="drawer === 'compute'" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+                <div x-show="drawer === 'compute'" x-transition.opacity @@click="drawer = null" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+                <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+                    <div x-show="drawer === 'compute'"
+                         x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+                         x-transition:leave="transform transition ease-in duration-150" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full"
+                         class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                            <h3 class="text-base font-bold text-slate-900">Edit CPU &amp; Memory</h3>
+                            <button type="button" @@click="drawer = null" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close">
+                                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                            </button>
+                        </div>
+                        <form action="/Vms/Hardware/Compute" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@vm.Id" />
+
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block font-semibold text-slate-700 mb-1.5">Cores per socket</label>
+                                    <input name="Cores" type="number" min="1" max="128" value="@hw.Cores" required
+                                           class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                                </div>
+                                <div>
+                                    <label class="block font-semibold text-slate-700 mb-1.5">Sockets</label>
+                                    <input name="Sockets" type="number" min="1" max="8" value="@hw.Sockets" required
+                                           class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">CPU Type</label>
+                                <select name="CpuType" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-slate-800 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                    @{
+                                        var cpuTypes = new[] { "host", "x86-64-v2-AES", "x86-64-v3", "x86-64-v4", "kvm64", "qemu64" };
+                                        var allCpuTypes = cpuTypes.Contains(hw.CpuType, StringComparer.OrdinalIgnoreCase)
+                                            ? cpuTypes
+                                            : cpuTypes.Prepend(hw.CpuType).ToArray();
+                                    }
+                                    @foreach (var ct in allCpuTypes)
+                                    {
+                                        <option value="@ct" selected="@(ct.Equals(hw.CpuType, StringComparison.OrdinalIgnoreCase))">@ct</option>
+                                    }
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">Memory (MB)</label>
+                                <input name="MemoryMb" type="number" min="256" max="1048576" step="256" x-model="memMb" required
+                                       class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                                <div class="mt-2 flex flex-wrap gap-1.5">
+                                    @foreach (var gb in new[] { 2, 4, 8, 16, 32 })
+                                    {
+                                        var mb = gb * 1024;
+                                        <button type="button" @@click="memMb = @mb"
+                                                class="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 text-[13px] font-mono font-medium cursor-pointer">
+                                            @gb GB
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">Minimum Balloon Memory (MB, 0 = disabled)</label>
+                                <input name="BalloonMb" type="number" min="0" max="1048576" step="256" value="@(hw.BalloonMb ?? 0)"
+                                       class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            </div>
+
+                            @if (isRunning)
+                            {
+                                <label class="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                                    <input type="checkbox" name="RebootNow" value="true" class="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                                    <span class="text-slate-700">Reboot VM now to apply CPU/Memory changes immediately</span>
+                                </label>
+                            }
+
+                            <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                                <button type="button" @@click="drawer = null" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                                <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Save Changes</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. Expand Disk Drawer -->
+            <div x-show="drawer === 'resize'" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+                <div x-show="drawer === 'resize'" x-transition.opacity @@click="drawer = null" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+                <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+                    <div x-show="drawer === 'resize'"
+                         x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+                         x-transition:leave="transform transition ease-in duration-150" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full"
+                         class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                            <h3 class="text-base font-bold text-slate-900">Expand Disk <span class="font-mono text-blue-700" x-text="resizeDiskKey"></span></h3>
+                            <button type="button" @@click="drawer = null" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close">
+                                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                            </button>
+                        </div>
+                        <form action="/Vms/Hardware/ResizeDisk" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@vm.Id" />
+                            <input type="hidden" name="diskKey" :value="resizeDiskKey" />
+
+                            <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex items-center justify-between">
+                                <span class="text-slate-600">Current size</span>
+                                <span class="font-mono font-bold text-slate-900" x-text="resizeDiskSize"></span>
+                            </div>
+
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">Size increment (+GB)</label>
+                                <input name="addGb" type="number" min="1" max="4096" x-model="resizeAddGb" required
+                                       class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                                <div class="mt-2 flex flex-wrap gap-1.5">
+                                    @foreach (var add in new[] { 10, 20, 50, 100 })
+                                    {
+                                        <button type="button" @@click="resizeAddGb = @add"
+                                                class="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 text-[13px] font-mono font-medium cursor-pointer">
+                                            +@add GB
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+
+                            <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                                <button type="button" @@click="drawer = null" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                                <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Expand Disk</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. Add New Disk Drawer -->
+            <div x-show="drawer === 'addDisk'" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+                <div x-show="drawer === 'addDisk'" x-transition.opacity @@click="drawer = null" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+                <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+                    <div x-show="drawer === 'addDisk'"
+                         x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+                         x-transition:leave="transform transition ease-in duration-150" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full"
+                         class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                            <h3 class="text-base font-bold text-slate-900">Attach New Hard Disk</h3>
+                            <button type="button" @@click="drawer = null" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close">
+                                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                            </button>
+                        </div>
+                        <form action="/Vms/Hardware/AddDisk" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@vm.Id" />
+
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block font-semibold text-slate-700 mb-1.5">Bus / Device</label>
+                                    <select name="Bus" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                        <option value="scsi" selected>SCSI</option>
+                                        <option value="virtio">VirtIO Block</option>
+                                        <option value="sata">SATA</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block font-semibold text-slate-700 mb-1.5">Size (GB)</label>
+                                    <input name="SizeGb" type="number" min="1" max="8192" value="50" required
+                                           class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">Storage Pool</label>
+                                <select name="Storage" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                    @foreach (var st in hw.AvailableStorages)
+                                    {
+                                        <option value="@st" selected="@(st.Equals(vm.ProxmoxNode.StoragePool, StringComparison.OrdinalIgnoreCase))">@st</option>
+                                    }
+                                </select>
+                            </div>
+
+                            <div class="space-y-2.5">
+                                <label class="flex items-center gap-2.5 cursor-pointer">
+                                    <input type="checkbox" name="Discard" value="true" checked class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                                    <span class="text-slate-700">Enable Discard (TRIM)</span>
+                                </label>
+                                <label class="flex items-center gap-2.5 cursor-pointer">
+                                    <input type="checkbox" name="SsdEmulation" value="true" checked class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                                    <span class="text-slate-700">SSD emulation (SCSI/SATA)</span>
+                                </label>
+                            </div>
+
+                            <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                                <button type="button" @@click="drawer = null" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                                <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Attach Disk</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4. Edit Network Adapter Drawer -->
+            <div x-show="drawer === 'nic'" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+                <div x-show="drawer === 'nic'" x-transition.opacity @@click="drawer = null" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+                <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+                    <div x-show="drawer === 'nic'"
+                         x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+                         x-transition:leave="transform transition ease-in duration-150" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full"
+                         class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                            <h3 class="text-base font-bold text-slate-900">Edit Network <span class="font-mono text-blue-700" x-text="nicKey"></span></h3>
+                            <button type="button" @@click="drawer = null" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close">
+                                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                            </button>
+                        </div>
+                        <form action="/Vms/Hardware/Nic" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@vm.Id" />
+                            <input type="hidden" name="NicKey" :value="nicKey" />
+                            <input type="hidden" name="MacAddress" :value="nicMac" />
+
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">Bridge</label>
+                                <select name="Bridge" x-model="nicBridge" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                    @foreach (var br in hw.AvailableBridges)
+                                    {
+                                        <option value="@br">@br</option>
+                                    }
+                                </select>
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block font-semibold text-slate-700 mb-1.5">Model</label>
+                                    <select name="Model" x-model="nicModel" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                        <option value="virtio">VirtIO</option>
+                                        <option value="e1000">Intel E1000</option>
+                                        <option value="e1000e">Intel E1000E</option>
+                                        <option value="vmxnet3">VMware vmxnet3</option>
+                                        <option value="rtl8139">Realtek RTL8139</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block font-semibold text-slate-700 mb-1.5">VLAN Tag</label>
+                                    <input name="VlanTag" type="number" min="1" max="4094" x-model="nicVlan" placeholder="None"
+                                           class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                                </div>
+                            </div>
+
+                            <div class="space-y-2.5">
+                                <label class="flex items-center gap-2.5 cursor-pointer">
+                                    <input type="checkbox" name="Firewall" value="true" x-model="nicFirewall" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                                    <span class="text-slate-700">Enable Proxmox Firewall</span>
+                                </label>
+                                <label class="flex items-center gap-2.5 cursor-pointer">
+                                    <input type="checkbox" name="LinkDown" value="true" x-model="nicLinkDown" class="rounded border-slate-300 text-rose-600 focus:ring-rose-500" />
+                                    <span class="text-slate-700">Disconnect network link</span>
+                                </label>
+                            </div>
+
+                            <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                                <button type="button" @@click="drawer = null" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                                <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Save Network</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 5. Boot, Agent & CD/DVD ISO Drawer -->
+            <div x-show="drawer === 'options'" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+                <div x-show="drawer === 'options'" x-transition.opacity @@click="drawer = null" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+                <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+                    <div x-show="drawer === 'options'"
+                         x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+                         x-transition:leave="transform transition ease-in duration-150" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full"
+                         class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                            <h3 class="text-base font-bold text-slate-900">Boot, Agent &amp; CD/DVD ISO</h3>
+                            <button type="button" @@click="drawer = null" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close">
+                                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                            </button>
+                        </div>
+                        <form action="/Vms/Hardware/Options" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@vm.Id" />
+                            <input type="hidden" name="CdRomKey" value="@hw.CdRom.Key" />
+
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">CD/DVD ISO Image (@hw.CdRom.Key)</label>
+                                <select name="IsoVolume" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-[13px] focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                    <option value="">Eject / Do not use any media</option>
+                                    @foreach (var iso in hw.AvailableIsos)
+                                    {
+                                        <option value="@iso" selected="@(iso.Equals(hw.CdRom.Media, StringComparison.OrdinalIgnoreCase))">@iso</option>
+                                    }
+                                    @if (hw.CdRom.IsMounted && !hw.AvailableIsos.Contains(hw.CdRom.Media, StringComparer.OrdinalIgnoreCase))
+                                    {
+                                        <option value="@hw.CdRom.Media" selected>@hw.CdRom.Media</option>
+                                    }
+                                </select>
+                            </div>
+
+                            <div class="space-y-2.5">
+                                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 cursor-pointer">
+                                    <input type="checkbox" name="StartOnBoot" value="true" @(hw.StartOnBoot ? "checked" : "") class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                                    <span class="font-medium text-slate-800">Start VM automatically on host boot</span>
+                                </label>
+                                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 cursor-pointer">
+                                    <input type="checkbox" name="QemuAgentEnabled" value="true" @(hw.QemuAgentEnabled ? "checked" : "") class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                                    <span class="font-medium text-slate-800">Enable QEMU Guest Agent</span>
+                                </label>
+                            </div>
+
+                            @if (isRunning)
+                            {
+                                <label class="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                                    <input type="checkbox" name="RebootNow" value="true" class="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                                    <span class="text-slate-700">Reboot VM now to apply changes</span>
+                                </label>
+                            }
+
+                            <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                                <button type="button" @@click="drawer = null" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                                <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Save Options</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        }
+    }
+</div>

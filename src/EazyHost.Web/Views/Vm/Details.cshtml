@@ -178,7 +178,7 @@
                             <span>CPU usage</span>
                         </div>
                         <div id="stat-cpu-text" class="text-lg font-bold font-mono text-slate-900 mt-1 tabular-nums">--%</div>
-                        <div class="text-[13px] text-slate-500 mt-0.5 tabular-nums">@vm.VmPlan.CpuCores vCPU allocated</div>
+                        <div class="text-[13px] text-slate-500 mt-0.5 tabular-nums">@(Model.HardwareConfig != null ? Model.HardwareConfig.Sockets * Model.HardwareConfig.Cores : vm.VmPlan.CpuCores) vCPU allocated</div>
                     </div>
                 </div>
 
@@ -189,7 +189,7 @@
                             <svg class="w-4 h-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 19v-3M10 19v-3M14 19v-3M18 19v-3" /><rect x="3" y="6" width="18" height="10" rx="2" /></svg>
                             <span>Memory usage</span>
                         </div>
-                        <div id="stat-ram-text" class="text-base font-bold font-mono text-slate-900 mt-1 tabular-nums truncate">-- / @(vm.VmPlan.MemoryMb / 1024) GB</div>
+                        <div id="stat-ram-text" class="text-base font-bold font-mono text-slate-900 mt-1 tabular-nums truncate">-- / @(Model.HardwareConfig != null ? Math.Round(Model.HardwareConfig.MemoryMb / 1024.0, 1) : vm.VmPlan.MemoryMb / 1024) GB</div>
                         <div class="text-[13px] text-slate-500 mt-0.5 tabular-nums">@vm.VmPlan.DiskGb GB disk profile</div>
                     </div>
                 </div>
@@ -260,6 +260,12 @@
             </div>
         </div>
     </div>
+
+    <!-- Proxmox Hardware & Options -->
+    @if (!isHyperV && isProvisioned)
+    {
+        <partial name="_VmHardwarePanel" model="Model" />
+    }
 
     <!-- Shared Access Panel -->
     @if (Model.IsOwnerOrAdmin)

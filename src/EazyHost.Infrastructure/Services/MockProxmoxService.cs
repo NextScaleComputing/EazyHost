@@ -128,4 +128,48 @@ public class MockProxmoxService : IProxmoxService
     {
         return Task.FromResult(new List<ProxmoxClusterVmInfo>());
     }
+
+    public Task<ProxmoxVmHardwareConfig> GetVmHardwareConfigAsync(ProxmoxNode node, int vmId, CancellationToken ct = default)
+    {
+        return Task.FromResult(new ProxmoxVmHardwareConfig
+        {
+            Sockets = 1,
+            Cores = 2,
+            CpuType = "x86-64-v2-AES",
+            MemoryMb = 4096,
+            BalloonMb = 2048,
+            StartOnBoot = true,
+            QemuAgentEnabled = true,
+            Disks = new List<ProxmoxVmDiskInfo>
+            {
+                new() { Key = "scsi0", Storage = node.StoragePool, Volume = $"vm-{vmId}-disk-0", Size = "50G" }
+            },
+            Nics = new List<ProxmoxVmNicInfo>
+            {
+                new() { Key = "net0", Model = "virtio", MacAddress = "BC:24:11:00:00:01", Bridge = node.BridgeName }
+            },
+            CdRom = new ProxmoxVmCdRomInfo { Key = "ide2", Media = "none" },
+            AvailableStorages = new List<string> { node.StoragePool },
+            AvailableBridges = new List<string> { node.BridgeName },
+            AvailableIsos = new List<string> { "local:iso/ubuntu-24.04-live-server-amd64.iso" }
+        });
+    }
+
+    public Task UpdateVmConfigAsync(ProxmoxNode node, int vmId, Dictionary<string, string> parameters, CancellationToken ct = default)
+    {
+        _logger.LogInformation("[MockProxmox] Updating VM {VmId} config: {Keys}", vmId, string.Join(", ", parameters.Keys));
+        return Task.CompletedTask;
+    }
+
+    public Task ResizeDiskByDeltaAsync(ProxmoxNode node, int vmId, string diskName, int addGb, CancellationToken ct = default)
+    {
+        _logger.LogInformation("[MockProxmox] Expanding VM {VmId} disk {Disk} by +{AddGb}G", vmId, diskName, addGb);
+        return Task.CompletedTask;
+    }
+
+    public Task<string> AddDiskAsync(ProxmoxNode node, int vmId, ProxmoxAddDiskRequest request, CancellationToken ct = default)
+    {
+        _logger.LogInformation("[MockProxmox] Adding {Size}G disk on {Storage} to VM {VmId}", request.SizeGb, request.Storage, vmId);
+        return Task.FromResult($"{request.Bus}1");
+    }
 }

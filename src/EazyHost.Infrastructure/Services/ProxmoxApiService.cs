@@ -400,4 +400,216 @@ public class ProxmoxApiService : IProxmoxService
 
         return list;
     }
+
+    public async Task<ProxmoxVmHardwareConfig> GetVmHardwareConfigAsync(ProxmoxNode node, int vmId, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var resp = await client.GetAsync($"nodes/{node.NodeName}/qemu/{vmId}/pending", ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Proxmox hardware read failed ({resp.StatusCode}): {body}");
+
+        var cfg = ParsePendingConfig(body);
+        await PopulateNodeResourcesAsync(client, node, cfg, ct);
+        return cfg;
+    }
+
+    public async Task UpdateVmConfigAsync(ProxmoxNode node, int vmId, Dictionary<string, string> parameters, CancellationToken ct = default)
+    {
+        if (parameters.Count == 0) return;
+        using var client = await CreateClientAsync(node, ct);
+        var resp = await client.PostAsync($"nodes/{node.NodeName}/qemu/{vmId}/config", new FormUrlEncodedContent(parameters), ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Proxmox config update failed ({resp.StatusCode}): {body}");
+    }
+
+    public async Task ResizeDiskByDeltaAsync(ProxmoxNode node, int vmId, string diskName, int addGb, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var form = new Dictionary<string, string>
+        {
+            ["disk"] = diskName,
+            ["size"] = $"+{addGb}G"
+        };
+        var resp = await client.PutAsync($"nodes/{node.NodeName}/qemu/{vmId}/resize", new FormUrlEncodedContent(form), ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Proxmox disk resize failed ({resp.StatusCode}): {body}");
+    }
+
+    public async Task<string> AddDiskAsync(ProxmoxNode node, int vmId, ProxmoxAddDiskRequest request, CancellationToken ct = default)
+    {
+        var current = await GetVmHardwareConfigAsync(node, vmId, ct);
+        var bus = request.Bus.ToLowerInvariant() is "scsi" or "virtio" or "sata" ? request.Bus.ToLowerInvariant() : "scsi";
+        var usedKeys = current.Disks.Select(d => d.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var slot = Enumerable.Range(0, 16).FirstOrDefault(i => !usedKeys.Contains($"{bus}{i}"), -1);
+        if (slot < 0) throw new InvalidOperationException($"No available {bus} disk slots.");
+
+        var diskKey = $"{bus}{slot}";
+        var storage = string.IsNullOrWhiteSpace(request.Storage) ? node.StoragePool : request.Storage.Trim();
+        var spec = $"{storage}:{request.SizeGb}";
+        if (request.Discard) spec += ",discard=on";
+        if (request.SsdEmulation && bus != "virtio") spec += ",ssd=1";
+
+        await UpdateVmConfigAsync(node, vmId, new Dictionary<string, string> { [diskKey] = spec }, ct);
+        return diskKey;
+    }
+
+    private static ProxmoxVmHardwareConfig ParsePendingConfig(string jsonBody)
+    {
+        var cfg = new ProxmoxVmHardwareConfig();
+        using var doc = JsonDocument.Parse(jsonBody);
+        foreach (var item in doc.RootElement.GetProperty("data").EnumerateArray())
+        {
+            var key = item.TryGetProperty("key", out var k) ? k.GetString() ?? "" : "";
+            var val = ReadJsonScalar(item, "value");
+            var pending = ReadJsonScalar(item, "pending");
+            var effective = pending ?? val ?? "";
+            var isPending = pending != null && pending != val;
+
+            if (isPending) cfg.PendingChanges[key] = pending!;
+            ApplyHardwareEntry(cfg, key, effective, isPending);
+        }
+
+        cfg.Disks = cfg.Disks.OrderBy(d => d.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        cfg.Nics = cfg.Nics.OrderBy(n => n.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        return cfg;
+    }
+
+    private static string? ReadJsonScalar(JsonElement el, string prop)
+    {
+        if (!el.TryGetProperty(prop, out var p) || p.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            return null;
+        return p.ValueKind == JsonValueKind.String ? p.GetString() : p.GetRawText();
+    }
+
+    private static void ApplyHardwareEntry(ProxmoxVmHardwareConfig cfg, string key, string val, bool isPending)
+    {
+        switch (key)
+        {
+            case "sockets" when int.TryParse(val, out var s): cfg.Sockets = s; break;
+            case "cores" when int.TryParse(val, out var c): cfg.Cores = c; break;
+            case "cpu" when !string.IsNullOrWhiteSpace(val): cfg.CpuType = val; break;
+            case "memory" when int.TryParse(val, out var m): cfg.MemoryMb = m; break;
+            case "balloon" when int.TryParse(val, out var b): cfg.BalloonMb = b; break;
+            case "onboot": cfg.StartOnBoot = val == "1"; break;
+            case "agent": cfg.QemuAgentEnabled = val.StartsWith("1") || val.Contains("enabled=1", StringComparison.OrdinalIgnoreCase); break;
+            case "bios": cfg.Bios = val; break;
+            case "machine": cfg.Machine = val; break;
+            case "scsihw": cfg.ScsiHw = val; break;
+            default:
+                if (IsDiskKey(key)) ParseDiskOrCdRom(cfg, key, val, isPending);
+                else if (key.StartsWith("net", StringComparison.OrdinalIgnoreCase) && key.Length > 3 && char.IsDigit(key[3]))
+                    cfg.Nics.Add(ParseNic(key, val, isPending));
+                break;
+        }
+    }
+
+    private static bool IsDiskKey(string key) =>
+        (key.StartsWith("scsi", StringComparison.OrdinalIgnoreCase) && key.Length > 4 && char.IsDigit(key[4])) ||
+        (key.StartsWith("virtio", StringComparison.OrdinalIgnoreCase) && key.Length > 6 && char.IsDigit(key[6])) ||
+        (key.StartsWith("sata", StringComparison.OrdinalIgnoreCase) && key.Length > 4 && char.IsDigit(key[4])) ||
+        (key.StartsWith("ide", StringComparison.OrdinalIgnoreCase) && key.Length > 3 && char.IsDigit(key[3]));
+
+    private static void ParseDiskOrCdRom(ProxmoxVmHardwareConfig cfg, string key, string val, bool isPending)
+    {
+        var parts = val.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var first = parts.FirstOrDefault() ?? "";
+        var isCd = parts.Any(p => p.Equals("media=cdrom", StringComparison.OrdinalIgnoreCase));
+        if (isCd)
+        {
+            if (!first.Contains("cloudinit", StringComparison.OrdinalIgnoreCase))
+                cfg.CdRom = new ProxmoxVmCdRomInfo { Key = key, Media = first, IsPending = isPending };
+            return;
+        }
+        if (first.Contains("cloudinit", StringComparison.OrdinalIgnoreCase)) return;
+
+        var colonIdx = first.IndexOf(':');
+        var storage = colonIdx > 0 ? first[..colonIdx] : "";
+        var volume = colonIdx > 0 ? first[(colonIdx + 1)..] : first;
+        var sizePart = parts.FirstOrDefault(p => p.StartsWith("size=", StringComparison.OrdinalIgnoreCase));
+        cfg.Disks.Add(new ProxmoxVmDiskInfo
+        {
+            Key = key,
+            Storage = storage,
+            Volume = volume,
+            Size = sizePart != null ? sizePart[5..] : "—",
+            RawValue = val,
+            IsPending = isPending
+        });
+    }
+
+    private static ProxmoxVmNicInfo ParseNic(string key, string val, bool isPending)
+    {
+        var nic = new ProxmoxVmNicInfo { Key = key, RawValue = val, IsPending = isPending };
+        foreach (var part in val.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var eq = part.IndexOf('=');
+            if (eq <= 0) continue;
+            var k = part[..eq].ToLowerInvariant();
+            var v = part[(eq + 1)..];
+            if (k is "virtio" or "e1000" or "e1000e" or "rtl8139" or "vmxnet3") { nic.Model = k; nic.MacAddress = v; }
+            else if (k == "bridge") nic.Bridge = v;
+            else if (k == "tag" && int.TryParse(v, out var tag)) nic.VlanTag = tag;
+            else if (k == "firewall") nic.Firewall = v == "1";
+            else if (k == "link_down") nic.LinkDown = v == "1";
+        }
+        return nic;
+    }
+
+    private static async Task PopulateNodeResourcesAsync(HttpClient client, ProxmoxNode node, ProxmoxVmHardwareConfig cfg, CancellationToken ct)
+    {
+        try
+        {
+            var stResp = await client.GetAsync($"nodes/{node.NodeName}/storage", ct);
+            if (stResp.IsSuccessStatusCode)
+            {
+                using var stDoc = JsonDocument.Parse(await stResp.Content.ReadAsStringAsync(ct));
+                var isoStorages = new List<string>();
+                foreach (var s in stDoc.RootElement.GetProperty("data").EnumerateArray())
+                {
+                    var name = s.TryGetProperty("storage", out var sn) ? sn.GetString() ?? "" : "";
+                    var content = s.TryGetProperty("content", out var sc) ? sc.GetString() ?? "" : "";
+                    var active = !s.TryGetProperty("active", out var sa) || sa.GetInt32() == 1;
+                    if (!active || string.IsNullOrWhiteSpace(name)) continue;
+                    if (content.Contains("images", StringComparison.OrdinalIgnoreCase)) cfg.AvailableStorages.Add(name);
+                    if (content.Contains("iso", StringComparison.OrdinalIgnoreCase)) isoStorages.Add(name);
+                }
+
+                foreach (var isoSt in isoStorages.Take(4))
+                {
+                    var isoResp = await client.GetAsync($"nodes/{node.NodeName}/storage/{isoSt}/content?content=iso", ct);
+                    if (!isoResp.IsSuccessStatusCode) continue;
+                    using var isoDoc = JsonDocument.Parse(await isoResp.Content.ReadAsStringAsync(ct));
+                    foreach (var iso in isoDoc.RootElement.GetProperty("data").EnumerateArray())
+                    {
+                        var volid = iso.TryGetProperty("volid", out var v) ? v.GetString() : null;
+                        if (!string.IsNullOrWhiteSpace(volid)) cfg.AvailableIsos.Add(volid);
+                    }
+                }
+            }
+        }
+        catch { /* non-fatal */ }
+
+        try
+        {
+            var netResp = await client.GetAsync($"nodes/{node.NodeName}/network?type=bridge", ct);
+            if (netResp.IsSuccessStatusCode)
+            {
+                using var netDoc = JsonDocument.Parse(await netResp.Content.ReadAsStringAsync(ct));
+                foreach (var n in netDoc.RootElement.GetProperty("data").EnumerateArray())
+                {
+                    var iface = n.TryGetProperty("iface", out var i) ? i.GetString() : null;
+                    if (!string.IsNullOrWhiteSpace(iface)) cfg.AvailableBridges.Add(iface);
+                }
+            }
+        }
+        catch { /* non-fatal */ }
+
+        if (cfg.AvailableStorages.Count == 0 && !string.IsNullOrWhiteSpace(node.StoragePool))
+            cfg.AvailableStorages.Add(node.StoragePool);
+        if (cfg.AvailableBridges.Count == 0 && !string.IsNullOrWhiteSpace(node.BridgeName))
+            cfg.AvailableBridges.Add(node.BridgeName);
+    }
 }

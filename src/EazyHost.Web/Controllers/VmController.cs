@@ -232,6 +232,22 @@ public class VmController : Controller
                 .ToListAsync()
             : new List<EazyHost.Core.Entities.Project>();
 
+        ProxmoxVmHardwareConfig? hardwareConfig = null;
+        string? hardwareError = null;
+        if (vm.ProxmoxNode.HypervisorType == HypervisorType.Proxmox && vm.ProxmoxVmId.HasValue &&
+            vm.Status is not (VmStatus.Pending or VmStatus.Provisioning or VmStatus.Deleting or VmStatus.Deleted))
+        {
+            try
+            {
+                hardwareConfig = await _proxmox.GetVmHardwareConfigAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not load live Proxmox hardware config for VM {VmId}", vm.Id);
+                hardwareError = ex.Message;
+            }
+        }
+
         var model = new VmDetailsViewModel
         {
             Vm = vm,
@@ -248,7 +264,9 @@ public class VmController : Controller
                 .Where(j => j.VirtualMachineId == vm.Id)
                 .OrderByDescending(j => j.CreatedAt)
                 .Take(10)
-                .ToListAsync()
+                .ToListAsync(),
+            HardwareConfig = hardwareConfig,
+            HardwareError = hardwareError
         };
 
         ViewData["Breadcrumbs"] = vm.Project != null
@@ -319,6 +337,182 @@ public class VmController : Controller
         await _db.SaveChangesAsync();
 
         TempData["Success"] = $"Renamed VM to '{vm.Hostname}'.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    private async Task<EazyHost.Core.Entities.VirtualMachine?> LoadProxmoxVmForHardwareEditAsync(int id)
+    {
+        var vm = await _db.VirtualMachines
+            .Include(v => v.ProxmoxNode)
+            .Include(v => v.Project).ThenInclude(p => p!.Members)
+            .FirstOrDefaultAsync(v => v.Id == id);
+        if (vm == null || vm.ProxmoxNode.HypervisorType != HypervisorType.Proxmox || !vm.ProxmoxVmId.HasValue)
+            return null;
+
+        var myRole = vm.Project?.Members.FirstOrDefault(m => m.UserId == UserId)?.Role;
+        return IsAdmin || vm.UserId == UserId || myRole is ProjectRole.Owner or ProjectRole.Admin ? vm : null;
+    }
+
+    [HttpPost("/Vms/Hardware/Compute")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdateCompute(int id, ProxmoxUpdateComputeRequest request)
+    {
+        var vm = await LoadProxmoxVmForHardwareEditAsync(id);
+        if (vm == null) return Forbid();
+
+        if (request.Cores is < 1 or > 128 || request.Sockets is < 1 or > 8 || request.MemoryMb is < 256 or > 1048576)
+        {
+            TempData["Error"] = "Invalid CPU or Memory values.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        try
+        {
+            var parameters = new Dictionary<string, string>
+            {
+                ["sockets"] = request.Sockets.ToString(),
+                ["cores"] = request.Cores.ToString(),
+                ["cpu"] = string.IsNullOrWhiteSpace(request.CpuType) ? "x86-64-v2-AES" : request.CpuType.Trim(),
+                ["memory"] = request.MemoryMb.ToString()
+            };
+            if (request.BalloonMb.HasValue && request.BalloonMb.Value >= 0 && request.BalloonMb.Value <= request.MemoryMb)
+                parameters["balloon"] = request.BalloonMb.Value.ToString();
+
+            await _proxmox.UpdateVmConfigAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, parameters);
+            if (request.RebootNow && vm.Status == VmStatus.Running)
+                await _proxmox.PowerActionAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value, VmPowerAction.Reboot);
+
+            TempData["Success"] = request.RebootNow && vm.Status == VmStatus.Running
+                ? "Updated CPU/Memory and sent reboot command to apply changes."
+                : "Updated CPU/Memory configuration on Proxmox.";
+        }
+        catch (Exception ex)
+        {
+            TempData["Error"] = $"Failed to update CPU/Memory: {ex.Message}";
+        }
+
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost("/Vms/Hardware/ResizeDisk")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResizeDisk(int id, string diskKey, int addGb)
+    {
+        var vm = await LoadProxmoxVmForHardwareEditAsync(id);
+        if (vm == null) return Forbid();
+
+        if (string.IsNullOrWhiteSpace(diskKey) || addGb is < 1 or > 4096)
+        {
+            TempData["Error"] = "Disk expansion must be between 1 GB and 4096 GB.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        try
+        {
+            await _proxmox.ResizeDiskByDeltaAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, diskKey.Trim(), addGb);
+            TempData["Success"] = $"Expanded disk {diskKey} by +{addGb} GB on Proxmox.";
+        }
+        catch (Exception ex)
+        {
+            TempData["Error"] = $"Failed to resize disk {diskKey}: {ex.Message}";
+        }
+
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost("/Vms/Hardware/AddDisk")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> AddDisk(int id, ProxmoxAddDiskRequest request)
+    {
+        var vm = await LoadProxmoxVmForHardwareEditAsync(id);
+        if (vm == null) return Forbid();
+
+        if (request.SizeGb is < 1 or > 8192)
+        {
+            TempData["Error"] = "New disk size must be between 1 GB and 8192 GB.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        try
+        {
+            var newKey = await _proxmox.AddDiskAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, request);
+            TempData["Success"] = $"Attached new {request.SizeGb} GB disk ({newKey}) on Proxmox.";
+        }
+        catch (Exception ex)
+        {
+            TempData["Error"] = $"Failed to attach disk: {ex.Message}";
+        }
+
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost("/Vms/Hardware/Nic")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdateNic(int id, ProxmoxUpdateNicRequest request)
+    {
+        var vm = await LoadProxmoxVmForHardwareEditAsync(id);
+        if (vm == null) return Forbid();
+
+        var nicKey = string.IsNullOrWhiteSpace(request.NicKey) ? "net0" : request.NicKey.Trim();
+        var model = string.IsNullOrWhiteSpace(request.Model) ? "virtio" : request.Model.Trim();
+        var bridge = string.IsNullOrWhiteSpace(request.Bridge) ? vm.ProxmoxNode.BridgeName : request.Bridge.Trim();
+
+        var parts = new List<string>
+        {
+            string.IsNullOrWhiteSpace(request.MacAddress) ? model : $"{model}={request.MacAddress.Trim()}",
+            $"bridge={bridge}"
+        };
+        if (request.VlanTag is >= 1 and <= 4094) parts.Add($"tag={request.VlanTag.Value}");
+        if (request.Firewall) parts.Add("firewall=1");
+        if (request.LinkDown) parts.Add("link_down=1");
+
+        try
+        {
+            await _proxmox.UpdateVmConfigAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, new Dictionary<string, string>
+            {
+                [nicKey] = string.Join(",", parts)
+            });
+            TempData["Success"] = $"Updated network adapter {nicKey} on Proxmox.";
+        }
+        catch (Exception ex)
+        {
+            TempData["Error"] = $"Failed to update {nicKey}: {ex.Message}";
+        }
+
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost("/Vms/Hardware/Options")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdateOptions(int id, ProxmoxUpdateOptionsRequest request)
+    {
+        var vm = await LoadProxmoxVmForHardwareEditAsync(id);
+        if (vm == null) return Forbid();
+
+        try
+        {
+            var cdKey = string.IsNullOrWhiteSpace(request.CdRomKey) ? "ide2" : request.CdRomKey.Trim();
+            var cdVal = string.IsNullOrWhiteSpace(request.IsoVolume) ? "none,media=cdrom" : $"{request.IsoVolume.Trim()},media=cdrom";
+            var parameters = new Dictionary<string, string>
+            {
+                ["onboot"] = request.StartOnBoot ? "1" : "0",
+                ["agent"] = request.QemuAgentEnabled ? "1" : "0",
+                [cdKey] = cdVal
+            };
+
+            await _proxmox.UpdateVmConfigAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, parameters);
+            if (request.RebootNow && vm.Status == VmStatus.Running)
+                await _proxmox.PowerActionAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value, VmPowerAction.Reboot);
+
+            TempData["Success"] = request.RebootNow && vm.Status == VmStatus.Running
+                ? "Updated Boot/Agent/ISO options and sent reboot command."
+                : "Updated Boot, QEMU Guest Agent, and CD/DVD ISO options.";
+        }
+        catch (Exception ex)
+        {
+            TempData["Error"] = $"Failed to update options: {ex.Message}";
+        }
+
         return RedirectToAction(nameof(Details), new { id });
     }
 
