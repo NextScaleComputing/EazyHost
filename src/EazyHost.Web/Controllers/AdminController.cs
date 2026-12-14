@@ -997,10 +997,14 @@ public class AdminController : Controller
     [HttpPost("/Users/Edit")]
     [HttpPost("/Admin/EditUser")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> EditUser(string id, string fullName, string email, string role, string? newPassword)
+    public async Task<IActionResult> EditUser(string id, string fullName, string email, string role, string? newPassword, string? returnUrl = null)
     {
+        var redirect = () => !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)
+            ? (IActionResult)LocalRedirect(returnUrl)
+            : RedirectToAction(nameof(Users));
+
         var user = await _userManager.FindByIdAsync(id);
-        if (user == null) return RedirectToAction(nameof(Users));
+        if (user == null) return redirect();
 
         if (!string.IsNullOrWhiteSpace(fullName)) user.FullName = fullName.Trim();
         if (!string.IsNullOrWhiteSpace(email))
@@ -1013,7 +1017,7 @@ public class AdminController : Controller
         if (!updateRes.Succeeded)
         {
             TempData["Error"] = string.Join(" ", updateRes.Errors.Select(e => e.Description));
-            return RedirectToAction(nameof(Users));
+            return redirect();
         }
 
         var targetRole = role == DbSeeder.AdminRole ? DbSeeder.AdminRole : DbSeeder.CustomerRole;
@@ -1031,11 +1035,11 @@ public class AdminController : Controller
             if (!passRes.Succeeded)
             {
                 TempData["Error"] = string.Join(" ", passRes.Errors.Select(e => e.Description));
-                return RedirectToAction(nameof(Users));
+                return redirect();
             }
         }
 
         TempData["Success"] = $"Updated user '{user.FullName}'.";
-        return RedirectToAction(nameof(Users));
+        return redirect();
     }
 }

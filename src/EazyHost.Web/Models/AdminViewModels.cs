@@ -90,6 +90,16 @@ public class AdminUserRow
     public DateTime CreatedAt { get; set; }
 }
 
+public class UserDetailsViewModel
+{
+    public ApplicationUser User { get; set; } = null!;
+    public string Role { get; set; } = "User";
+    public bool CanEdit { get; set; }
+    public List<VirtualMachine> OwnedVms { get; set; } = new();
+    public List<VirtualMachineShare> SharedVms { get; set; } = new();
+    public List<ProjectMember> ProjectMemberships { get; set; } = new();
+}
+
 public class AdminNodeDetailsViewModel
 {
     public ProxmoxNode Node { get; set; } = null!;

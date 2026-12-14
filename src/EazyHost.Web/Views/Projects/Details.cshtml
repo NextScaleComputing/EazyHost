@@ -242,11 +242,21 @@
                     {
                         <tr class="hover:bg-slate-50/80">
                             <td class="px-5 py-3.5 whitespace-nowrap">
+                                @{
+                                    var canOpenMember = User.IsInRole("Admin") || User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value == m.UserId;
+                                }
                                 <div class="flex items-center gap-3">
                                     <span class="w-9 h-9 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold inline-flex items-center justify-center shrink-0">
                                         @UiIconHelper.Initials(m.User.FullName)
                                     </span>
-                                    <span class="font-semibold text-slate-900">@m.User.FullName</span>
+                                    @if (canOpenMember)
+                                    {
+                                        <a href="/Users/@m.UserId" class="font-semibold text-slate-900 hover:text-blue-600 hover:underline">@m.User.FullName</a>
+                                    }
+                                    else
+                                    {
+                                        <span class="font-semibold text-slate-900">@m.User.FullName</span>
+                                    }
                                 </div>
                             </td>
                             <td class="px-5 py-3.5 font-mono text-[13px] text-slate-600 whitespace-nowrap">@m.User.Email</td>

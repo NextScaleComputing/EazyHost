@@ -222,7 +222,9 @@
                                     @vm.Status
                                 </span>
                             </td>
-                            <td class="px-5 py-3.5 text-slate-700 whitespace-nowrap">@vm.User.FullName</td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <a href="/Users/@vm.UserId" class="font-medium text-blue-600 hover:underline">@vm.User.FullName</a>
+                            </td>
                             <td class="px-5 py-3.5 font-mono text-slate-800 tabular-nums whitespace-nowrap">
                                 @if (vm.AssignedIp != null)
                                 {

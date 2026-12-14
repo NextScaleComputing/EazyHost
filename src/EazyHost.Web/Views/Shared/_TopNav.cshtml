@@ -168,7 +168,15 @@
                             <div class="text-[13px] font-mono text-slate-500 truncate mt-1">@currentUser.Email</div>
                         </div>
 
-                        <div class="pt-2 px-2">
+                        <div class="pt-2 px-2 space-y-1">
+                            <a href="/Users/@currentUser.Id"
+                               class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-slate-700 hover:bg-slate-50 hover:text-blue-700 font-medium transition-colors duration-150 cursor-pointer">
+                                <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                                    <circle cx="12" cy="7" r="4" />
+                                </svg>
+                                My Profile
+                            </a>
                             <form asp-controller="Account" asp-action="Logout" method="post">
                                 <button type="submit"
                                         class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-rose-600 hover:bg-rose-50 font-semibold transition-colors duration-150 cursor-pointer">

@@ -27,7 +27,7 @@
     var ipActive = IsActive("Admin", "IpPool", "IpGroupDetails", "IpPoolAll");
     var plansActive = IsActive("Admin", "Plans");
     var templatesActive = IsActive("Admin", "Templates");
-    var usersActive = IsActive("Admin", "Users");
+    var usersActive = IsActive("Admin", "Users") || IsActive("Users", "Details");
 }
 
 <!-- Mobile Backdrop -->

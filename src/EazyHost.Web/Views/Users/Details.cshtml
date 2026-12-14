@@ -1,0 +1,364 @@
+@model EazyHost.Web.Models.UserDetailsViewModel
+@using EazyHost.Core.Enums
+@{
+    var u = Model.User;
+    var isAdminRole = Model.Role == "Admin";
+    var runningOwned = Model.OwnedVms.Count(v => v.Status == VmStatus.Running);
+    ViewData["Title"] = u.FullName;
+
+    string StatusBadge(VmStatus status) => status switch
+    {
+        VmStatus.Running => "bg-emerald-50 text-emerald-700 border-emerald-200",
+        VmStatus.Stopped => "bg-slate-100 text-slate-600 border-slate-200",
+        VmStatus.Error => "bg-rose-50 text-rose-700 border-rose-200",
+        _ => "bg-blue-50 text-blue-700 border-blue-200"
+    };
+
+    string StatusDot(VmStatus status) => status switch
+    {
+        VmStatus.Running => "bg-emerald-500",
+        VmStatus.Stopped => "bg-slate-400",
+        VmStatus.Error => "bg-rose-500",
+        _ => "bg-blue-500"
+    };
+}
+
+<div class="w-full px-5 sm:px-7 py-6 space-y-6"
+     x-data="{ tab: 'owned', editOpen: false }"
+     @@keydown.escape.window="editOpen = false">
+    <!-- User Profile Header -->
+    <div class="bg-white rounded-xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex items-start gap-4 min-w-0">
+            <span class="w-14 h-14 rounded-xl border @(isAdminRole ? "bg-blue-50 border-blue-200 text-blue-700" : "bg-slate-100 border-slate-200 text-slate-700") text-lg font-bold inline-flex items-center justify-center shrink-0">
+                @UiIconHelper.Initials(u.FullName)
+            </span>
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <h1 class="text-2xl font-bold text-slate-900 tracking-tight truncate">@u.FullName</h1>
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(isAdminRole ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-slate-100 text-slate-600 border-slate-200")">
+                        @if (isAdminRole)
+                        {
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
+                        }
+                        else
+                        {
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
+                        }
+                        @Model.Role
+                    </span>
+                </div>
+                <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
+                    <button type="button" onclick="eazyCopy('@u.Email', this)" title="Click to copy email"
+                            class="inline-flex items-center gap-1.5 font-mono text-slate-700 hover:text-blue-600 cursor-pointer">
+                        <span>@u.Email</span>
+                        <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                    </button>
+                    <span class="text-slate-300">|</span>
+                    <span class="tabular-nums">Joined <strong class="font-semibold text-slate-800">@u.CreatedAt.ToString("yyyy-MM-dd")</strong></span>
+                </div>
+            </div>
+        </div>
+
+        @if (Model.CanEdit)
+        {
+            <div class="flex flex-wrap items-center gap-2.5 text-sm shrink-0">
+                <button type="button" @@click="editOpen = true"
+                        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors cursor-pointer">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" /></svg>
+                    Edit User
+                </button>
+            </div>
+        }
+    </div>
+
+    <!-- User Summary KPI Strip -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3">
+            <div>
+                <div class="text-sm font-medium text-slate-500">Owned VMs</div>
+                <div class="mt-1 text-3xl font-bold text-slate-900 tabular-nums">@Model.OwnedVms.Count</div>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></svg>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3">
+            <div>
+                <div class="text-sm font-medium text-slate-500">Running VMs</div>
+                <div class="mt-1 text-3xl font-bold text-emerald-700 tabular-nums">@runningOwned</div>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3" /></svg>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3">
+            <div>
+                <div class="text-sm font-medium text-slate-500">Shared VMs</div>
+                <div class="mt-1 text-3xl font-bold text-sky-700 tabular-nums">@Model.SharedVms.Count</div>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><line x1="8.59" y1="13.51" x2="15.42" y2="17.49" /><line x1="15.41" y1="6.51" x2="8.59" y2="10.49" /></svg>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3">
+            <div>
+                <div class="text-sm font-medium text-slate-500">Projects</div>
+                <div class="mt-1 text-3xl font-bold text-slate-900 tabular-nums">@Model.ProjectMemberships.Count</div>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" /></svg>
+            </div>
+        </div>
+    </div>
+
+    <!-- Single Tabbed Table Card: Owned VMs / Shared VMs / Projects -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div class="inline-flex flex-wrap items-center rounded-xl bg-slate-100 p-1 text-sm font-medium">
+                <button type="button" @@click="tab = 'owned'"
+                        :class="tab === 'owned' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                        class="px-3.5 py-2 rounded-lg transition-colors cursor-pointer">
+                    Owned VMs <span class="ml-1 text-[13px] text-slate-400 tabular-nums">@Model.OwnedVms.Count</span>
+                </button>
+                <button type="button" @@click="tab = 'shared'"
+                        :class="tab === 'shared' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                        class="px-3.5 py-2 rounded-lg transition-colors cursor-pointer">
+                    Shared VMs <span class="ml-1 text-[13px] text-slate-400 tabular-nums">@Model.SharedVms.Count</span>
+                </button>
+                <button type="button" @@click="tab = 'projects'"
+                        :class="tab === 'projects' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                        class="px-3.5 py-2 rounded-lg transition-colors cursor-pointer">
+                    Projects <span class="ml-1 text-[13px] text-slate-400 tabular-nums">@Model.ProjectMemberships.Count</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Tab 1: Owned VMs -->
+        <div x-show="tab === 'owned'" class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left w-28">ID</th>
+                        <th class="px-5 py-3 text-left">Virtual Machine</th>
+                        <th class="px-5 py-3 text-left">Cluster / Host</th>
+                        <th class="px-5 py-3 text-left">Status</th>
+                        <th class="px-5 py-3 text-left">IPv4</th>
+                        <th class="px-5 py-3 text-left">Specs</th>
+                        <th class="px-5 py-3 text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (!Model.OwnedVms.Any())
+                    {
+                        <tr><td colspan="7" class="px-5 py-10 text-center text-sm text-slate-500">This user does not own any virtual machines yet.</td></tr>
+                    }
+                    @foreach (var vm in Model.OwnedVms)
+                    {
+                        var cluster = vm.ProxmoxNode.ProxmoxCluster;
+                        <tr class="hover:bg-slate-50/80 transition-colors">
+                            <td class="px-5 py-3.5 font-mono text-[13px] text-slate-600 tabular-nums whitespace-nowrap">
+                                @(vm.ProxmoxVmId?.ToString() ?? (vm.ExternalVmId != null ? vm.ExternalVmId[..Math.Min(8, vm.ExternalVmId.Length)] : "—"))
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <div class="flex items-center gap-2.5">
+                                    @UiIconHelper.OsIcon(vm.OsTemplate?.Name)
+                                    <a href="/Vms/@vm.Id" class="font-semibold text-slate-900 hover:text-blue-600 hover:underline">@vm.Hostname</a>
+                                </div>
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <div class="flex items-center gap-2">
+                                    @UiIconHelper.HypervisorIcon(vm.ProxmoxNode.HypervisorType, "w-4 h-4")
+                                    <div>
+                                        @if (cluster != null && Model.CanEdit)
+                                        {
+                                            <a href="/Clusters/@cluster.Id" class="font-semibold text-blue-600 hover:underline block leading-tight">@cluster.Name</a>
+                                        }
+                                        else
+                                        {
+                                            <span class="font-medium text-slate-800 block leading-tight">@(cluster?.Name ?? "—")</span>
+                                        }
+                                        <span class="text-[13px] font-mono text-slate-500">@vm.ProxmoxNode.NodeName</span>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @StatusBadge(vm.Status)">
+                                    <span class="w-1.5 h-1.5 rounded-full @StatusDot(vm.Status)"></span>
+                                    @vm.Status
+                                </span>
+                            </td>
+                            <td class="px-5 py-3.5 font-mono text-slate-800 tabular-nums whitespace-nowrap">
+                                @if (vm.AssignedIp != null)
+                                {
+                                    <button type="button" onclick="eazyCopy('@vm.AssignedIp.Address', this)" title="Click to copy IPv4"
+                                            class="inline-flex items-center gap-1.5 hover:text-blue-600 cursor-pointer">
+                                        <span>@vm.AssignedIp.Address</span>
+                                        <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                                    </button>
+                                }
+                                else
+                                {
+                                    <span class="text-slate-400">—</span>
+                                }
+                            </td>
+                            <td class="px-5 py-3.5 text-slate-600 whitespace-nowrap tabular-nums">@vm.VmPlan.Name (@vm.VmPlan.CpuCores vCPU / @(vm.VmPlan.MemoryMb / 1024) GB)</td>
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                <a href="/Vms/@vm.Id" class="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm cursor-pointer">Manage</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Tab 2: Shared VMs -->
+        <div x-show="tab === 'shared'" x-cloak class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left">Virtual Machine</th>
+                        <th class="px-5 py-3 text-left">Owner</th>
+                        <th class="px-5 py-3 text-left">Permission</th>
+                        <th class="px-5 py-3 text-left">Status</th>
+                        <th class="px-5 py-3 text-left">IPv4</th>
+                        <th class="px-5 py-3 text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (!Model.SharedVms.Any())
+                    {
+                        <tr><td colspan="6" class="px-5 py-10 text-center text-sm text-slate-500">No virtual machines are directly shared with this user.</td></tr>
+                    }
+                    @foreach (var s in Model.SharedVms)
+                    {
+                        var vm = s.VirtualMachine;
+                        <tr class="hover:bg-slate-50/80 transition-colors">
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <div class="flex items-center gap-2.5">
+                                    @UiIconHelper.OsIcon(vm.OsTemplate?.Name)
+                                    <a href="/Vms/@vm.Id" class="font-semibold text-slate-900 hover:text-blue-600 hover:underline">@vm.Hostname</a>
+                                </div>
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                @if (Model.CanEdit)
+                                {
+                                    <a href="/Users/@vm.UserId" class="font-medium text-blue-600 hover:underline">@vm.User.FullName</a>
+                                }
+                                else
+                                {
+                                    <span class="text-slate-700">@vm.User.FullName</span>
+                                }
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[13px] font-semibold">@s.Permission</span>
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @StatusBadge(vm.Status)">
+                                    <span class="w-1.5 h-1.5 rounded-full @StatusDot(vm.Status)"></span>
+                                    @vm.Status
+                                </span>
+                            </td>
+                            <td class="px-5 py-3.5 font-mono text-slate-700 tabular-nums whitespace-nowrap">@(vm.AssignedIp?.Address ?? "—")</td>
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                <a href="/Vms/@vm.Id" class="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm cursor-pointer">Open</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Tab 3: Projects -->
+        <div x-show="tab === 'projects'" x-cloak class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left">Project</th>
+                        <th class="px-5 py-3 text-left">Role</th>
+                        <th class="px-5 py-3 text-center">VMs</th>
+                        <th class="px-5 py-3 text-center">Members</th>
+                        <th class="px-5 py-3 text-left">Joined</th>
+                        <th class="px-5 py-3 text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (!Model.ProjectMemberships.Any())
+                    {
+                        <tr><td colspan="6" class="px-5 py-10 text-center text-sm text-slate-500">This user is not a member of any projects yet.</td></tr>
+                    }
+                    @foreach (var pm in Model.ProjectMemberships)
+                    {
+                        <tr class="hover:bg-slate-50/80 transition-colors">
+                            <td class="px-5 py-3.5">
+                                <a href="/Projects/@pm.ProjectId" class="font-semibold text-slate-900 hover:text-blue-600 hover:underline block">@pm.Project.Name</a>
+                                @if (!string.IsNullOrWhiteSpace(pm.Project.Description))
+                                {
+                                    <div class="text-[13px] text-slate-500">@pm.Project.Description</div>
+                                }
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[13px] font-semibold">@pm.Role</span>
+                            </td>
+                            <td class="px-5 py-3.5 text-center font-semibold text-slate-800 tabular-nums">@pm.Project.VirtualMachines.Count(v => v.Status != VmStatus.Deleted)</td>
+                            <td class="px-5 py-3.5 text-center font-semibold text-slate-600 tabular-nums">@pm.Project.Members.Count</td>
+                            <td class="px-5 py-3.5 font-mono text-[13px] text-slate-500 tabular-nums whitespace-nowrap">@pm.JoinedAt.ToString("yyyy-MM-dd")</td>
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                <a href="/Projects/@pm.ProjectId" class="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm cursor-pointer">Open</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    @if (Model.CanEdit)
+    {
+        <!-- Edit User Slide-Over Drawer -->
+        <div x-show="editOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="edit-user-profile-title">
+            <div x-show="editOpen" x-transition.opacity @@click="editOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+            <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+                <div x-show="editOpen" x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+                     class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                    <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                        <h2 id="edit-user-profile-title" class="text-base font-bold text-slate-900">Edit User Account</h2>
+                        <button type="button" @@click="editOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                        </button>
+                    </div>
+                    <form action="/Users/Edit" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="id" value="@u.Id" />
+                        <input type="hidden" name="returnUrl" value="/Users/@u.Id" />
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Full name</label>
+                            <input name="fullName" value="@u.FullName" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Email address</label>
+                            <input name="email" type="email" value="@u.Email" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Role</label>
+                            <select name="role" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                <option value="Customer" selected="@(!isAdminRole)">Standard User</option>
+                                <option value="Admin" selected="@(isAdminRole)">Administrator</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Reset password (optional)</label>
+                            <input name="newPassword" type="password" minlength="8" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Leave blank to keep current password" />
+                        </div>
+                        <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                            <button type="button" @@click="editOpen = false" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                            <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Save Changes</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    }
+</div>

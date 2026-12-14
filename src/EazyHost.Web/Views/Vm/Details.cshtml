@@ -43,7 +43,11 @@
                     }
                 </div>
                 <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
-                    <span>Owner: <strong class="text-slate-900 font-semibold">@vm.User.FullName</strong></span>
+                    @{
+                        var currentUid = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+                        var canViewOwner = User.IsInRole("Admin") || currentUid == vm.UserId;
+                    }
+                    <span>Owner: @if (canViewOwner) { <a href="/Users/@vm.UserId" class="font-semibold text-blue-600 hover:underline">@vm.User.FullName</a> } else { <strong class="text-slate-900 font-semibold">@vm.User.FullName</strong> }</span>
                     <span class="text-slate-300">|</span>
                     @if (vm.ProxmoxNode.ProxmoxCluster != null)
                     {
@@ -293,7 +297,14 @@
                                 <span class="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold inline-flex items-center justify-center shrink-0">
                                     @UiIconHelper.Initials(s.SharedWithUser.FullName)
                                 </span>
-                                <span class="font-semibold text-slate-900">@s.SharedWithUser.FullName</span>
+                                @if (User.IsInRole("Admin") || currentUid == s.SharedWithUserId)
+                                {
+                                    <a href="/Users/@s.SharedWithUserId" class="font-semibold text-slate-900 hover:text-blue-600 hover:underline">@s.SharedWithUser.FullName</a>
+                                }
+                                else
+                                {
+                                    <span class="font-semibold text-slate-900">@s.SharedWithUser.FullName</span>
+                                }
                                 <span class="text-slate-500 font-mono text-[13px]">@s.SharedWithUser.Email</span>
                                 <span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-semibold text-[13px]">@s.Permission</span>
                             </div>
