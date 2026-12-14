@@ -32,6 +32,9 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<DockerAppVariable> DockerAppVariables => Set<DockerAppVariable>();
     public DbSet<DockerAppInstance> DockerAppInstances => Set<DockerAppInstance>();
     public DbSet<DockerAppJob> DockerAppJobs => Set<DockerAppJob>();
+    public DbSet<VmProvisioningScript> VmProvisioningScripts => Set<VmProvisioningScript>();
+    public DbSet<VmProvisioningScriptVariant> VmProvisioningScriptVariants => Set<VmProvisioningScriptVariant>();
+    public DbSet<VmScriptExecution> VmScriptExecutions => Set<VmScriptExecution>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -424,6 +427,52 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
                 .WithMany(i => i.Jobs)
                 .HasForeignKey(j => j.DockerAppInstanceId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<VmProvisioningScript>(e =>
+        {
+            e.ToTable("VmProvisioningScripts");
+            e.Property(s => s.Name).HasMaxLength(150).IsRequired();
+            e.Property(s => s.Slug).HasMaxLength(120).IsRequired();
+            e.HasIndex(s => s.Slug).IsUnique();
+            e.Property(s => s.Category).HasMaxLength(64).IsRequired();
+            e.Property(s => s.Description).HasMaxLength(1000);
+            e.Property(s => s.IconKey).HasMaxLength(64);
+        });
+
+        builder.Entity<VmProvisioningScriptVariant>(e =>
+        {
+            e.ToTable("VmProvisioningScriptVariants");
+            e.Property(v => v.DistroKey).HasMaxLength(32).IsRequired();
+            e.HasIndex(v => new { v.ScriptId, v.DistroKey }).IsUnique();
+
+            e.HasOne(v => v.Script)
+                .WithMany(s => s.Variants)
+                .HasForeignKey(v => v.ScriptId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<VmScriptExecution>(e =>
+        {
+            e.ToTable("VmScriptExecutions");
+            e.Property(x => x.ScriptNameSnapshot).HasMaxLength(150).IsRequired();
+            e.Property(x => x.DetectedDistro).HasMaxLength(64);
+            e.Property(x => x.TargetHost).HasMaxLength(255).IsRequired();
+            e.Property(x => x.SshUsername).HasMaxLength(128).IsRequired();
+            e.Property(x => x.ErrorMessage).HasMaxLength(2000);
+            e.Property(x => x.TriggeredByUserId).HasMaxLength(255);
+            e.HasIndex(x => new { x.Status, x.CreatedAt });
+            e.HasIndex(x => new { x.VirtualMachineId, x.CreatedAt });
+
+            e.HasOne(x => x.VirtualMachine)
+                .WithMany(v => v.ScriptExecutions)
+                .HasForeignKey(x => x.VirtualMachineId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            e.HasOne(x => x.Script)
+                .WithMany(s => s.Executions)
+                .HasForeignKey(x => x.ScriptId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

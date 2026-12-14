@@ -1252,6 +1252,179 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.ToTable("VmPlans");
                 });
 
+            modelBuilder.Entity("EazyHost.Core.Entities.VmProvisioningScript", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<string>("IconKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("IsSystemSeeded")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
+                    b.Property<int>("PostActionType")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TimeoutSeconds")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("VariablesJson")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.ToTable("VmProvisioningScripts", (string)null);
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.VmProvisioningScriptVariant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("DistroKey")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("ScriptBody")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<Guid>("ScriptId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ScriptId", "DistroKey")
+                        .IsUnique();
+
+                    b.ToTable("VmProvisioningScriptVariants", (string)null);
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.VmScriptExecution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DetectedDistro")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("EncryptedCredentialsJson")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)");
+
+                    b.Property<int?>("ExitCode")
+                        .HasColumnType("int");
+
+                    b.Property<string>("OutputLog")
+                        .HasColumnType("longtext");
+
+                    b.Property<Guid?>("ScriptId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("ScriptNameSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
+                    b.Property<int>("SshPort")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SshUsername")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TargetHost")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<int>("TriggerSource")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TriggeredByUserId")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<string>("VariablesJson")
+                        .HasColumnType("longtext");
+
+                    b.Property<Guid>("VirtualMachineId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ScriptId");
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.HasIndex("VirtualMachineId", "CreatedAt");
+
+                    b.ToTable("VmScriptExecutions", (string)null);
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.WalletTransaction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1720,6 +1893,35 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Navigation("VirtualMachine");
                 });
 
+            modelBuilder.Entity("EazyHost.Core.Entities.VmProvisioningScriptVariant", b =>
+                {
+                    b.HasOne("EazyHost.Core.Entities.VmProvisioningScript", "Script")
+                        .WithMany("Variants")
+                        .HasForeignKey("ScriptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Script");
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.VmScriptExecution", b =>
+                {
+                    b.HasOne("EazyHost.Core.Entities.VmProvisioningScript", "Script")
+                        .WithMany("Executions")
+                        .HasForeignKey("ScriptId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("EazyHost.Core.Entities.VirtualMachine", "VirtualMachine")
+                        .WithMany("ScriptExecutions")
+                        .HasForeignKey("VirtualMachineId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Script");
+
+                    b.Navigation("VirtualMachine");
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.WalletTransaction", b =>
                 {
                     b.HasOne("EazyHost.Core.Entities.ApplicationUser", "User")
@@ -1848,7 +2050,16 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
                     b.Navigation("ProvisioningJobs");
 
+                    b.Navigation("ScriptExecutions");
+
                     b.Navigation("Shares");
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.VmProvisioningScript", b =>
+                {
+                    b.Navigation("Executions");
+
+                    b.Navigation("Variants");
                 });
 #pragma warning restore 612, 618
         }

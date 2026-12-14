@@ -107,6 +107,7 @@ public class VmDeployRequest
     public string Hostname { get; set; } = string.Empty;
     public string RootPassword { get; set; } = string.Empty;
     public string? SshPublicKey { get; set; }
+    public List<VmDeployScriptSelection> Scripts { get; set; } = new();
 }
 
 public class VmRebuildRequest
@@ -121,6 +122,8 @@ public class ProvisioningPayload
     public string? RootPassword { get; set; }
     public string? SshPublicKey { get; set; }
     public Guid? NewOsTemplateId { get; set; }
+    public List<VmDeployScriptSelection>? PostInstallScripts { get; set; }
+    public string? TriggeredByUserId { get; set; }
 }
 
 public class ProxmoxClusterVmInfo

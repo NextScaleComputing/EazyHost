@@ -119,7 +119,9 @@ public class VmService : IVmService
         var payload = new ProvisioningPayload
         {
             RootPassword = request.RootPassword,
-            SshPublicKey = request.SshPublicKey
+            SshPublicKey = request.SshPublicKey,
+            PostInstallScripts = request.Scripts?.Count > 0 ? request.Scripts : null,
+            TriggeredByUserId = userId
         };
 
         _db.ProvisioningJobs.Add(new ProvisioningJob

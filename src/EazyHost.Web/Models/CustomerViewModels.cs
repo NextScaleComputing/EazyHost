@@ -45,6 +45,7 @@ public class VmDeployViewModel
     public string RootPassword { get; set; } = string.Empty;
 
     public string? SshPublicKey { get; set; }
+    public string? SelectedScriptsJson { get; set; }
 
     public decimal UserBalance { get; set; }
     public List<ProxmoxCluster> Clusters { get; set; } = new();
@@ -52,6 +53,7 @@ public class VmDeployViewModel
     public List<IpGroup> IpGroups { get; set; } = new();
     public List<VmPlan> Plans { get; set; } = new();
     public List<OsTemplate> Templates { get; set; } = new();
+    public List<VmProvisioningScript> ProvisioningScripts { get; set; } = new();
 }
 
 public class VmDetailsViewModel
@@ -71,4 +73,6 @@ public class VmDetailsViewModel
     public List<EazyHost.Core.Models.ProxmoxVmBackupInfo> Backups { get; set; } = new();
     public List<EazyHost.Core.Models.ProxmoxBackupStorageInfo> BackupStorages { get; set; } = new();
     public string? SnapshotBackupError { get; set; }
+    public List<VmProvisioningScript> ProvisioningScripts { get; set; } = new();
+    public List<VmScriptExecution> ScriptExecutions { get; set; } = new();
 }

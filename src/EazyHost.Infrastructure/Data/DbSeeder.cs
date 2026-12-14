@@ -276,6 +276,9 @@ public static class DbSeeder
 
         // 8. Seed starter DockerApp Catalog templates
         await DockerAppCatalogSeeder.SeedAsync(db);
+
+        // 9. Seed built-in Linux VM provisioning scripts (Docker & DockerAgent)
+        await VmProvisioningScriptSeeder.SeedAsync(db);
     }
 
     private static async Task BackfillIpGroupsAsync(EazyHostDbContext db)

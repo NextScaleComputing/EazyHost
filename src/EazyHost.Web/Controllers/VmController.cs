@@ -1,5 +1,6 @@
 using System.Net.WebSockets;
 using System.Security.Claims;
+using System.Text.Json;
 using EazyHost.Core.Enums;
 using EazyHost.Core.Interfaces;
 using EazyHost.Core.Models;
@@ -21,18 +22,20 @@ public class VmController : Controller
     private readonly IWalletService _wallet;
     private readonly IProxmoxService _proxmox;
     private readonly IHyperVService _hyperV;
+    private readonly IVmScriptService _vmScripts;
     private readonly GuacamoleProxyService _guac;
     private readonly IMemoryCache _cache;
     private readonly ILogger<VmController> _logger;
     private static readonly TimeSpan LiveSpecsCacheTtl = TimeSpan.FromMinutes(5);
 
-    public VmController(EazyHostDbContext db, IVmService vmService, IWalletService wallet, IProxmoxService proxmox, IHyperVService hyperV, GuacamoleProxyService guac, IMemoryCache cache, ILogger<VmController> logger)
+    public VmController(EazyHostDbContext db, IVmService vmService, IWalletService wallet, IProxmoxService proxmox, IHyperVService hyperV, IVmScriptService vmScripts, GuacamoleProxyService guac, IMemoryCache cache, ILogger<VmController> logger)
     {
         _db = db;
         _vmService = vmService;
         _wallet = wallet;
         _proxmox = proxmox;
         _hyperV = hyperV;
+        _vmScripts = vmScripts;
         _guac = guac;
         _cache = cache;
         _logger = logger;
@@ -207,7 +210,8 @@ public class VmController : Controller
             Projects = writableProjects,
             IpGroups = ipGroups,
             Plans = plans,
-            Templates = templates
+            Templates = templates,
+            ProvisioningScripts = await _vmScripts.GetScriptsAsync(activeOnly: true)
         };
 
         ViewData["Breadcrumbs"] = new List<BreadcrumbItem>
@@ -244,6 +248,7 @@ public class VmController : Controller
             validatedProjectId = model.ProjectId;
         }
 
+        var selectedScripts = ParseSelectedScripts(model.SelectedScriptsJson);
         var result = await _vmService.DeployVmAsync(UserId, new VmDeployRequest
         {
             ClusterId = model.ClusterId,
@@ -254,7 +259,8 @@ public class VmController : Controller
             OsTemplateId = model.OsTemplateId,
             Hostname = model.Hostname,
             RootPassword = model.RootPassword,
-            SshPublicKey = model.SshPublicKey
+            SshPublicKey = model.SshPublicKey,
+            Scripts = selectedScripts
         });
 
         if (!result.Success)
@@ -284,7 +290,24 @@ public class VmController : Controller
             .Where(g => g.IsActive)
             .OrderBy(g => g.Name)
             .ToListAsync();
+        model.ProvisioningScripts = await _vmScripts.GetScriptsAsync(activeOnly: true);
         model.UserBalance = await _wallet.GetBalanceAsync(UserId);
+    }
+
+    private static List<VmDeployScriptSelection> ParseSelectedScripts(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new();
+        try
+        {
+            return JsonSerializer.Deserialize<List<VmDeployScriptSelection>>(json, new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            }) ?? new();
+        }
+        catch
+        {
+            return new();
+        }
     }
 
     private Task<List<EazyHost.Core.Entities.Project>> GetWritableProjectsAsync() =>
@@ -376,7 +399,9 @@ public class VmController : Controller
             Snapshots = snapshots,
             Backups = backups,
             BackupStorages = backupStorages,
-            SnapshotBackupError = snapshotBackupError
+            SnapshotBackupError = snapshotBackupError,
+            ProvisioningScripts = await _vmScripts.GetScriptsAsync(activeOnly: true),
+            ScriptExecutions = await _vmScripts.GetExecutionsAsync(vm.Id)
         };
 
         ViewData["Breadcrumbs"] = vm.Project != null
@@ -393,6 +418,74 @@ public class VmController : Controller
             };
 
         return View(model);
+    }
+
+    [HttpPost("/Vms/{id:guid}/Scripts/Run")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RunScript(
+        Guid id,
+        Guid scriptId,
+        string? sshUsername,
+        int sshPort,
+        string? sshPassword,
+        string? sshPrivateKey,
+        string? sshPrivateKeyPassphrase,
+        string? variablesJson,
+        CancellationToken ct)
+    {
+        Dictionary<string, string>? vars = null;
+        if (!string.IsNullOrWhiteSpace(variablesJson))
+        {
+            try { vars = JsonSerializer.Deserialize<Dictionary<string, string>>(variablesJson); } catch { }
+        }
+
+        var result = await _vmScripts.QueueOnDemandExecutionAsync(UserId, id, new RunVmScriptRequest
+        {
+            ScriptId = scriptId,
+            SshUsername = sshUsername,
+            SshPort = sshPort <= 0 ? 22 : sshPort,
+            SshPassword = sshPassword,
+            SshPrivateKey = sshPrivateKey,
+            SshPrivateKeyPassphrase = sshPrivateKeyPassphrase,
+            Variables = vars
+        }, IsAdmin, ct);
+
+        TempData[result.Success ? "Success" : "Error"] = result.Success
+            ? $"Queued '{result.Data!.ScriptNameSnapshot}' on this VM."
+            : result.Error!;
+
+        return Redirect($"/Vms/{id}?tab=scripts");
+    }
+
+    [HttpGet("/Vms/{id:guid}/Scripts/Executions")]
+    public async Task<IActionResult> ScriptExecutions(Guid id, CancellationToken ct)
+    {
+        var hasAccess = await _db.VirtualMachines.AnyAsync(v => v.Id == id && (
+            IsAdmin || v.UserId == UserId ||
+            v.Shares.Any(s => s.SharedWithUserId == UserId) ||
+            (v.ProjectId != null && v.Project!.Members.Any(m => m.UserId == UserId))), ct);
+        if (!hasAccess) return Forbid();
+
+        var executions = await _vmScripts.GetExecutionsAsync(id, 30, ct);
+        return Json(executions.Select(e => new
+        {
+            id = e.Id,
+            scriptId = e.ScriptId,
+            scriptName = e.ScriptNameSnapshot,
+            detectedDistro = e.DetectedDistro,
+            triggerSource = e.TriggerSource.ToString(),
+            status = e.Status.ToString(),
+            targetHost = e.TargetHost,
+            sshPort = e.SshPort,
+            sshUsername = e.SshUsername,
+            variablesJson = e.VariablesJson,
+            outputLog = e.OutputLog ?? "",
+            exitCode = e.ExitCode,
+            errorMessage = e.ErrorMessage,
+            createdAt = e.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
+            startedAt = e.StartedAt?.ToString("yyyy-MM-dd HH:mm:ss"),
+            completedAt = e.CompletedAt?.ToString("yyyy-MM-dd HH:mm:ss")
+        }));
     }
 
     [HttpPost("/Vms/SetProject")]

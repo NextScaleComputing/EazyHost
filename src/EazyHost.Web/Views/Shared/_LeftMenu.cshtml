@@ -29,6 +29,7 @@
     var ipActive = IsActive("Admin", "IpPool", "IpGroupDetails", "IpPoolAll");
     var plansActive = IsActive("Admin", "Plans");
     var templatesActive = IsActive("Admin", "Templates");
+    var provisioningScriptsActive = IsActive("ProvisioningScripts");
     var dockerCatalogAdminActive = IsActive("DockerCatalogAdmin", "Index");
     var dockerRegistriesActive = IsActive("DockerCatalogAdmin", "Registries");
     var usersActive = IsActive("Admin", "Users") || IsActive("Users", "Details");
@@ -201,6 +202,16 @@
                         <polyline points="2 12 12 17 22 12" />
                     </svg>
                     <span x-show="!sidebarCollapsed" class="truncate">OS Templates</span>
+                </a>
+
+                <a href="/ProvisioningScripts" title="Provisioning Scripts"
+                   :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : 'px-3'"
+                   class="group flex items-center gap-3 py-2.5 rounded-xl text-[15px] transition-colors duration-150 cursor-pointer @ItemClass(provisioningScriptsActive)">
+                    <svg class="w-5 h-5 shrink-0 @IconClass(provisioningScriptsActive)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="4 17 10 11 4 5" />
+                        <line x1="12" y1="19" x2="20" y2="19" />
+                    </svg>
+                    <span x-show="!sidebarCollapsed" class="truncate">Provisioning Scripts</span>
                 </a>
 
                 <a href="/DockerCatalog" title="Docker Catalog"

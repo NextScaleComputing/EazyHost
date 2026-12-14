@@ -470,6 +470,14 @@
         </div>
     </div>
 
+    <!-- Section 5: Linux Provisioning Scripts -->
+    @if (!EazyHost.Infrastructure.Services.VmScriptService.IsWindowsTemplate(vm.OsTemplate?.Name))
+    {
+        <div x-show="activeTab === 'scripts'" x-cloak>
+            <partial name="_VmScriptsPanel" model="Model" />
+        </div>
+    }
+
     @if (Model.IsOwnerOrAdmin)
     {
         <!-- Rename VM Slide-Over Drawer -->

@@ -56,6 +56,8 @@ public static class DependencyInjection
         services.AddScoped<IWalletService, WalletService>();
         services.AddScoped<IIpamService, IpamService>();
         services.AddScoped<IVmService, VmService>();
+        services.AddSingleton<ISshScriptRunner, SshScriptRunner>();
+        services.AddScoped<IVmScriptService, VmScriptService>();
 
         var logChannel = new SystemLogChannel();
         services.AddSingleton(logChannel);
@@ -64,7 +66,10 @@ public static class DependencyInjection
         services.AddSingleton<ILoggerProvider>(_ => new DbSystemLoggerProvider(logChannel, logSource));
 
         if (includeBackgroundWorker)
+        {
             services.AddHostedService<ProvisioningWorker>();
+            services.AddHostedService<VmScriptWorker>();
+        }
 
         return services;
     }

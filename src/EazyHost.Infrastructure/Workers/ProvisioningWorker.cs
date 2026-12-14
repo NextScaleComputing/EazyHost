@@ -52,6 +52,7 @@ public class ProvisioningWorker : BackgroundService
         var proxmox = scope.ServiceProvider.GetRequiredService<IProxmoxService>();
         var hyperV = scope.ServiceProvider.GetRequiredService<IHyperVService>();
         var ipam = scope.ServiceProvider.GetRequiredService<IIpamService>();
+        var vmScripts = scope.ServiceProvider.GetRequiredService<IVmScriptService>();
 
         var job = await db.ProvisioningJobs
             .Include(j => j.VirtualMachine).ThenInclude(v => v.ProxmoxNode)
@@ -80,6 +81,15 @@ public class ProvisioningWorker : BackgroundService
             {
                 case ProvisioningJobType.Provision:
                     await RunProvisionAsync(db, proxmox, hyperV, job, vm, payload, ct);
+                    if (payload.PostInstallScripts is { Count: > 0 } && !string.IsNullOrWhiteSpace(payload.RootPassword))
+                    {
+                        await vmScripts.QueueDeployExecutionsAsync(
+                            vm,
+                            payload.TriggeredByUserId ?? vm.UserId,
+                            payload.RootPassword,
+                            payload.PostInstallScripts,
+                            ct);
+                    }
                     break;
                 case ProvisioningJobType.Rebuild:
                     await RunRebuildAsync(db, proxmox, hyperV, job, vm, payload, ct);

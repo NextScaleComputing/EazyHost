@@ -3,7 +3,10 @@
 @{
     var vm = Model.Vm;
     var isHyperV = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV;
+    var isWindows = EazyHost.Infrastructure.Services.VmScriptService.IsWindowsTemplate(vm.OsTemplate?.Name);
     var isProvisioned = isHyperV ? !string.IsNullOrWhiteSpace(vm.ExternalVmId) : vm.ProxmoxVmId.HasValue;
+    var hasRunningScript = Model.ScriptExecutions.Any(e => e.Status is VmScriptExecutionStatus.Queued or VmScriptExecutionStatus.WaitingForSsh or VmScriptExecutionStatus.Running);
+    var latestFailedScript = !hasRunningScript && Model.ScriptExecutions.FirstOrDefault()?.Status == VmScriptExecutionStatus.Failed;
     var canPower = Model.IsOwnerOrAdmin || Model.MySharePermission is VmSharePermission.Operator or VmSharePermission.CoAdmin || Model.MyProjectRole >= ProjectRole.Operator;
     var canRebuild = Model.IsOwnerOrAdmin || Model.MySharePermission == VmSharePermission.CoAdmin || Model.MyProjectRole >= ProjectRole.Admin;
     var isSettingsPage = (ViewContext.RouteData.Values["action"]?.ToString() ?? "").Equals("Settings", StringComparison.OrdinalIgnoreCase);
@@ -116,6 +119,28 @@
                 <svg class="w-5 h-5 shrink-0" :class="activeTab === 'activity' ? 'text-blue-600' : 'text-slate-400 group-hover:text-slate-600'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 15" /></svg>
                 <span x-show="!sidebarCollapsed" class="truncate">Activity</span>
             </button>
+
+            @if (!isWindows)
+            {
+                <!-- Scripts -->
+                <button type="button" @@click="selectTab('scripts')" title="Scripts"
+                        :class="[
+                            sidebarCollapsed ? 'lg:justify-center lg:px-0' : 'px-3',
+                            activeTab === 'scripts' ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900 font-medium'
+                        ]"
+                        class="w-full group flex items-center gap-3 py-2.5 rounded-xl text-[15px] transition-colors cursor-pointer">
+                    <svg class="w-5 h-5 shrink-0" :class="activeTab === 'scripts' ? 'text-blue-600' : 'text-slate-400 group-hover:text-slate-600'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" /></svg>
+                    <span x-show="!sidebarCollapsed" class="truncate flex-1 text-left">Scripts</span>
+                    @if (hasRunningScript)
+                    {
+                        <span x-show="!sidebarCollapsed" class="w-2 h-2 rounded-full bg-blue-500"></span>
+                    }
+                    else if (latestFailedScript)
+                    {
+                        <span x-show="!sidebarCollapsed" class="w-2 h-2 rounded-full bg-rose-500"></span>
+                    }
+                </button>
+            }
         </div>
 
         @if (Model.IsOwnerOrAdmin || canRebuild)

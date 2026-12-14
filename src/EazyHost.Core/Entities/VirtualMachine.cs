@@ -31,6 +31,7 @@ public class VirtualMachine
     public IpAddress? AssignedIp { get; set; }
     public ICollection<ProvisioningJob> ProvisioningJobs { get; set; } = new List<ProvisioningJob>();
     public ICollection<VirtualMachineShare> Shares { get; set; } = new List<VirtualMachineShare>();
+    public ICollection<VmScriptExecution> ScriptExecutions { get; set; } = new List<VmScriptExecution>();
 
     public bool IsImported { get; set; } = false;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

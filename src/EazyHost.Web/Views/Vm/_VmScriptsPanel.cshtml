@@ -1,0 +1,285 @@
+@model EazyHost.Web.Models.VmDetailsViewModel
+@using System.Text.Json
+@using EazyHost.Core.Enums
+@using EazyHost.Infrastructure.Services
+@{
+    var vm = Model.Vm;
+    var canRunScripts = Model.IsOwnerOrAdmin || Model.MySharePermission == VmSharePermission.CoAdmin || Model.MyProjectRole >= ProjectRole.Admin;
+    var expectedDistro = UiIconHelper.DetectOsKey(vm.OsTemplate?.Name) switch
+    {
+        "alma" => "almalinux",
+        var k when k is "ubuntu" or "debian" or "rocky" => k,
+        _ => "default"
+    };
+
+    var scriptsJson = JsonSerializer.Serialize(Model.ProvisioningScripts.Select(s => new
+    {
+        id = s.Id,
+        name = s.Name,
+        slug = s.Slug,
+        desc = s.Description,
+        postAction = s.PostActionType.ToString(),
+        distros = s.Variants.Select(v => v.DistroKey).ToList(),
+        variables = VmScriptService.ParseVariables(s.VariablesJson).Select(v => new
+        {
+            key = v.Key,
+            label = v.Label,
+            desc = v.Description ?? "",
+            defaultValue = v.DefaultValue,
+            isSecret = v.IsSecret
+        }).ToList()
+    }));
+
+    var executionsJson = JsonSerializer.Serialize(Model.ScriptExecutions.Select(e => new
+    {
+        id = e.Id,
+        scriptId = e.ScriptId,
+        scriptName = e.ScriptNameSnapshot,
+        detectedDistro = e.DetectedDistro,
+        triggerSource = e.TriggerSource.ToString(),
+        status = e.Status.ToString(),
+        targetHost = e.TargetHost,
+        sshPort = e.SshPort,
+        sshUsername = e.SshUsername,
+        variablesJson = e.VariablesJson,
+        outputLog = e.OutputLog ?? "",
+        exitCode = e.ExitCode,
+        errorMessage = e.ErrorMessage,
+        createdAt = e.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
+        startedAt = e.StartedAt?.ToString("yyyy-MM-dd HH:mm:ss"),
+        completedAt = e.CompletedAt?.ToString("yyyy-MM-dd HH:mm:ss")
+    }));
+}
+
+<div class="space-y-4"
+     x-data="{
+         runOpen: false,
+         authMode: 'password',
+         scripts: @scriptsJson,
+         executions: @executionsJson,
+         selectedScriptId: '@(Model.ProvisioningScripts.FirstOrDefault()?.Id.ToString() ?? "")',
+         varsMap: {},
+         sshUsername: '@vm.RootUsername',
+         sshPort: 22,
+         expandedId: '@(Model.ScriptExecutions.FirstOrDefault()?.Id.ToString() ?? "")',
+         init() {
+             this.syncVarsForSelected();
+             setInterval(() => this.pollExecutions(), 3500);
+         },
+         get currentScript() {
+             return this.scripts.find(s => s.id === this.selectedScriptId) || null;
+         },
+         syncVarsForSelected(overrides) {
+             const s = this.currentScript;
+             const map = {};
+             if (s && s.variables) {
+                 s.variables.forEach(v => {
+                     map[v.key] = (overrides && overrides[v.key] !== undefined) ? overrides[v.key] : (v.defaultValue || '');
+                 });
+             }
+             this.varsMap = map;
+         },
+         openRunDrawer(scriptId, rawVarsJson, user, port) {
+             if (scriptId) this.selectedScriptId = scriptId;
+             let overrides = null;
+             if (rawVarsJson) { try { overrides = JSON.parse(rawVarsJson); } catch {} }
+             this.syncVarsForSelected(overrides);
+             if (user) this.sshUsername = user;
+             if (port) this.sshPort = port;
+             this.runOpen = true;
+         },
+         badgeClass(status) {
+             if (status === 'Completed') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+             if (status === 'Failed') return 'bg-rose-50 text-rose-700 border-rose-200';
+             if (status === 'Running' || status === 'WaitingForSsh') return 'bg-blue-50 text-blue-700 border-blue-200';
+             return 'bg-slate-100 text-slate-600 border-slate-200';
+         },
+         async pollExecutions() {
+             const hasActive = this.executions.some(e => e.status === 'Queued' || e.status === 'WaitingForSsh' || e.status === 'Running');
+             if (!hasActive) return;
+             try {
+                 const res = await fetch('/Vms/@vm.Id/Scripts/Executions');
+                 if (res.ok) this.executions = await res.json();
+             } catch {}
+         }
+     }"
+     @@keydown.escape.window="runOpen = false">
+
+    <!-- Main Scripts Card -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+                <h2 class="text-base font-semibold text-slate-900">Linux provisioning scripts</h2>
+                <span class="px-2 py-0.5 rounded-md text-xs font-mono font-semibold bg-slate-100 text-slate-600 border border-slate-200">expected: @expectedDistro</span>
+            </div>
+            @if (canRunScripts)
+            {
+                <button type="button"
+                        @@click="openRunDrawer(selectedScriptId, null, '@vm.RootUsername', 22)"
+                        disabled="@(vm.Status != VmStatus.Running || vm.AssignedIp == null || !Model.ProvisioningScripts.Any())"
+                        class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors cursor-pointer self-start sm:self-auto">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="5 3 19 12 5 21 5 3" /></svg>
+                    Run Script
+                </button>
+            }
+        </div>
+
+        <div x-show="executions.length === 0" class="px-5 py-10 text-center text-sm text-slate-500">
+            No scripts have been executed on this VM yet.
+        </div>
+
+        <div x-show="executions.length > 0" class="divide-y divide-slate-100">
+            <template x-for="ex in executions" :key="ex.id">
+                <div class="p-4 sm:px-5 space-y-3">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+                            <span :class="badgeClass(ex.status)"
+                                  class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-semibold border"
+                                  x-text="ex.status"></span>
+                            <span class="font-semibold text-slate-900 text-sm" x-text="ex.scriptName"></span>
+                            <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-xs font-mono" x-text="ex.triggerSource"></span>
+                            <span x-show="ex.detectedDistro" class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-xs font-mono" x-text="ex.detectedDistro"></span>
+                            <span x-show="ex.exitCode !== null" class="text-xs font-mono text-slate-500" x-text="'exit ' + ex.exitCode"></span>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <span class="text-xs font-mono text-slate-500 tabular-nums" x-text="ex.createdAt + ' UTC'"></span>
+                            <button type="button" @@click="expandedId = (expandedId === ex.id ? '' : ex.id)"
+                                    class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                                    x-text="expandedId === ex.id ? 'Hide log' : 'View log'"></button>
+                            @if (canRunScripts)
+                            {
+                                <button type="button" x-show="ex.scriptId"
+                                        @@click="openRunDrawer(ex.scriptId, ex.variablesJson, ex.sshUsername, ex.sshPort)"
+                                        class="px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 cursor-pointer">
+                                    Re-run
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <div x-show="ex.errorMessage" class="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700" x-text="ex.errorMessage"></div>
+
+                    <div x-show="expandedId === ex.id" x-cloak>
+                        <pre class="rounded-xl bg-slate-950 text-slate-100 p-4 font-mono text-xs overflow-x-auto max-h-96 whitespace-pre-wrap leading-relaxed"
+                             x-text="ex.outputLog || (ex.status === 'WaitingForSsh' ? 'Waiting for SSH & cloud-init to become ready...' : 'Waiting for output...')"></pre>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </div>
+
+    @if (canRunScripts)
+    {
+        <!-- Run Script Slide-Over Drawer -->
+        <div x-show="runOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+            <div x-show="runOpen" x-transition.opacity @@click="runOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+            <div class="fixed inset-y-0 right-0 max-w-full flex pl-8">
+                <div x-show="runOpen"
+                     x-transition:enter="transform transition ease-out duration-200"
+                     x-transition:enter-start="translate-x-full"
+                     x-transition:enter-end="translate-x-0"
+                     x-transition:leave="transform transition ease-in duration-150"
+                     x-transition:leave-start="translate-x-0"
+                     x-transition:leave-end="translate-x-full"
+                     class="w-screen max-w-lg bg-white border-l border-slate-200 shadow-xl flex flex-col">
+
+                    <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+                        <h2 class="text-base font-bold text-slate-900">Run Linux Script via SSH</h2>
+                        <button type="button" @@click="runOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                        </button>
+                    </div>
+
+                    <form action="/Vms/@vm.Id/Scripts/Run" method="post" class="flex-1 flex flex-col min-h-0">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="variablesJson" :value="JSON.stringify(varsMap)" />
+
+                        <div class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">Script</label>
+                                <select name="scriptId" x-model="selectedScriptId" @@change="syncVarsForSelected()"
+                                        class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none">
+                                    <template x-for="s in scripts" :key="s.id">
+                                        <option :value="s.id" x-text="s.name"></option>
+                                    </template>
+                                </select>
+                                <div x-show="currentScript" class="mt-2 text-xs text-slate-500" x-text="currentScript?.desc"></div>
+                            </div>
+
+                            <!-- Variables -->
+                            <div x-show="currentScript && currentScript.variables && currentScript.variables.length > 0"
+                                 class="space-y-3 pt-3 border-t border-slate-200">
+                                <div class="font-semibold text-slate-900">Script variables</div>
+                                <div class="space-y-2.5">
+                                    <template x-for="v in (currentScript?.variables || [])" :key="v.key">
+                                        <div>
+                                            <label class="block text-xs font-semibold text-slate-700 mb-1" x-text="v.label"></label>
+                                            <input :type="v.isSecret ? 'password' : 'text'"
+                                                   x-model="varsMap[v.key]"
+                                                   :placeholder="v.defaultValue || v.desc"
+                                                   class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono focus:border-blue-600 outline-none" />
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+
+                            <!-- SSH Auth -->
+                            <div class="space-y-3 pt-3 border-t border-slate-200">
+                                <div class="flex items-center justify-between">
+                                    <span class="font-semibold text-slate-900">SSH authentication</span>
+                                    <span class="text-xs font-mono text-slate-500">@(vm.AssignedIp?.Address ?? "No IP")</span>
+                                </div>
+                                <div class="grid grid-cols-3 gap-3">
+                                    <div class="col-span-2">
+                                        <label class="block text-xs font-semibold text-slate-700 mb-1">Username</label>
+                                        <input name="sshUsername" x-model="sshUsername" required
+                                               class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm focus:border-blue-600 outline-none" />
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-semibold text-slate-700 mb-1">Port</label>
+                                        <input name="sshPort" type="number" x-model.number="sshPort" required
+                                               class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm tabular-nums focus:border-blue-600 outline-none" />
+                                    </div>
+                                </div>
+
+                                <div class="flex gap-2">
+                                    <button type="button" @@click="authMode = 'password'"
+                                            :class="authMode === 'password' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-200'"
+                                            class="px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer">Password</button>
+                                    <button type="button" @@click="authMode = 'key'"
+                                            :class="authMode === 'key' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-200'"
+                                            class="px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer">Private Key</button>
+                                </div>
+
+                                <div x-show="authMode === 'password'">
+                                    <label class="block text-xs font-semibold text-slate-700 mb-1">SSH password <span class="text-slate-400 font-normal">(used once, never stored)</span></label>
+                                    <input name="sshPassword" type="password" :required="authMode === 'password'"
+                                           class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 outline-none" />
+                                </div>
+
+                                <div x-show="authMode === 'key'" class="space-y-2.5">
+                                    <div>
+                                        <label class="block text-xs font-semibold text-slate-700 mb-1">PEM / OpenSSH private key</label>
+                                        <textarea name="sshPrivateKey" rows="4" :required="authMode === 'key'"
+                                                  placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+                                                  class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs focus:border-blue-600 outline-none"></textarea>
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-semibold text-slate-700 mb-1">Key passphrase <span class="text-slate-400 font-normal">(optional)</span></label>
+                                        <input name="sshPrivateKeyPassphrase" type="password"
+                                               class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 outline-none" />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2.5 shrink-0">
+                            <button type="button" @@click="runOpen = false" class="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer">Cancel</button>
+                            <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors cursor-pointer">Queue &amp; Run</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    }
+</div>
