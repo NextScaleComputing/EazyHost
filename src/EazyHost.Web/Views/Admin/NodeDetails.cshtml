@@ -296,7 +296,7 @@
                                 <div class="inline-flex items-center gap-1.5">
                                     @if (isHv && !string.IsNullOrWhiteSpace(vm.ExternalVmId) && isRunning)
                                     {
-                                        <a href="/Vms/@vm.Id/Rdp?mode=vmconnect" title="Download VMConnect (.rdp)" aria-label="VMConnect RDP"
+                                        <a href="/Vms/@vm.Id/Console" target="_blank" title="Open Hyper-V Web Console" aria-label="Web Console"
                                            class="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer">
                                             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></svg>
                                         </a>
