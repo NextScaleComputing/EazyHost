@@ -1,0 +1,303 @@
+@model EazyHost.Web.Models.SystemLogsViewModel
+@using System.Text.Json
+@{
+    ViewData["Title"] = "System Logs";
+
+    string LevelBadge(string level) => level switch
+    {
+        "Error" => "bg-rose-50 text-rose-700 border-rose-200",
+        "Warning" => "bg-amber-50 text-amber-700 border-amber-200",
+        _ => "bg-blue-50 text-blue-700 border-blue-200"
+    };
+
+    string LevelDot(string level) => level switch
+    {
+        "Error" => "bg-rose-500",
+        "Warning" => "bg-amber-500",
+        _ => "bg-blue-500"
+    };
+
+    var categories = new[] { "Auth", "VM", "Cluster", "Node", "Storage", "Backup", "IPAM", "Project", "User", "Worker", "System" };
+    var exportUrl = $"/Logs/Export?level={Uri.EscapeDataString(Model.Level ?? "")}&category={Uri.EscapeDataString(Model.Category ?? "")}&source={Uri.EscapeDataString(Model.Source ?? "")}&q={Uri.EscapeDataString(Model.Query ?? "")}&days={Model.Days}";
+}
+
+<div class="w-full px-5 sm:px-7 py-6 space-y-6"
+     x-data="{
+         selected: null,
+         openDetail(item) { this.selected = item; }
+     }"
+     @@keydown.escape.window="selected = null">
+
+    <!-- Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                    <line x1="16" y1="13" x2="8" y2="13" />
+                    <line x1="16" y1="17" x2="8" y2="17" />
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-2xl font-bold text-slate-900 tracking-tight">System Logs</h1>
+            </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+            <a href="@exportUrl"
+               class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                <svg class="w-4 h-4 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                Export CSV
+            </a>
+            <a href="/Logs?level=@Model.Level&category=@Model.Category&source=@Model.Source&q=@Model.Query&days=@Model.Days"
+               class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
+                Refresh
+            </a>
+        </div>
+    </div>
+
+    <!-- Summary Strip -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3">
+            <div>
+                <div class="text-sm font-medium text-slate-500">Matching logs</div>
+                <div class="mt-1 text-3xl font-bold text-slate-900 tabular-nums">@Model.TotalCount</div>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" /></svg>
+            </div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3">
+            <div>
+                <div class="text-sm font-medium text-slate-500">Errors (24h)</div>
+                <div class="mt-1 text-3xl font-bold text-rose-600 tabular-nums">@Model.ErrorCount24h</div>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+            </div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3">
+            <div>
+                <div class="text-sm font-medium text-slate-500">Warnings (24h)</div>
+                <div class="mt-1 text-3xl font-bold text-amber-600 tabular-nums">@Model.WarningCount24h</div>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
+            </div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3">
+            <div>
+                <div class="text-sm font-medium text-slate-500">Audit events (24h)</div>
+                <div class="mt-1 text-3xl font-bold text-blue-600 tabular-nums">@Model.AuditCount24h</div>
+            </div>
+            <div class="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
+            </div>
+        </div>
+    </div>
+
+    <!-- Single Primary Table -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <!-- Filter Toolbar -->
+        <form method="get" action="/Logs" class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center gap-2.5 text-sm">
+            <div class="relative flex-1 min-w-56">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+                <input name="q" value="@Model.Query" type="search" placeholder="Search message, action, user, IP, path..."
+                       class="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2 text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+            </div>
+            <select name="level" class="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                <option value="">All levels</option>
+                <option value="Info" selected="@(Model.Level == "Info")">Info</option>
+                <option value="Warning" selected="@(Model.Level == "Warning")">Warning</option>
+                <option value="Error" selected="@(Model.Level == "Error")">Error</option>
+            </select>
+            <select name="category" class="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                <option value="">All categories</option>
+                @foreach (var cat in categories)
+                {
+                    <option value="@cat" selected="@(Model.Category == cat)">@cat</option>
+                }
+            </select>
+            <select name="days" class="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                <option value="1" selected="@(Model.Days == 1)">Last 24 hours</option>
+                <option value="7" selected="@(Model.Days == 7)">Last 7 days</option>
+                <option value="30" selected="@(Model.Days == 30)">Last 30 days</option>
+            </select>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
+                Filter
+            </button>
+            @if (!string.IsNullOrWhiteSpace(Model.Level) || !string.IsNullOrWhiteSpace(Model.Category) || !string.IsNullOrWhiteSpace(Model.Query) || Model.Days != 7)
+            {
+                <a href="/Logs" class="px-3 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold cursor-pointer">Reset</a>
+            }
+        </form>
+
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left whitespace-nowrap">Time (UTC)</th>
+                        <th class="px-5 py-3 text-left">Level</th>
+                        <th class="px-5 py-3 text-left">Category</th>
+                        <th class="px-5 py-3 text-left">Actor</th>
+                        <th class="px-5 py-3 text-left">Event / Message</th>
+                        <th class="px-5 py-3 text-left">Source / IP</th>
+                        <th class="px-5 py-3 text-right">Details</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (!Model.Logs.Any())
+                    {
+                        <tr>
+                            <td colspan="7" class="px-5 py-12 text-center text-sm text-slate-500">
+                                No log entries match your filter.
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var log in Model.Logs)
+                    {
+                        var detailJson = JsonSerializer.Serialize(new
+                        {
+                            id = log.Id,
+                            time = log.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm:ss 'UTC'"),
+                            level = log.Level,
+                            category = log.Category,
+                            source = log.Source,
+                            action = log.Action,
+                            message = log.Message,
+                            details = log.Details ?? "",
+                            userId = log.UserId ?? "",
+                            userName = log.UserName ?? "System",
+                            ip = log.IpAddress ?? "—",
+                            method = log.HttpMethod ?? "—",
+                            path = log.RequestPath ?? "—",
+                            status = log.StatusCode?.ToString() ?? "—",
+                            duration = log.DurationMs.HasValue ? $"{log.DurationMs} ms" : "—"
+                        });
+                        <tr class="hover:bg-slate-50/80 transition-colors duration-150">
+                            <td class="px-5 py-3 font-mono text-[13px] text-slate-500 tabular-nums whitespace-nowrap">@log.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                            <td class="px-5 py-3 whitespace-nowrap">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @LevelBadge(log.Level)">
+                                    <span class="w-1.5 h-1.5 rounded-full @LevelDot(log.Level)"></span>
+                                    @log.Level
+                                </span>
+                            </td>
+                            <td class="px-5 py-3 whitespace-nowrap">
+                                <span class="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 text-[13px] font-semibold">@log.Category</span>
+                            </td>
+                            <td class="px-5 py-3 whitespace-nowrap">
+                                @if (!string.IsNullOrWhiteSpace(log.UserId))
+                                {
+                                    <a href="/Users/@log.UserId" class="font-semibold text-blue-600 hover:underline">@(log.UserName ?? log.UserId)</a>
+                                }
+                                else
+                                {
+                                    <span class="text-slate-500 font-medium">System</span>
+                                }
+                            </td>
+                            <td class="px-5 py-3 max-w-lg">
+                                <div class="font-semibold text-slate-900 truncate" title="@log.Action">@log.Action</div>
+                                <div class="text-[13px] text-slate-600 truncate" title="@log.Message">@log.Message</div>
+                            </td>
+                            <td class="px-5 py-3 font-mono text-[13px] text-slate-500 whitespace-nowrap">
+                                <div>@log.Source @(log.StatusCode.HasValue ? $"· {log.StatusCode}" : "") @(log.DurationMs.HasValue ? $"· {log.DurationMs}ms" : "")</div>
+                                <div class="text-slate-400">@(log.IpAddress ?? "internal")</div>
+                            </td>
+                            <td class="px-5 py-3 text-right whitespace-nowrap">
+                                <button type="button"
+                                        data-log="@detailJson"
+                                        @@click="openDetail(JSON.parse($el.dataset.log))"
+                                        class="px-3 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700 text-slate-700 text-[13px] font-semibold cursor-pointer">
+                                    Inspect
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Pagination -->
+        @if (Model.TotalPages > 1)
+        {
+            <div class="px-5 py-3.5 border-t border-slate-200 flex items-center justify-between text-sm">
+                <span class="text-slate-500 tabular-nums">Page @Model.Page of @Model.TotalPages (@Model.TotalCount total)</span>
+                <div class="flex items-center gap-2">
+                    @if (Model.Page > 1)
+                    {
+                        <a href="/Logs?level=@Model.Level&category=@Model.Category&source=@Model.Source&q=@Model.Query&days=@Model.Days&page=@(Model.Page - 1)"
+                           class="px-3.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Previous</a>
+                    }
+                    @if (Model.Page < Model.TotalPages)
+                    {
+                        <a href="/Logs?level=@Model.Level&category=@Model.Category&source=@Model.Source&q=@Model.Query&days=@Model.Days&page=@(Model.Page + 1)"
+                           class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Next</a>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+
+    <!-- Log Detail Slide-Over Drawer -->
+    <div x-show="selected" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+        <div class="fixed inset-0 bg-slate-900/40" @@click="selected = null"></div>
+        <div class="fixed inset-y-0 right-0 max-w-xl w-full bg-white border-l border-slate-200 shadow-xl flex flex-col">
+            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <h3 class="text-base font-semibold text-slate-900">Log entry #<span x-text="selected?.id"></span></h3>
+                    <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold" x-text="selected?.category"></span>
+                </div>
+                <button type="button" @@click="selected = null" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                </button>
+            </div>
+            <div class="p-6 space-y-5 overflow-y-auto flex-1 text-sm" x-show="selected">
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="rounded-xl border border-slate-200 px-3.5 py-2.5">
+                        <span class="text-xs text-slate-500 block">Timestamp</span>
+                        <strong class="font-mono text-slate-900" x-text="selected?.time"></strong>
+                    </div>
+                    <div class="rounded-xl border border-slate-200 px-3.5 py-2.5">
+                        <span class="text-xs text-slate-500 block">Level / Source</span>
+                        <strong class="text-slate-900" x-text="(selected?.level || '') + ' · ' + (selected?.source || '')"></strong>
+                    </div>
+                    <div class="rounded-xl border border-slate-200 px-3.5 py-2.5">
+                        <span class="text-xs text-slate-500 block">Actor</span>
+                        <strong class="text-slate-900" x-text="selected?.userName"></strong>
+                    </div>
+                    <div class="rounded-xl border border-slate-200 px-3.5 py-2.5">
+                        <span class="text-xs text-slate-500 block">Client IP</span>
+                        <strong class="font-mono text-slate-900" x-text="selected?.ip"></strong>
+                    </div>
+                    <div class="rounded-xl border border-slate-200 px-3.5 py-2.5">
+                        <span class="text-xs text-slate-500 block">HTTP Request</span>
+                        <strong class="font-mono text-slate-900 break-all" x-text="(selected?.method || '') + ' ' + (selected?.path || '')"></strong>
+                    </div>
+                    <div class="rounded-xl border border-slate-200 px-3.5 py-2.5">
+                        <span class="text-xs text-slate-500 block">Status / Latency</span>
+                        <strong class="font-mono text-slate-900" x-text="(selected?.status || '') + ' · ' + (selected?.duration || '')"></strong>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="text-xs font-semibold text-slate-500 mb-1.5">Action</div>
+                    <div class="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 font-mono text-slate-900 break-all" x-text="selected?.action"></div>
+                </div>
+
+                <div>
+                    <div class="text-xs font-semibold text-slate-500 mb-1.5">Message</div>
+                    <div class="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-slate-900 whitespace-pre-wrap break-words" x-text="selected?.message"></div>
+                </div>
+
+                <template x-if="selected?.details">
+                    <div>
+                        <div class="text-xs font-semibold text-slate-500 mb-1.5">Details / Stack Trace</div>
+                        <pre class="rounded-xl bg-slate-900 text-slate-100 p-4 font-mono text-xs overflow-x-auto whitespace-pre-wrap break-words" x-text="selected?.details"></pre>
+                    </div>
+                </template>
+            </div>
+        </div>
+    </div>
+</div>

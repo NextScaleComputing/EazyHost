@@ -62,6 +62,13 @@ public class UsersController : Controller
             .OrderBy(m => m.Project.Name)
             .ToListAsync();
 
+        var recentActivity = await _db.SystemLogs
+            .AsNoTracking()
+            .Where(l => l.UserId == id)
+            .OrderByDescending(l => l.CreatedAtUtc)
+            .Take(30)
+            .ToListAsync();
+
         ViewData["Breadcrumbs"] = isAdmin
             ? new List<BreadcrumbItem> { new("Users", "/Users"), new(user.FullName) }
             : new List<BreadcrumbItem> { new("My Profile"), new(user.FullName) };
@@ -73,7 +80,8 @@ public class UsersController : Controller
             CanEdit = isAdmin,
             OwnedVms = ownedVms,
             SharedVms = sharedVms,
-            ProjectMemberships = memberships
+            ProjectMemberships = memberships,
+            RecentActivity = recentActivity
         });
     }
 }

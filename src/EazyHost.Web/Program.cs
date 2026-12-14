@@ -46,6 +46,7 @@ app.UseRouting();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<EazyHost.Web.Middleware.AuditLoggingMiddleware>();
 
 app.MapStaticAssets();
 

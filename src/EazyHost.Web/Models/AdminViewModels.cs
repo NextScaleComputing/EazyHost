@@ -98,6 +98,7 @@ public class UserDetailsViewModel
     public List<VirtualMachine> OwnedVms { get; set; } = new();
     public List<VirtualMachineShare> SharedVms { get; set; } = new();
     public List<ProjectMember> ProjectMemberships { get; set; } = new();
+    public List<SystemLog> RecentActivity { get; set; } = new();
 }
 
 public class AdminNodeDetailsViewModel

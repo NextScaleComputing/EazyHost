@@ -1,18 +1,20 @@
 using EazyHost.Core.Entities;
 using EazyHost.Core.Interfaces;
 using EazyHost.Infrastructure.Data;
+using EazyHost.Infrastructure.Logging;
 using EazyHost.Infrastructure.Services;
 using EazyHost.Infrastructure.Workers;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace EazyHost.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddEazyHostInfrastructure(this IServiceCollection services, IConfiguration configuration, bool includeBackgroundWorker = true)
+    public static IServiceCollection AddEazyHostInfrastructure(this IServiceCollection services, IConfiguration configuration, bool includeBackgroundWorker = true, string logSource = "Web")
     {
         var connectionString = configuration.GetConnectionString("DefaultConnection")
             ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
@@ -40,6 +42,12 @@ public static class DependencyInjection
         services.AddScoped<IWalletService, WalletService>();
         services.AddScoped<IIpamService, IpamService>();
         services.AddScoped<IVmService, VmService>();
+
+        var logChannel = new SystemLogChannel();
+        services.AddSingleton(logChannel);
+        services.AddSingleton<ISystemLogWriter>(logChannel);
+        services.AddHostedService<SystemLogBackgroundService>();
+        services.AddSingleton<ILoggerProvider>(_ => new DbSystemLoggerProvider(logChannel, logSource));
 
         if (includeBackgroundWorker)
             services.AddHostedService<ProvisioningWorker>();

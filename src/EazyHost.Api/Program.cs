@@ -20,7 +20,7 @@ builder.Services.AddControllers()
 builder.Services.AddOpenApi();
 
 var runWorker = builder.Configuration.GetValue<bool>("Proxmox:RunProvisioningWorker", false);
-builder.Services.AddEazyHostInfrastructure(builder.Configuration, includeBackgroundWorker: runWorker);
+builder.Services.AddEazyHostInfrastructure(builder.Configuration, includeBackgroundWorker: runWorker, logSource: "Api");
 
 builder.Services.AddIdentityCore<ApplicationUser>(options =>
     {

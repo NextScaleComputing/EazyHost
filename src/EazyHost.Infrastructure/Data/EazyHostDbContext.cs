@@ -26,6 +26,7 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<ClusterStorageLink> ClusterStorageLinks => Set<ClusterStorageLink>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
+    public DbSet<SystemLog> SystemLogs => Set<SystemLog>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -299,6 +300,27 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
                 .WithMany()
                 .HasForeignKey(m => m.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<SystemLog>(e =>
+        {
+            e.ToTable("SystemLogs");
+            e.Property(l => l.Level).HasMaxLength(16).IsRequired();
+            e.Property(l => l.Category).HasMaxLength(32).IsRequired();
+            e.Property(l => l.Action).HasMaxLength(120).IsRequired();
+            e.Property(l => l.Message).HasMaxLength(1000).IsRequired();
+            e.Property(l => l.UserId).HasMaxLength(255);
+            e.Property(l => l.UserName).HasMaxLength(150);
+            e.Property(l => l.EntityType).HasMaxLength(40);
+            e.Property(l => l.EntityId).HasMaxLength(64);
+            e.Property(l => l.HttpMethod).HasMaxLength(12);
+            e.Property(l => l.RequestPath).HasMaxLength(256);
+            e.Property(l => l.IpAddress).HasMaxLength(64);
+            e.Property(l => l.Source).HasMaxLength(24).IsRequired();
+            e.HasIndex(l => l.CreatedAtUtc);
+            e.HasIndex(l => new { l.Level, l.CreatedAtUtc });
+            e.HasIndex(l => new { l.Category, l.CreatedAtUtc });
+            e.HasIndex(l => new { l.UserId, l.CreatedAtUtc });
         });
     }
 }
