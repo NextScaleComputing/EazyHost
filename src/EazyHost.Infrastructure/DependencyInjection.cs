@@ -61,6 +61,9 @@ public static class DependencyInjection
         services.AddScoped<ITemplateSyncService, TemplateSyncService>();
         services.AddSingleton<ProxmoxSshMigrationRunner>();
         services.AddScoped<IVmMigrationService, VmMigrationService>();
+        services.AddMemoryCache();
+        services.AddHttpClient("OAuth", client => client.Timeout = TimeSpan.FromSeconds(15));
+        services.AddScoped<IOAuthService, OAuthService>();
 
         var logChannel = new SystemLogChannel();
         services.AddSingleton(logChannel);

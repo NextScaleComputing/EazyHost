@@ -37,6 +37,7 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<VmProvisioningScriptVariant> VmProvisioningScriptVariants => Set<VmProvisioningScriptVariant>();
     public DbSet<VmScriptExecution> VmScriptExecutions => Set<VmScriptExecution>();
     public DbSet<VmMigrationJob> VmMigrationJobs => Set<VmMigrationJob>();
+    public DbSet<OAuthServer> OAuthServers => Set<OAuthServer>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -536,6 +537,27 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
                 .WithMany()
                 .HasForeignKey(j => j.TriggeredByUserId)
                 .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<OAuthServer>(e =>
+        {
+            e.ToTable("OAuthServers");
+            e.Property(o => o.Name).HasMaxLength(120).IsRequired();
+            e.Property(o => o.Slug).HasMaxLength(100).IsRequired();
+            e.HasIndex(o => o.Slug).IsUnique();
+            e.Property(o => o.TenantId).HasMaxLength(128);
+            e.Property(o => o.ClientId).HasMaxLength(255).IsRequired();
+            e.Property(o => o.ClientSecretEncrypted).HasMaxLength(2048).IsRequired();
+            e.Property(o => o.DiscoveryUrl).HasMaxLength(512);
+            e.Property(o => o.AuthorizationEndpoint).HasMaxLength(512).IsRequired();
+            e.Property(o => o.TokenEndpoint).HasMaxLength(512).IsRequired();
+            e.Property(o => o.UserInfoEndpoint).HasMaxLength(512);
+            e.Property(o => o.Scopes).HasMaxLength(500).IsRequired();
+            e.Property(o => o.EmailClaim).HasMaxLength(64).IsRequired();
+            e.Property(o => o.NameClaim).HasMaxLength(64).IsRequired();
+            e.Property(o => o.SubjectClaim).HasMaxLength(64).IsRequired();
+            e.Property(o => o.DefaultRole).HasMaxLength(64).IsRequired();
+            e.Property(o => o.AllowedDomains).HasMaxLength(500);
         });
     }
 }
