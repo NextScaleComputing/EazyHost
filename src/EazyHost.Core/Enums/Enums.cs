@@ -16,7 +16,10 @@ public enum ProvisioningJobType
 {
     Provision = 0,
     Rebuild = 1,
-    Delete = 2
+    Delete = 2,
+    Resize = 3,
+    Snapshot = 4,
+    Backup = 5
 }
 
 public enum ProvisioningJobStatus

@@ -65,4 +65,8 @@ public class VmDetailsViewModel
     public List<ProvisioningJob> RecentJobs { get; set; } = new();
     public EazyHost.Core.Models.ProxmoxVmHardwareConfig? HardwareConfig { get; set; }
     public string? HardwareError { get; set; }
+    public List<EazyHost.Core.Models.ProxmoxVmSnapshotInfo> Snapshots { get; set; } = new();
+    public List<EazyHost.Core.Models.ProxmoxVmBackupInfo> Backups { get; set; } = new();
+    public List<EazyHost.Core.Models.ProxmoxBackupStorageInfo> BackupStorages { get; set; } = new();
+    public string? SnapshotBackupError { get; set; }
 }

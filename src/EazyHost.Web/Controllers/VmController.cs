@@ -5,7 +5,6 @@ using EazyHost.Core.Interfaces;
 using EazyHost.Core.Models;
 using EazyHost.Infrastructure.Data;
 using EazyHost.Web.Models;
-using EazyHost.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -19,16 +18,14 @@ public class VmController : Controller
     private readonly IVmService _vmService;
     private readonly IWalletService _wallet;
     private readonly IProxmoxService _proxmox;
-    private readonly GuacamoleProxyService _guac;
     private readonly ILogger<VmController> _logger;
 
-    public VmController(EazyHostDbContext db, IVmService vmService, IWalletService wallet, IProxmoxService proxmox, GuacamoleProxyService guac, ILogger<VmController> logger)
+    public VmController(EazyHostDbContext db, IVmService vmService, IWalletService wallet, IProxmoxService proxmox, ILogger<VmController> logger)
     {
         _db = db;
         _vmService = vmService;
         _wallet = wallet;
         _proxmox = proxmox;
-        _guac = guac;
         _logger = logger;
     }
 
@@ -237,18 +234,28 @@ public class VmController : Controller
 
         ProxmoxVmHardwareConfig? hardwareConfig = null;
         string? hardwareError = null;
+        var snapshots = new List<ProxmoxVmSnapshotInfo>();
+        var backups = new List<ProxmoxVmBackupInfo>();
+        var backupStorages = new List<ProxmoxBackupStorageInfo>();
+        string? snapshotBackupError = null;
+
         if (vm.ProxmoxNode.HypervisorType == HypervisorType.Proxmox && vm.ProxmoxVmId.HasValue &&
             vm.Status is not (VmStatus.Pending or VmStatus.Provisioning or VmStatus.Deleting or VmStatus.Deleted))
         {
-            try
-            {
-                hardwareConfig = await _proxmox.GetVmHardwareConfigAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Could not load live Proxmox hardware config for VM {VmId}", vm.Id);
-                hardwareError = ex.Message;
-            }
+            var hwTask = SafeFetchAsync(() => _proxmox.GetVmHardwareConfigAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value),
+                ex => { _logger.LogWarning(ex, "Could not load live Proxmox hardware config for VM {VmId}", vm.Id); hardwareError = ex.Message; });
+            var snapTask = SafeFetchAsync(() => _proxmox.ListSnapshotsAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value),
+                ex => { _logger.LogWarning(ex, "Could not load snapshots for VM {VmId}", vm.Id); snapshotBackupError ??= ex.Message; });
+            var storTask = SafeFetchAsync(() => _proxmox.ListBackupStoragesAsync(vm.ProxmoxNode),
+                ex => { _logger.LogWarning(ex, "Could not load backup storages for VM {VmId}", vm.Id); });
+            var bakTask = SafeFetchAsync(() => _proxmox.ListVmBackupsAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value),
+                ex => { _logger.LogWarning(ex, "Could not load backups for VM {VmId}", vm.Id); snapshotBackupError ??= ex.Message; });
+
+            await Task.WhenAll(hwTask, snapTask, storTask, bakTask);
+            hardwareConfig = hwTask.Result;
+            snapshots = snapTask.Result ?? new List<ProxmoxVmSnapshotInfo>();
+            backupStorages = storTask.Result ?? new List<ProxmoxBackupStorageInfo>();
+            backups = bakTask.Result ?? new List<ProxmoxVmBackupInfo>();
         }
 
         var model = new VmDetailsViewModel
@@ -273,7 +280,11 @@ public class VmController : Controller
                 .Take(10)
                 .ToListAsync(),
             HardwareConfig = hardwareConfig,
-            HardwareError = hardwareError
+            HardwareError = hardwareError,
+            Snapshots = snapshots,
+            Backups = backups,
+            BackupStorages = backupStorages,
+            SnapshotBackupError = snapshotBackupError
         };
 
         ViewData["Breadcrumbs"] = vm.Project != null
@@ -358,6 +369,57 @@ public class VmController : Controller
 
         var myRole = vm.Project?.Members.FirstOrDefault(m => m.UserId == UserId)?.Role;
         return IsAdmin || vm.UserId == UserId || myRole is ProjectRole.Owner or ProjectRole.Admin ? vm : null;
+    }
+
+    private static async Task<T?> SafeFetchAsync<T>(Func<Task<T>> fetcher, Action<Exception> onError)
+    {
+        try { return await fetcher(); }
+        catch (Exception ex) { onError(ex); return default; }
+    }
+
+    [HttpPost("/Vms/Snapshots/Create")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateSnapshot(int id, string name, string? description, bool includeRam = false)
+    {
+        var res = await _vmService.CreateSnapshotAsync(UserId, id, name, description, includeRam, IsAdmin);
+        TempData[res.Success ? "Success" : "Error"] = res.Success ? $"Snapshot '{name}' created." : res.Error;
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost("/Vms/Snapshots/Rollback")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RollbackSnapshot(int id, string snapshotName)
+    {
+        var res = await _vmService.RollbackSnapshotAsync(UserId, id, snapshotName, IsAdmin);
+        TempData[res.Success ? "Success" : "Error"] = res.Success ? $"Rolled back VM to snapshot '{snapshotName}'." : res.Error;
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost("/Vms/Snapshots/Delete")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteSnapshot(int id, string snapshotName)
+    {
+        var res = await _vmService.DeleteSnapshotAsync(UserId, id, snapshotName, IsAdmin);
+        TempData[res.Success ? "Success" : "Error"] = res.Success ? $"Deleted snapshot '{snapshotName}'." : res.Error;
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost("/Vms/Backups/Create")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateBackup(int id, string storage, string mode = "snapshot", string? notes = null)
+    {
+        var res = await _vmService.CreateBackupAsync(UserId, id, storage, mode, notes, IsAdmin);
+        TempData[res.Success ? "Success" : "Error"] = res.Success ? $"Backup started to {storage} ({mode} mode)." : res.Error;
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost("/Vms/Backups/Restore")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RestoreBackup(int id, string backupVolId)
+    {
+        var res = await _vmService.RestoreBackupAsync(UserId, id, backupVolId, IsAdmin);
+        TempData[res.Success ? "Success" : "Error"] = res.Success ? "VM restored from backup successfully. You can now start the VM." : res.Error;
+        return RedirectToAction(nameof(Details), new { id });
     }
 
     [HttpPost("/Vms/Resize")]
@@ -703,33 +765,14 @@ public class VmController : Controller
             .Include(v => v.ProxmoxNode)
             .Include(v => v.AssignedIp)
             .Include(v => v.Shares)
-            .Include(v => v.Project).ThenInclude(p => p!.Members)
             .FirstOrDefaultAsync(v => v.Id == id && (
                 IsAdmin || v.UserId == UserId ||
                 v.Shares.Any(s => s.SharedWithUserId == UserId && s.Permission != VmSharePermission.Viewer) ||
                 (v.ProjectId != null && v.Project!.Members.Any(m => m.UserId == UserId && m.Role >= ProjectRole.Operator))));
 
-        if (vm == null)
+        if (vm == null || vm.ProxmoxVmId == null)
         {
             TempData["Error"] = "Console is unavailable or requires Operator/CoAdmin access.";
-            return RedirectToAction(nameof(Details), new { id });
-        }
-
-        if (vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV)
-        {
-            if (string.IsNullOrWhiteSpace(vm.ExternalVmId))
-            {
-                TempData["Error"] = "Hyper-V VM GUID is not available yet.";
-                return RedirectToAction(nameof(Details), new { id });
-            }
-
-            ViewBag.HyperVHost = ExtractCleanHost(vm.ProxmoxNode.Host);
-            return View("HyperVConsole", vm);
-        }
-
-        if (vm.ProxmoxVmId == null)
-        {
-            TempData["Error"] = "Console is unavailable for this VM.";
             return RedirectToAction(nameof(Details), new { id });
         }
 
@@ -746,95 +789,6 @@ public class VmController : Controller
             return RedirectToAction(nameof(Details), new { id });
         }
     }
-
-    [HttpPost("/Vms/{id:int}/Console/Session")]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> CreateHyperVConsoleSession(int id, [FromForm] string mode, [FromForm] string username, [FromForm] string password, [FromForm] string? domain, [FromForm] string? targetHost, [FromForm] int? targetPort, [FromForm] int width = 1280, [FromForm] int height = 800)
-    {
-        var vm = await _db.VirtualMachines
-            .Include(v => v.ProxmoxNode)
-            .Include(v => v.AssignedIp)
-            .Include(v => v.Shares)
-            .Include(v => v.Project).ThenInclude(p => p!.Members)
-            .FirstOrDefaultAsync(v => v.Id == id && (
-                IsAdmin || v.UserId == UserId ||
-                v.Shares.Any(s => s.SharedWithUserId == UserId && s.Permission != VmSharePermission.Viewer) ||
-                (v.ProjectId != null && v.Project!.Members.Any(m => m.UserId == UserId && m.Role >= ProjectRole.Operator))));
-
-        if (vm == null || vm.ProxmoxNode.HypervisorType != HypervisorType.HyperV)
-            return Forbid();
-
-        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
-            return BadRequest(new { error = "Username and password are required." });
-
-        var isVmConnect = !string.Equals(mode, "rdp", StringComparison.OrdinalIgnoreCase);
-        var host = isVmConnect
-            ? ExtractCleanHost(vm.ProxmoxNode.Host)
-            : (!string.IsNullOrWhiteSpace(targetHost) ? targetHost.Trim() : vm.AssignedIp?.Address ?? string.Empty);
-
-        if (string.IsNullOrWhiteSpace(host))
-            return BadRequest(new { error = "Target host or IP address is required for Guest RDP." });
-
-        var port = isVmConnect ? 2179 : (targetPort is > 0 and <= 65535 ? targetPort.Value : 3389);
-        var clampedW = Math.Clamp(width, 640, 3840);
-        var clampedH = Math.Clamp(height, 480, 2160);
-
-        var token = _guac.IssueTicket(new GuacSessionTicket(
-            VmId: vm.Id,
-            UserId: UserId,
-            IsVmConnect: isVmConnect,
-            Hostname: host,
-            Port: port,
-            Username: username.Trim(),
-            Password: password,
-            Domain: string.IsNullOrWhiteSpace(domain) ? null : domain.Trim(),
-            VmGuid: vm.ExternalVmId,
-            Width: clampedW,
-            Height: clampedH,
-            ExpiresAt: DateTime.UtcNow.AddSeconds(60)));
-
-        return Json(new { token });
-    }
-
-    [Route("/Vm/GuacWebSocket/{id:int}")]
-    public async Task GuacWebSocket(int id, string token)
-    {
-        if (!HttpContext.WebSockets.IsWebSocketRequest)
-        {
-            HttpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
-            return;
-        }
-
-        var ticket = _guac.ConsumeTicket(token, id, UserId);
-        if (ticket == null)
-        {
-            HttpContext.Response.StatusCode = StatusCodes.Status403Forbidden;
-            return;
-        }
-
-        try
-        {
-            var requestedProtocol = HttpContext.WebSockets.WebSocketRequestedProtocols.FirstOrDefault();
-            using var browserWs = requestedProtocol != null
-                ? await HttpContext.WebSockets.AcceptWebSocketAsync(requestedProtocol)
-                : await HttpContext.WebSockets.AcceptWebSocketAsync();
-
-            await _guac.ProxyAsync(browserWs, ticket, HttpContext.RequestAborted);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Guacamole WebSocket proxy failed for Hyper-V VM {VmId} ({Host}:{Port})", id, ticket.Hostname, ticket.Port);
-            if (!HttpContext.Response.HasStarted)
-                HttpContext.Response.StatusCode = StatusCodes.Status502BadGateway;
-        }
-    }
-
-    private static string ExtractCleanHost(string rawHost) =>
-        rawHost.Replace("https://", "", StringComparison.OrdinalIgnoreCase)
-            .Replace("http://", "", StringComparison.OrdinalIgnoreCase)
-            .Split('/')[0]
-            .Split(':')[0]
-            .Trim();
 
     [Route("/Vm/VncWebSocket/{id:int}")]
     public async Task VncWebSocket(int id, string ticket, int port)

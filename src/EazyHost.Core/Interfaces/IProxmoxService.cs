@@ -23,4 +23,13 @@ public interface IProxmoxService
     Task UpdateVmConfigAsync(ProxmoxNode node, int vmId, Dictionary<string, string> parameters, CancellationToken ct = default);
     Task ResizeDiskByDeltaAsync(ProxmoxNode node, int vmId, string diskName, int addGb, CancellationToken ct = default);
     Task<string> AddDiskAsync(ProxmoxNode node, int vmId, ProxmoxAddDiskRequest request, CancellationToken ct = default);
+    Task<List<ProxmoxVmSnapshotInfo>> ListSnapshotsAsync(ProxmoxNode node, int vmId, CancellationToken ct = default);
+    Task<string> CreateSnapshotAsync(ProxmoxNode node, int vmId, string name, string? description, bool includeRam, CancellationToken ct = default);
+    Task<string> RollbackSnapshotAsync(ProxmoxNode node, int vmId, string snapshotName, CancellationToken ct = default);
+    Task<string> DeleteSnapshotAsync(ProxmoxNode node, int vmId, string snapshotName, CancellationToken ct = default);
+    Task<List<ProxmoxBackupStorageInfo>> ListBackupStoragesAsync(ProxmoxNode node, CancellationToken ct = default);
+    Task<List<ProxmoxVmBackupInfo>> ListVmBackupsAsync(ProxmoxNode node, int vmId, CancellationToken ct = default);
+    Task<string> CreateBackupAsync(ProxmoxNode node, int vmId, string storage, string mode = "snapshot", string? notes = null, CancellationToken ct = default);
+    Task<string> RestoreBackupAsync(ProxmoxNode node, int vmId, string backupVolId, string? targetStorage = null, CancellationToken ct = default);
+    Task<ProxmoxDiskSmartInfo> GetDiskSmartAsync(ProxmoxNode node, string diskPath, CancellationToken ct = default);
 }

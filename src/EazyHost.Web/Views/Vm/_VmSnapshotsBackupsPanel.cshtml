@@ -1,0 +1,277 @@
+@model EazyHost.Web.Models.VmDetailsViewModel
+@using EazyHost.Core.Enums
+@{
+    var vm = Model.Vm;
+    var canManage = Model.IsOwnerOrAdmin || Model.MySharePermission == VmSharePermission.CoAdmin;
+    var defaultSnapName = $"snap-{DateTime.UtcNow:yyyyMMdd-HHmm}";
+    string FormatBytes(long bytes)
+    {
+        if (bytes <= 0) return "—";
+        if (bytes >= 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024 * 1024):0.00} GB";
+        return $"{bytes / (1024.0 * 1024):0.0} MB";
+    }
+}
+
+<div class="bg-white rounded-xl border border-slate-200 overflow-hidden"
+     x-data="{ tab: 'snapshots', drawer: null }"
+     @@keydown.escape.window="drawer = null">
+
+    <!-- Header + Tabs -->
+    <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-3">
+            <div class="flex items-center gap-2">
+                <svg class="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+                <h2 class="text-base font-semibold text-slate-900">Snapshots &amp; backups</h2>
+            </div>
+
+            <div class="inline-flex rounded-xl bg-slate-100 p-1 text-sm font-semibold">
+                <button type="button" @@click="tab = 'snapshots'"
+                        :class="tab === 'snapshots' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+                        class="px-3 py-1 rounded-lg transition-colors duration-150 cursor-pointer">
+                    Snapshots <span class="ml-1 text-[13px] font-mono tabular-nums">(@Model.Snapshots.Count)</span>
+                </button>
+                <button type="button" @@click="tab = 'backups'"
+                        :class="tab === 'backups' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+                        class="px-3 py-1 rounded-lg transition-colors duration-150 cursor-pointer">
+                    PBS Backups <span class="ml-1 text-[13px] font-mono tabular-nums">(@Model.Backups.Count)</span>
+                </button>
+            </div>
+        </div>
+
+        @if (canManage)
+        {
+            <div class="flex items-center gap-2">
+                <button type="button" x-show="tab === 'snapshots'" @@click="drawer = 'snapshot'"
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                    Take Snapshot
+                </button>
+                <button type="button" x-show="tab === 'backups'" x-cloak @@click="drawer = 'backup'"
+                        @(Model.BackupStorages.Any() ? "" : "disabled")
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+                    Backup Now
+                </button>
+            </div>
+        }
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(Model.SnapshotBackupError))
+    {
+        <div class="px-5 pt-4">
+            <div class="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-800">
+                Could not load all snapshot/backup entries from Proxmox: <span class="font-mono">@Model.SnapshotBackupError</span>
+            </div>
+        </div>
+    }
+
+    <!-- Local Proxmox Snapshots Tab -->
+    <div x-show="tab === 'snapshots'" class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-200 text-sm">
+            <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                <tr>
+                    <th class="px-5 py-3 text-left">Snapshot name</th>
+                    <th class="px-5 py-3 text-left">State</th>
+                    <th class="px-5 py-3 text-left">Description</th>
+                    <th class="px-5 py-3 text-left">Created (UTC)</th>
+                    @if (canManage)
+                    {
+                        <th class="px-5 py-3 text-right">Actions</th>
+                    }
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 bg-white">
+                @if (!Model.Snapshots.Any())
+                {
+                    <tr>
+                        <td colspan="@(canManage ? 5 : 4)" class="px-5 py-8 text-center text-sm text-slate-500">
+                            No local Proxmox snapshots yet.
+                        </td>
+                    </tr>
+                }
+                @foreach (var s in Model.Snapshots)
+                {
+                    <tr class="hover:bg-slate-50/80">
+                        <td class="px-5 py-3 font-mono font-semibold text-slate-900 whitespace-nowrap">@s.Name</td>
+                        <td class="px-5 py-3 whitespace-nowrap">
+                            @if (s.HasVmState)
+                            {
+                                <span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[13px] font-semibold">Disk + RAM</span>
+                            }
+                            else
+                            {
+                                <span class="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 text-[13px] font-semibold">Disk only</span>
+                            }
+                        </td>
+                        <td class="px-5 py-3 text-slate-600 max-w-md truncate" title="@s.Description">@(string.IsNullOrWhiteSpace(s.Description) ? "—" : s.Description)</td>
+                        <td class="px-5 py-3 font-mono text-[13px] text-slate-500 tabular-nums whitespace-nowrap">@(s.SnapTimeUtc?.ToString("yyyy-MM-dd HH:mm:ss") ?? "—")</td>
+                        @if (canManage)
+                        {
+                            <td class="px-5 py-3 text-right whitespace-nowrap">
+                                <div class="inline-flex items-center gap-2">
+                                    <form asp-action="RollbackSnapshot" method="post"
+                                          onsubmit="return confirm('Roll back @vm.Hostname to snapshot @s.Name? Current disk state will be overwritten.');">
+                                        <input type="hidden" name="id" value="@vm.Id" />
+                                        <input type="hidden" name="snapshotName" value="@s.Name" />
+                                        <button type="submit" class="px-3 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[13px] font-semibold cursor-pointer">
+                                            Rollback
+                                        </button>
+                                    </form>
+                                    <form asp-action="DeleteSnapshot" method="post"
+                                          onsubmit="return confirm('Delete snapshot @s.Name?');">
+                                        <input type="hidden" name="id" value="@vm.Id" />
+                                        <input type="hidden" name="snapshotName" value="@s.Name" />
+                                        <button type="submit" class="px-3 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[13px] font-semibold cursor-pointer">
+                                            Delete
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <!-- PBS & Storage Backups Tab -->
+    <div x-show="tab === 'backups'" x-cloak class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-200 text-sm">
+            <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                <tr>
+                    <th class="px-5 py-3 text-left">Archive / Snapshot ID</th>
+                    <th class="px-5 py-3 text-left">Storage</th>
+                    <th class="px-5 py-3 text-left">Size</th>
+                    <th class="px-5 py-3 text-left">Created (UTC)</th>
+                    <th class="px-5 py-3 text-left">Notes</th>
+                    @if (canManage)
+                    {
+                        <th class="px-5 py-3 text-right">Action</th>
+                    }
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 bg-white">
+                @if (!Model.Backups.Any())
+                {
+                    <tr>
+                        <td colspan="@(canManage ? 6 : 5)" class="px-5 py-8 text-center text-sm text-slate-500">
+                            No backups found for VMID @(vm.ProxmoxVmId) across active backup storages.
+                        </td>
+                    </tr>
+                }
+                @foreach (var b in Model.Backups)
+                {
+                    <tr class="hover:bg-slate-50/80">
+                        <td class="px-5 py-3 font-mono text-[13px] font-semibold text-slate-900 max-w-sm truncate" title="@b.VolId">@b.VolId</td>
+                        <td class="px-5 py-3 whitespace-nowrap">
+                            <span class="px-2.5 py-0.5 rounded-md @(b.IsPbs ? "bg-blue-50 text-blue-700 border-blue-200" : "bg-slate-100 text-slate-700 border-slate-200") border text-[13px] font-semibold">
+                                @b.Storage @(b.IsPbs ? "· PBS" : "")
+                            </span>
+                        </td>
+                        <td class="px-5 py-3 font-mono text-[13px] text-slate-700 tabular-nums whitespace-nowrap">@FormatBytes(b.SizeBytes)</td>
+                        <td class="px-5 py-3 font-mono text-[13px] text-slate-500 tabular-nums whitespace-nowrap">@(b.CreatedAtUtc?.ToString("yyyy-MM-dd HH:mm:ss") ?? "—")</td>
+                        <td class="px-5 py-3 text-slate-600 max-w-xs truncate" title="@b.Notes">@(string.IsNullOrWhiteSpace(b.Notes) ? "—" : b.Notes)</td>
+                        @if (canManage)
+                        {
+                            <td class="px-5 py-3 text-right whitespace-nowrap">
+                                <form asp-action="RestoreBackup" method="post"
+                                      onsubmit="return confirm('Restore @vm.Hostname from @b.VolId? The VM will be stopped and its current disk replaced.');">
+                                    <input type="hidden" name="id" value="@vm.Id" />
+                                    <input type="hidden" name="backupVolId" value="@b.VolId" />
+                                    <button type="submit" class="px-3 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[13px] font-semibold cursor-pointer">
+                                        Restore
+                                    </button>
+                                </form>
+                            </td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @if (canManage)
+    {
+        <!-- Take Snapshot Slide-Over Drawer -->
+        <div x-show="drawer === 'snapshot'" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+            <div class="fixed inset-0 bg-slate-900/40" @@click="drawer = null"></div>
+            <div class="fixed inset-y-0 right-0 max-w-md w-full bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h3 class="text-base font-semibold text-slate-900">Take Proxmox snapshot</h3>
+                    <button type="button" @@click="drawer = null" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                </div>
+                <form asp-action="CreateSnapshot" method="post" class="p-6 space-y-4 flex-1 overflow-y-auto text-sm">
+                    <input type="hidden" name="id" value="@vm.Id" />
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Snapshot name</label>
+                        <input name="name" value="@defaultSnapName" required pattern="[A-Za-z][A-Za-z0-9_-]*"
+                               class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Description (optional)</label>
+                        <textarea name="description" rows="3" placeholder="e.g. Before OS upgrade"
+                                  class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"></textarea>
+                    </div>
+                    <label class="inline-flex items-center gap-2.5 text-slate-700 cursor-pointer select-none">
+                        <input type="checkbox" name="includeRam" value="true"
+                               class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+                        <span>Include RAM state (slower, preserves running processes)</span>
+                    </label>
+                    <input type="hidden" name="includeRam" value="false" />
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
+                        <button type="button" @@click="drawer = null" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 cursor-pointer">Cancel</button>
+                        <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Create Snapshot</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Backup Now Slide-Over Drawer -->
+        <div x-show="drawer === 'backup'" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+            <div class="fixed inset-0 bg-slate-900/40" @@click="drawer = null"></div>
+            <div class="fixed inset-y-0 right-0 max-w-md w-full bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h3 class="text-base font-semibold text-slate-900">Run on-demand backup</h3>
+                    <button type="button" @@click="drawer = null" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                </div>
+                <form asp-action="CreateBackup" method="post" class="p-6 space-y-4 flex-1 overflow-y-auto text-sm">
+                    <input type="hidden" name="id" value="@vm.Id" />
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Backup target storage</label>
+                        <select name="storage" required
+                                class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                            @foreach (var st in Model.BackupStorages)
+                            {
+                                <option value="@st.Storage">@st.Storage (@(st.IsPbs ? "Proxmox Backup Server" : st.Type)) — @FormatBytes(st.AvailBytes) free</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Backup mode</label>
+                        <select name="mode"
+                                class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                            <option value="snapshot" selected>Snapshot (zero downtime — recommended)</option>
+                            <option value="suspend">Suspend (brief pause)</option>
+                            <option value="stop">Stop (full shutdown for maximum consistency)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Notes (optional)</label>
+                        <input name="notes" placeholder="e.g. Manual pre-maintenance backup"
+                               class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    </div>
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
+                        <button type="button" @@click="drawer = null" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50 cursor-pointer">Cancel</button>
+                        <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Start Backup</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    }
+</div>

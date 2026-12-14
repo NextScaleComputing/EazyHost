@@ -26,7 +26,42 @@ public class ProxmoxNodeStatus
     public long UptimeSeconds { get; set; }
     public string? KernelVersion { get; set; }
     public List<ProxmoxStorageInfo> Storages { get; set; } = new();
+    public List<ProxmoxPhysicalDiskInfo> PhysicalDisks { get; set; } = new();
     public string? ErrorMessage { get; set; }
+}
+
+public class ProxmoxPhysicalDiskInfo
+{
+    public string DevPath { get; set; } = string.Empty;
+    public string Type { get; set; } = string.Empty;
+    public long SizeBytes { get; set; }
+    public string Used { get; set; } = string.Empty;
+    public string Model { get; set; } = string.Empty;
+    public string Vendor { get; set; } = string.Empty;
+    public string Serial { get; set; } = string.Empty;
+    public string Health { get; set; } = string.Empty;
+    public string Wearout { get; set; } = string.Empty;
+    public bool Gpt { get; set; }
+    public int? Rpm { get; set; }
+}
+
+public class ProxmoxDiskSmartInfo
+{
+    public string Disk { get; set; } = string.Empty;
+    public string Health { get; set; } = "UNKNOWN";
+    public string Type { get; set; } = string.Empty;
+    public string? Text { get; set; }
+    public List<ProxmoxSmartAttribute> Attributes { get; set; } = new();
+}
+
+public class ProxmoxSmartAttribute
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Value { get; set; } = string.Empty;
+    public string Worst { get; set; } = string.Empty;
+    public string Threshold { get; set; } = string.Empty;
+    public string Raw { get; set; } = string.Empty;
 }
 
 public class ProxmoxStorageInfo
@@ -216,4 +251,34 @@ public class ProxmoxUpdateOptionsRequest
     public string CdRomKey { get; set; } = "ide2";
     public string? IsoVolume { get; set; }
     public bool RebootNow { get; set; }
+}
+
+public class ProxmoxVmSnapshotInfo
+{
+    public string Name { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public string? Parent { get; set; }
+    public DateTime? SnapTimeUtc { get; set; }
+    public bool HasVmState { get; set; }
+}
+
+public class ProxmoxBackupStorageInfo
+{
+    public string Storage { get; set; } = string.Empty;
+    public string Type { get; set; } = string.Empty;
+    public long AvailBytes { get; set; }
+    public long TotalBytes { get; set; }
+    public bool IsPbs => Type.Equals("pbs", StringComparison.OrdinalIgnoreCase);
+}
+
+public class ProxmoxVmBackupInfo
+{
+    public string VolId { get; set; } = string.Empty;
+    public string Storage { get; set; } = string.Empty;
+    public string Format { get; set; } = string.Empty;
+    public long SizeBytes { get; set; }
+    public DateTime? CreatedAtUtc { get; set; }
+    public string Notes { get; set; } = string.Empty;
+    public bool Protected { get; set; }
+    public bool IsPbs { get; set; }
 }

@@ -679,4 +679,178 @@ public class ProxmoxApiService : IProxmoxService
         if (cfg.AvailableBridges.Count == 0 && !string.IsNullOrWhiteSpace(node.BridgeName))
             cfg.AvailableBridges.Add(node.BridgeName);
     }
+
+    public async Task<List<ProxmoxVmSnapshotInfo>> ListSnapshotsAsync(ProxmoxNode node, int vmId, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var resp = await client.GetAsync($"nodes/{node.NodeName}/qemu/{vmId}/snapshot", ct);
+        var body = await EnsureSuccessAsync(resp, "ListSnapshots");
+        using var doc = JsonDocument.Parse(body);
+
+        var list = new List<ProxmoxVmSnapshotInfo>();
+        foreach (var item in doc.RootElement.GetProperty("data").EnumerateArray())
+        {
+            var name = ReadJsonScalar(item, "name") ?? "";
+            if (string.IsNullOrWhiteSpace(name) || name.Equals("current", StringComparison.OrdinalIgnoreCase)) continue;
+            long.TryParse(ReadJsonScalar(item, "snaptime"), out var snapUnix);
+            list.Add(new ProxmoxVmSnapshotInfo
+            {
+                Name = name,
+                Description = ReadJsonScalar(item, "description") ?? "",
+                Parent = ReadJsonScalar(item, "parent"),
+                SnapTimeUtc = snapUnix > 0 ? DateTimeOffset.FromUnixTimeSeconds(snapUnix).UtcDateTime : null,
+                HasVmState = ReadJsonScalar(item, "vmstate") == "1"
+            });
+        }
+        return list.OrderByDescending(s => s.SnapTimeUtc ?? DateTime.MinValue).ToList();
+    }
+
+    public async Task<string> CreateSnapshotAsync(ProxmoxNode node, int vmId, string name, string? description, bool includeRam, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var form = new Dictionary<string, string>
+        {
+            ["snapname"] = name,
+            ["vmstate"] = includeRam ? "1" : "0"
+        };
+        if (!string.IsNullOrWhiteSpace(description)) form["description"] = description.Trim();
+
+        var resp = await client.PostAsync($"nodes/{node.NodeName}/qemu/{vmId}/snapshot", new FormUrlEncodedContent(form), ct);
+        var body = await EnsureSuccessAsync(resp, "CreateSnapshot");
+        return ReadUpid(body);
+    }
+
+    public async Task<string> RollbackSnapshotAsync(ProxmoxNode node, int vmId, string snapshotName, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var resp = await client.PostAsync($"nodes/{node.NodeName}/qemu/{vmId}/snapshot/{Uri.EscapeDataString(snapshotName)}/rollback", null, ct);
+        var body = await EnsureSuccessAsync(resp, "RollbackSnapshot");
+        return ReadUpid(body);
+    }
+
+    public async Task<string> DeleteSnapshotAsync(ProxmoxNode node, int vmId, string snapshotName, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var resp = await client.DeleteAsync($"nodes/{node.NodeName}/qemu/{vmId}/snapshot/{Uri.EscapeDataString(snapshotName)}", ct);
+        var body = await EnsureSuccessAsync(resp, "DeleteSnapshot");
+        return ReadUpid(body);
+    }
+
+    public async Task<List<ProxmoxBackupStorageInfo>> ListBackupStoragesAsync(ProxmoxNode node, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var resp = await client.GetAsync($"nodes/{node.NodeName}/storage", ct);
+        var body = await EnsureSuccessAsync(resp, "ListBackupStorages");
+        using var doc = JsonDocument.Parse(body);
+
+        var storages = new List<ProxmoxBackupStorageInfo>();
+        foreach (var s in doc.RootElement.GetProperty("data").EnumerateArray())
+        {
+            var name = ReadJsonScalar(s, "storage") ?? "";
+            var content = ReadJsonScalar(s, "content") ?? "";
+            var active = ReadJsonScalar(s, "active") is null or "1";
+            if (!active || string.IsNullOrWhiteSpace(name) || !content.Contains("backup", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            long.TryParse(ReadJsonScalar(s, "avail"), out var avail);
+            long.TryParse(ReadJsonScalar(s, "total"), out var total);
+            storages.Add(new ProxmoxBackupStorageInfo
+            {
+                Storage = name,
+                Type = ReadJsonScalar(s, "type") ?? "",
+                AvailBytes = avail,
+                TotalBytes = total
+            });
+        }
+
+        return storages
+            .OrderByDescending(s => s.IsPbs)
+            .ThenBy(s => s.Storage, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public async Task<List<ProxmoxVmBackupInfo>> ListVmBackupsAsync(ProxmoxNode node, int vmId, CancellationToken ct = default)
+    {
+        var storages = await ListBackupStoragesAsync(node, ct);
+        if (!storages.Any()) return new List<ProxmoxVmBackupInfo>();
+
+        using var client = await CreateClientAsync(node, ct);
+        var backups = new List<ProxmoxVmBackupInfo>();
+        foreach (var st in storages)
+        {
+            try
+            {
+                var resp = await client.GetAsync($"nodes/{node.NodeName}/storage/{Uri.EscapeDataString(st.Storage)}/content?content=backup&vmid={vmId}", ct);
+                if (!resp.IsSuccessStatusCode) continue;
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+                foreach (var item in doc.RootElement.GetProperty("data").EnumerateArray())
+                {
+                    long.TryParse(ReadJsonScalar(item, "size"), out var size);
+                    long.TryParse(ReadJsonScalar(item, "ctime"), out var ctime);
+                    backups.Add(new ProxmoxVmBackupInfo
+                    {
+                        VolId = ReadJsonScalar(item, "volid") ?? "",
+                        Storage = st.Storage,
+                        Format = ReadJsonScalar(item, "format") ?? "",
+                        SizeBytes = size,
+                        CreatedAtUtc = ctime > 0 ? DateTimeOffset.FromUnixTimeSeconds(ctime).UtcDateTime : null,
+                        Notes = ReadJsonScalar(item, "notes") ?? "",
+                        Protected = ReadJsonScalar(item, "protected") == "1",
+                        IsPbs = st.IsPbs
+                    });
+                }
+            }
+            catch { /* skip unreachable storage */ }
+        }
+
+        return backups.OrderByDescending(b => b.CreatedAtUtc ?? DateTime.MinValue).ToList();
+    }
+
+    public async Task<string> CreateBackupAsync(ProxmoxNode node, int vmId, string storage, string mode = "snapshot", string? notes = null, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var form = new Dictionary<string, string>
+        {
+            ["vmid"] = vmId.ToString(),
+            ["storage"] = storage.Trim(),
+            ["mode"] = string.IsNullOrWhiteSpace(mode) ? "snapshot" : mode.Trim()
+        };
+        if (!string.IsNullOrWhiteSpace(notes)) form["notes-template"] = notes.Trim();
+
+        var resp = await client.PostAsync($"nodes/{node.NodeName}/vzdump", new FormUrlEncodedContent(form), ct);
+        var body = await EnsureSuccessAsync(resp, "CreateBackup");
+        return ReadUpid(body);
+    }
+
+    public async Task<string> RestoreBackupAsync(ProxmoxNode node, int vmId, string backupVolId, string? targetStorage = null, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var form = new Dictionary<string, string>
+        {
+            ["vmid"] = vmId.ToString(),
+            ["archive"] = backupVolId.Trim(),
+            ["force"] = "1"
+        };
+        if (!string.IsNullOrWhiteSpace(targetStorage)) form["storage"] = targetStorage.Trim();
+
+        var resp = await client.PostAsync($"nodes/{node.NodeName}/qemu", new FormUrlEncodedContent(form), ct);
+        var body = await EnsureSuccessAsync(resp, "RestoreBackup");
+        return ReadUpid(body);
+    }
+
+    private static async Task<string> EnsureSuccessAsync(HttpResponseMessage resp, string operation)
+    {
+        var body = await resp.Content.ReadAsStringAsync();
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Proxmox {operation} failed ({resp.StatusCode}): {body}");
+        return body;
+    }
+
+    private static string ReadUpid(string jsonBody)
+    {
+        using var doc = JsonDocument.Parse(jsonBody);
+        return doc.RootElement.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.String
+            ? d.GetString() ?? ""
+            : "";
+    }
 }

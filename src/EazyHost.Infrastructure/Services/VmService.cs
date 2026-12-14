@@ -198,11 +198,15 @@ public class VmService : IVmService
             await ApplyProxmoxPlanResizeAsync(vm, plan, autoReboot, ct);
             vm.VmPlanId = plan.Id;
             vm.UpdatedAt = DateTime.UtcNow;
+            RecordActivity(vm.Id, ProvisioningJobType.Resize, ProvisioningJobStatus.Completed,
+                $"Resized to {plan.Name} ({plan.CpuCores} vCPU / {plan.MemoryMb} MB / {plan.DiskGb} GB)" + (autoReboot ? " + rebooted" : ""));
             await _db.SaveChangesAsync(ct);
             return ServiceResult.Ok();
         }
         catch (Exception ex)
         {
+            RecordActivity(vm.Id, ProvisioningJobType.Resize, ProvisioningJobStatus.Failed, null, ex.Message);
+            await _db.SaveChangesAsync(ct);
             return ServiceResult.Fail($"Failed to resize VM on Proxmox: {ex.Message}");
         }
     }
@@ -214,11 +218,7 @@ public class VmService : IVmService
         var shouldRestart = autoReboot && vm.Status == VmStatus.Running;
 
         if (shouldRestart)
-        {
-            var stopUpid = await _proxmox.PowerActionAsync(node, vmId, VmPowerAction.Stop, ct);
-            if (!string.IsNullOrWhiteSpace(stopUpid))
-                await _proxmox.WaitForTaskAsync(node, stopUpid, ct);
-        }
+            await GracefulShutdownOrStopAsync(node, vmId, ct);
 
         await _proxmox.UpdateVmConfigAsync(node, vmId, new Dictionary<string, string>
         {
@@ -237,6 +237,166 @@ public class VmService : IVmService
                 await _proxmox.WaitForTaskAsync(node, startUpid, ct);
             vm.Status = VmStatus.Running;
         }
+    }
+
+    private async Task GracefulShutdownOrStopAsync(ProxmoxNode node, int vmId, CancellationToken ct)
+    {
+        try
+        {
+            var shutdownUpid = await _proxmox.PowerActionAsync(node, vmId, VmPowerAction.Shutdown, ct);
+            if (!string.IsNullOrWhiteSpace(shutdownUpid))
+                await _proxmox.WaitForTaskAsync(node, shutdownUpid, ct);
+            return;
+        }
+        catch
+        {
+            var stopUpid = await _proxmox.PowerActionAsync(node, vmId, VmPowerAction.Stop, ct);
+            if (!string.IsNullOrWhiteSpace(stopUpid))
+                await _proxmox.WaitForTaskAsync(node, stopUpid, ct);
+        }
+    }
+
+    public async Task<ServiceResult> CreateSnapshotAsync(string userId, int vmId, string name, string? description, bool includeRam, bool isAdmin = false, CancellationToken ct = default)
+    {
+        var (vm, err) = await ResolveProxmoxManageableVmAsync(userId, vmId, isAdmin, ct);
+        if (err != null) return ServiceResult.Fail(err);
+
+        var cleanName = new string(name.Trim().Where(c => char.IsLetterOrDigit(c) || c is '-' or '_').ToArray());
+        if (string.IsNullOrWhiteSpace(cleanName) || !char.IsLetter(cleanName[0]))
+            return ServiceResult.Fail("Snapshot name must start with a letter and contain only letters, numbers, '-' or '_'.");
+
+        try
+        {
+            var upid = await _proxmox.CreateSnapshotAsync(vm!.ProxmoxNode, vm.ProxmoxVmId!.Value, cleanName, description, includeRam, ct);
+            if (!string.IsNullOrWhiteSpace(upid)) await _proxmox.WaitForTaskAsync(vm.ProxmoxNode, upid, ct);
+            RecordActivity(vm.Id, ProvisioningJobType.Snapshot, ProvisioningJobStatus.Completed, $"Snapshot '{cleanName}' created ({upid})");
+            await _db.SaveChangesAsync(ct);
+            return ServiceResult.Ok();
+        }
+        catch (Exception ex)
+        {
+            RecordActivity(vm!.Id, ProvisioningJobType.Snapshot, ProvisioningJobStatus.Failed, null, $"Create snapshot '{cleanName}': {ex.Message}");
+            await _db.SaveChangesAsync(ct);
+            return ServiceResult.Fail($"Snapshot failed: {ex.Message}");
+        }
+    }
+
+    public async Task<ServiceResult> RollbackSnapshotAsync(string userId, int vmId, string snapshotName, bool isAdmin = false, CancellationToken ct = default)
+    {
+        var (vm, err) = await ResolveProxmoxManageableVmAsync(userId, vmId, isAdmin, ct);
+        if (err != null) return ServiceResult.Fail(err);
+
+        try
+        {
+            var upid = await _proxmox.RollbackSnapshotAsync(vm!.ProxmoxNode, vm.ProxmoxVmId!.Value, snapshotName.Trim(), ct);
+            if (!string.IsNullOrWhiteSpace(upid)) await _proxmox.WaitForTaskAsync(vm.ProxmoxNode, upid, ct);
+            RecordActivity(vm.Id, ProvisioningJobType.Snapshot, ProvisioningJobStatus.Completed, $"Rolled back to snapshot '{snapshotName}'");
+            await _db.SaveChangesAsync(ct);
+            return ServiceResult.Ok();
+        }
+        catch (Exception ex)
+        {
+            RecordActivity(vm!.Id, ProvisioningJobType.Snapshot, ProvisioningJobStatus.Failed, null, $"Rollback '{snapshotName}': {ex.Message}");
+            await _db.SaveChangesAsync(ct);
+            return ServiceResult.Fail($"Rollback failed: {ex.Message}");
+        }
+    }
+
+    public async Task<ServiceResult> DeleteSnapshotAsync(string userId, int vmId, string snapshotName, bool isAdmin = false, CancellationToken ct = default)
+    {
+        var (vm, err) = await ResolveProxmoxManageableVmAsync(userId, vmId, isAdmin, ct);
+        if (err != null) return ServiceResult.Fail(err);
+
+        try
+        {
+            var upid = await _proxmox.DeleteSnapshotAsync(vm!.ProxmoxNode, vm.ProxmoxVmId!.Value, snapshotName.Trim(), ct);
+            if (!string.IsNullOrWhiteSpace(upid)) await _proxmox.WaitForTaskAsync(vm.ProxmoxNode, upid, ct);
+            RecordActivity(vm.Id, ProvisioningJobType.Snapshot, ProvisioningJobStatus.Completed, $"Deleted snapshot '{snapshotName}'");
+            await _db.SaveChangesAsync(ct);
+            return ServiceResult.Ok();
+        }
+        catch (Exception ex)
+        {
+            RecordActivity(vm!.Id, ProvisioningJobType.Snapshot, ProvisioningJobStatus.Failed, null, $"Delete snapshot '{snapshotName}': {ex.Message}");
+            await _db.SaveChangesAsync(ct);
+            return ServiceResult.Fail($"Delete snapshot failed: {ex.Message}");
+        }
+    }
+
+    public async Task<ServiceResult> CreateBackupAsync(string userId, int vmId, string storage, string mode = "snapshot", string? notes = null, bool isAdmin = false, CancellationToken ct = default)
+    {
+        var (vm, err) = await ResolveProxmoxManageableVmAsync(userId, vmId, isAdmin, ct);
+        if (err != null) return ServiceResult.Fail(err);
+        if (string.IsNullOrWhiteSpace(storage)) return ServiceResult.Fail("Please select a backup storage target.");
+
+        try
+        {
+            var upid = await _proxmox.CreateBackupAsync(vm!.ProxmoxNode, vm.ProxmoxVmId!.Value, storage, mode, notes, ct);
+            RecordActivity(vm.Id, ProvisioningJobType.Backup, ProvisioningJobStatus.Completed, $"Backup started to {storage} ({mode}): {upid}");
+            await _db.SaveChangesAsync(ct);
+            return ServiceResult.Ok();
+        }
+        catch (Exception ex)
+        {
+            RecordActivity(vm!.Id, ProvisioningJobType.Backup, ProvisioningJobStatus.Failed, null, $"Backup to {storage}: {ex.Message}");
+            await _db.SaveChangesAsync(ct);
+            return ServiceResult.Fail($"Backup failed: {ex.Message}");
+        }
+    }
+
+    public async Task<ServiceResult> RestoreBackupAsync(string userId, int vmId, string backupVolId, bool isAdmin = false, CancellationToken ct = default)
+    {
+        var (vm, err) = await ResolveProxmoxManageableVmAsync(userId, vmId, isAdmin, ct);
+        if (err != null) return ServiceResult.Fail(err);
+        if (string.IsNullOrWhiteSpace(backupVolId)) return ServiceResult.Fail("Backup archive volume ID is required.");
+
+        try
+        {
+            if (vm!.Status == VmStatus.Running)
+                await GracefulShutdownOrStopAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, ct);
+
+            var upid = await _proxmox.RestoreBackupAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, backupVolId, vm.ProxmoxNode.StoragePool, ct);
+            if (!string.IsNullOrWhiteSpace(upid)) await _proxmox.WaitForTaskAsync(vm.ProxmoxNode, upid, ct);
+
+            vm.Status = VmStatus.Stopped;
+            vm.UpdatedAt = DateTime.UtcNow;
+            RecordActivity(vm.Id, ProvisioningJobType.Backup, ProvisioningJobStatus.Completed, $"Restored from {backupVolId}");
+            await _db.SaveChangesAsync(ct);
+            return ServiceResult.Ok();
+        }
+        catch (Exception ex)
+        {
+            RecordActivity(vm!.Id, ProvisioningJobType.Backup, ProvisioningJobStatus.Failed, null, $"Restore {backupVolId}: {ex.Message}");
+            await _db.SaveChangesAsync(ct);
+            return ServiceResult.Fail($"Restore failed: {ex.Message}");
+        }
+    }
+
+    private async Task<(VirtualMachine? Vm, string? Error)> ResolveProxmoxManageableVmAsync(string userId, int vmId, bool isAdmin, CancellationToken ct)
+    {
+        var (vm, isOwner, sharePerm) = await ResolveAccessAsync(userId, vmId, isAdmin, ct);
+        if (vm == null) return (null, "Virtual machine not found.");
+        if (!isOwner && sharePerm != VmSharePermission.CoAdmin)
+            return (null, "Only the VM owner, a Co-Admin, or an administrator can manage snapshots and backups.");
+        if (vm.Status is VmStatus.Pending or VmStatus.Provisioning or VmStatus.Rebuilding or VmStatus.Deleting or VmStatus.Deleted)
+            return (null, "VM is currently busy or not provisioned.");
+        if (vm.ProxmoxNode.HypervisorType != HypervisorType.Proxmox || !vm.ProxmoxVmId.HasValue)
+            return (null, "Snapshots and PBS backups are supported for provisioned Proxmox VMs.");
+        return (vm, null);
+    }
+
+    private void RecordActivity(int vmId, ProvisioningJobType type, ProvisioningJobStatus status, string? message, string? error = null)
+    {
+        _db.ProvisioningJobs.Add(new ProvisioningJob
+        {
+            VirtualMachineId = vmId,
+            JobType = type,
+            Status = status,
+            ProxmoxUpid = message,
+            ErrorMessage = error,
+            CreatedAt = DateTime.UtcNow,
+            CompletedAt = DateTime.UtcNow
+        });
     }
 
     public async Task<ServiceResult> DeleteVmAsync(string userId, int vmId, bool isAdmin = false, CancellationToken ct = default)

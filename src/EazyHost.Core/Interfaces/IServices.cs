@@ -28,6 +28,11 @@ public interface IVmService
     Task<ServiceResult<VirtualMachine>> DeployVmAsync(string userId, VmDeployRequest request, CancellationToken ct = default);
     Task<ServiceResult> RebuildVmAsync(string userId, int vmId, VmRebuildRequest request, bool isAdmin = false, CancellationToken ct = default);
     Task<ServiceResult> ResizeVmAsync(string userId, int vmId, int newPlanId, bool autoReboot = true, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> CreateSnapshotAsync(string userId, int vmId, string name, string? description, bool includeRam, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> RollbackSnapshotAsync(string userId, int vmId, string snapshotName, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> DeleteSnapshotAsync(string userId, int vmId, string snapshotName, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> CreateBackupAsync(string userId, int vmId, string storage, string mode = "snapshot", string? notes = null, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> RestoreBackupAsync(string userId, int vmId, string backupVolId, bool isAdmin = false, CancellationToken ct = default);
     Task<ServiceResult> DeleteVmAsync(string userId, int vmId, bool isAdmin = false, CancellationToken ct = default);
     Task<ServiceResult> PowerActionAsync(string userId, int vmId, VmPowerAction action, bool isAdmin = false, CancellationToken ct = default);
     Task<ServiceResult<ProxmoxVmStats>> GetVmStatsAsync(string userId, int vmId, bool isAdmin = false, CancellationToken ct = default);

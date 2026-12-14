@@ -172,4 +172,28 @@ public class MockProxmoxService : IProxmoxService
         _logger.LogInformation("[MockProxmox] Adding {Size}G disk on {Storage} to VM {VmId}", request.SizeGb, request.Storage, vmId);
         return Task.FromResult($"{request.Bus}1");
     }
+
+    public Task<List<ProxmoxVmSnapshotInfo>> ListSnapshotsAsync(ProxmoxNode node, int vmId, CancellationToken ct = default) =>
+        Task.FromResult(new List<ProxmoxVmSnapshotInfo>());
+
+    public Task<string> CreateSnapshotAsync(ProxmoxNode node, int vmId, string name, string? description, bool includeRam, CancellationToken ct = default) =>
+        Task.FromResult($"UPID:{node.NodeName}:mock:qmsnapshot:{vmId}");
+
+    public Task<string> RollbackSnapshotAsync(ProxmoxNode node, int vmId, string snapshotName, CancellationToken ct = default) =>
+        Task.FromResult($"UPID:{node.NodeName}:mock:qmrollback:{vmId}");
+
+    public Task<string> DeleteSnapshotAsync(ProxmoxNode node, int vmId, string snapshotName, CancellationToken ct = default) =>
+        Task.FromResult($"UPID:{node.NodeName}:mock:qmdelsnapshot:{vmId}");
+
+    public Task<List<ProxmoxBackupStorageInfo>> ListBackupStoragesAsync(ProxmoxNode node, CancellationToken ct = default) =>
+        Task.FromResult(new List<ProxmoxBackupStorageInfo> { new() { Storage = "PBS01", Type = "pbs", AvailBytes = 500L * 1024 * 1024 * 1024, TotalBytes = 1000L * 1024 * 1024 * 1024 } });
+
+    public Task<List<ProxmoxVmBackupInfo>> ListVmBackupsAsync(ProxmoxNode node, int vmId, CancellationToken ct = default) =>
+        Task.FromResult(new List<ProxmoxVmBackupInfo>());
+
+    public Task<string> CreateBackupAsync(ProxmoxNode node, int vmId, string storage, string mode = "snapshot", string? notes = null, CancellationToken ct = default) =>
+        Task.FromResult($"UPID:{node.NodeName}:mock:vzdump:{vmId}");
+
+    public Task<string> RestoreBackupAsync(ProxmoxNode node, int vmId, string backupVolId, string? targetStorage = null, CancellationToken ct = default) =>
+        Task.FromResult($"UPID:{node.NodeName}:mock:qmrestore:{vmId}");
 }
