@@ -16,4 +16,5 @@ public class ProxmoxCluster
     public ICollection<ProxmoxNode> Nodes { get; set; } = new List<ProxmoxNode>();
     public ICollection<OsTemplate> OsTemplates { get; set; } = new List<OsTemplate>();
     public ICollection<ClusterUserAccess> UserAccesses { get; set; } = new List<ClusterUserAccess>();
+    public ICollection<ClusterStorageLink> StorageLinks { get; set; } = new List<ClusterStorageLink>();
 }

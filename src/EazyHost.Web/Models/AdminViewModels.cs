@@ -13,6 +13,7 @@ public class AdminDashboardViewModel
     public int ProxmoxVms { get; set; }
     public int HyperVVms { get; set; }
     public int ActiveNodes { get; set; }
+    public int TotalStorageNas { get; set; }
     public int FreeIps { get; set; }
     public int AssignedIps { get; set; }
     public int ReservedIps { get; set; }
@@ -28,6 +29,7 @@ public class AdminClusterDetailsViewModel
     public List<ProxmoxNode> Nodes { get; set; } = new();
     public List<VirtualMachine> Vms { get; set; } = new();
     public List<OsTemplate> Templates { get; set; } = new();
+    public List<ClusterStorageLink> StorageLinks { get; set; } = new();
     public int FreeIpCount { get; set; }
     public int TotalIpCount { get; set; }
 }
@@ -73,4 +75,12 @@ public class AdminNodeDetailsViewModel
     public List<VirtualMachine> Vms { get; set; } = new();
     public int FreeIpCount { get; set; }
     public int TotalIpCount { get; set; }
+}
+
+public class AdminStorageDetailsViewModel
+{
+    public StorageNas Nas { get; set; } = null!;
+    public NasTelemetryStatus Telemetry { get; set; } = new();
+    public List<ProxmoxCluster> Clusters { get; set; } = new();
+    public List<ClusterStorageLink> ClusterLinks { get; set; } = new();
 }

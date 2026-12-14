@@ -23,6 +23,38 @@ public static class UiIconHelper
         return new HtmlString($"<span class=\"inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border {cls}\">{icon}<span>{label}</span></span>");
     }
 
+    public static IHtmlContent NasVendorIcon(NasVendorType vendor, string sizeClass = "w-5 h-5") => vendor switch
+    {
+        NasVendorType.TrueNas => new HtmlString($@"<svg class=""{sizeClass} shrink-0 text-sky-600"" viewBox=""0 0 24 24"" fill=""none"" stroke=""currentColor"" stroke-width=""2"" stroke-linecap=""round"" stroke-linejoin=""round"" aria-hidden=""true""><polygon points=""12 2 21 7 21 17 12 22 3 17 3 7 12 2"" /><polyline points=""3.3 7 12 12 20.7 7"" /><line x1=""12"" y1=""22"" x2=""12"" y2=""12"" /></svg>"),
+        NasVendorType.Synology => new HtmlString($@"<svg class=""{sizeClass} shrink-0 text-emerald-600"" viewBox=""0 0 24 24"" fill=""none"" stroke=""currentColor"" stroke-width=""2"" stroke-linecap=""round"" stroke-linejoin=""round"" aria-hidden=""true""><rect x=""4"" y=""3"" width=""16"" height=""18"" rx=""2.5"" /><line x1=""8"" y1=""7"" x2=""8"" y2=""17"" /><line x1=""12"" y1=""7"" x2=""12"" y2=""17"" /><line x1=""16"" y1=""7"" x2=""16"" y2=""13"" /><circle cx=""16"" cy=""16.5"" r=""1"" fill=""currentColor"" stroke=""none"" /></svg>"),
+        NasVendorType.Qnap => new HtmlString($@"<svg class=""{sizeClass} shrink-0 text-blue-600"" viewBox=""0 0 24 24"" fill=""none"" stroke=""currentColor"" stroke-width=""2"" stroke-linecap=""round"" stroke-linejoin=""round"" aria-hidden=""true""><rect x=""3"" y=""4"" width=""18"" height=""16"" rx=""2.5"" /><line x1=""3"" y1=""10"" x2=""21"" y2=""10"" /><line x1=""3"" y1=""15"" x2=""21"" y2=""15"" /><circle cx=""7"" cy=""7"" r=""1"" fill=""currentColor"" stroke=""none"" /><circle cx=""7"" cy=""12.5"" r=""1"" fill=""currentColor"" stroke=""none"" /><circle cx=""7"" cy=""17.5"" r=""1"" fill=""currentColor"" stroke=""none"" /></svg>"),
+        _ => new HtmlString($@"<svg class=""{sizeClass} shrink-0 text-slate-600"" viewBox=""0 0 24 24"" fill=""none"" stroke=""currentColor"" stroke-width=""2"" stroke-linecap=""round"" stroke-linejoin=""round"" aria-hidden=""true""><ellipse cx=""12"" cy=""5"" rx=""9"" ry=""3"" /><path d=""M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"" /><path d=""M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"" /></svg>")
+    };
+
+    public static IHtmlContent NasVendorBadge(NasVendorType vendor)
+    {
+        var (cls, label) = vendor switch
+        {
+            NasVendorType.TrueNas => ("bg-sky-50 text-sky-700 border-sky-200", "TrueNAS"),
+            NasVendorType.Synology => ("bg-emerald-50 text-emerald-700 border-emerald-200", "Synology"),
+            NasVendorType.Qnap => ("bg-blue-50 text-blue-700 border-blue-200", "QNAP"),
+            _ => ("bg-slate-100 text-slate-700 border-slate-200", "Generic NAS")
+        };
+        var icon = NasVendorIcon(vendor, "w-3.5 h-3.5").ToString();
+        return new HtmlString($"<span class=\"inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border {cls}\">{icon}<span>{label}</span></span>");
+    }
+
+    public static IHtmlContent ProtocolBadge(StorageProtocol protocol)
+    {
+        var (cls, label) = protocol switch
+        {
+            StorageProtocol.Nfs => ("bg-blue-50 text-blue-700 border-blue-200", "NFS"),
+            StorageProtocol.Smb => ("bg-sky-50 text-sky-700 border-sky-200", "SMB / CIFS"),
+            _ => ("bg-amber-50 text-amber-700 border-amber-200", "iSCSI")
+        };
+        return new HtmlString($"<span class=\"inline-flex items-center px-2.5 py-0.5 rounded-md text-[13px] font-mono font-semibold border {cls}\">{label}</span>");
+    }
+
     public static IHtmlContent OsIcon(string? osName, string boxClass = "w-8 h-8")
     {
         var key = DetectOsKey(osName);

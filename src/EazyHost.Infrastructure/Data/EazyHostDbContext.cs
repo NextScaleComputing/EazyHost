@@ -21,6 +21,8 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<ProvisioningJob> ProvisioningJobs => Set<ProvisioningJob>();
     public DbSet<WalletTransaction> WalletTransactions => Set<WalletTransaction>();
     public DbSet<Order> Orders => Set<Order>();
+    public DbSet<StorageNas> StorageNasAppliances => Set<StorageNas>();
+    public DbSet<ClusterStorageLink> ClusterStorageLinks => Set<ClusterStorageLink>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -205,6 +207,39 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
                 .WithMany()
                 .HasForeignKey(o => o.VirtualMachineId)
                 .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<StorageNas>(e =>
+        {
+            e.ToTable("StorageNas");
+            e.Property(n => n.Name).HasMaxLength(120).IsRequired();
+            e.Property(n => n.Host).HasMaxLength(255).IsRequired();
+            e.Property(n => n.Username).HasMaxLength(128);
+            e.Property(n => n.Password).HasMaxLength(255);
+            e.Property(n => n.ApiKey).HasMaxLength(512);
+            e.Property(n => n.Location).HasMaxLength(120);
+            e.Property(n => n.Description).HasMaxLength(500);
+        });
+
+        builder.Entity<ClusterStorageLink>(e =>
+        {
+            e.ToTable("ClusterStorageLinks");
+            e.Property(l => l.StorageName).HasMaxLength(100).IsRequired();
+            e.Property(l => l.ExportPath).HasMaxLength(500).IsRequired();
+            e.Property(l => l.ContentTypes).HasMaxLength(200);
+            e.Property(l => l.ShareUsername).HasMaxLength(128);
+            e.Property(l => l.SharePassword).HasMaxLength(255);
+            e.Property(l => l.Notes).HasMaxLength(500);
+
+            e.HasOne(l => l.StorageNas)
+                .WithMany(n => n.ClusterLinks)
+                .HasForeignKey(l => l.StorageNasId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            e.HasOne(l => l.ProxmoxCluster)
+                .WithMany(c => c.StorageLinks)
+                .HasForeignKey(l => l.ProxmoxClusterId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

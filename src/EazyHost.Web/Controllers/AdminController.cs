@@ -68,6 +68,7 @@ public class AdminController : Controller
             HyperVVms = clusters.Where(c => c.HypervisorType == HypervisorType.HyperV)
                 .SelectMany(c => c.Nodes).SelectMany(n => n.VirtualMachines).Count(v => v.Status != VmStatus.Deleted),
             ActiveNodes = clusters.SelectMany(c => c.Nodes).Count(n => n.IsActive),
+            TotalStorageNas = await _db.StorageNasAppliances.CountAsync(s => s.IsActive),
             TotalIps = ipRows.Count,
             AssignedIps = ipRows.Count(ip => ip.Assigned),
             ReservedIps = ipRows.Count(ip => !ip.Assigned && ip.IsReserved),
@@ -127,6 +128,12 @@ public class AdminController : Controller
             .ThenBy(t => t.Id)
             .ToListAsync();
 
+        var storageLinks = await _db.ClusterStorageLinks
+            .Include(l => l.StorageNas)
+            .Where(l => l.ProxmoxClusterId == id)
+            .OrderBy(l => l.Id)
+            .ToListAsync();
+
         var totalIps = await _db.IpAddresses.CountAsync(ip => ip.ProxmoxClusterId == id || (ip.ProxmoxNode != null && ip.ProxmoxNode.ProxmoxClusterId == id));
         var freeIps = await _db.IpAddresses.CountAsync(ip =>
             ip.VirtualMachineId == null && !ip.IsReserved &&
@@ -144,6 +151,7 @@ public class AdminController : Controller
             Nodes = nodes,
             Vms = vms,
             Templates = templates,
+            StorageLinks = storageLinks,
             TotalIpCount = totalIps,
             FreeIpCount = freeIps
         });

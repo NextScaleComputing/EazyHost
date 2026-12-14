@@ -1,0 +1,460 @@
+@model EazyHost.Web.Models.AdminStorageDetailsViewModel
+@using EazyHost.Core.Enums
+@{
+    var nas = Model.Nas;
+    var st = Model.Telemetry;
+    ViewData["Title"] = $"Storage: {nas.Name}";
+
+    string FmtCap(long bytes)
+    {
+        if (bytes <= 0) return "0 GB";
+        if (bytes >= 1024L * 1024 * 1024 * 1024) return $"{bytes / (1024.0 * 1024 * 1024 * 1024):F2} TB";
+        return $"{bytes / (1024.0 * 1024 * 1024):F1} GB";
+    }
+
+    string FmtUptime(long sec)
+    {
+        if (sec <= 0) return "—";
+        var d = sec / 86400;
+        var h = (sec % 86400) / 3600;
+        var m = (sec % 3600) / 60;
+        return $"{d}d {h}h {m}m";
+    }
+
+    var capPct = st.TotalCapacityBytes > 0 ? Math.Min(100, (st.UsedCapacityBytes * 100.0) / st.TotalCapacityBytes) : 0;
+    var memPct = st.MemoryTotalBytes > 0 ? Math.Min(100, (st.MemoryUsedBytes * 100.0) / st.MemoryTotalBytes) : 0;
+    var scheme = nas.Vendor == NasVendorType.Generic ? "tcp" : (nas.UseHttps ? "https" : "http");
+}
+
+<div class="w-full px-5 sm:px-7 py-6 space-y-6"
+     x-data="{
+         tab: '@(st.Pools.Any() ? "pools" : "links")',
+         linkOpen: false,
+         linkStorageName: '',
+         linkProtocol: 0,
+         linkPath: '',
+         openLink(name, proto, path) {
+             this.linkStorageName = (name || 'nas-store').toLowerCase().replace(/[^a-z0-9-_]/g, '-');
+             this.linkProtocol = proto;
+             this.linkPath = path || '';
+             this.linkOpen = true;
+         }
+     }"
+     @@keydown.escape.window="linkOpen = false">
+    <!-- NAS Header -->
+    <div class="bg-white rounded-xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex items-start gap-4 min-w-0">
+            <div class="w-12 h-12 rounded-xl border bg-slate-50 border-slate-200 flex items-center justify-center shrink-0">
+                @UiIconHelper.NasVendorIcon(nas.Vendor, "w-6 h-6")
+            </div>
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <h1 class="text-2xl font-bold text-slate-900 tracking-tight">@nas.Name</h1>
+                    @UiIconHelper.NasVendorBadge(nas.Vendor)
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(st.IsOnline ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-rose-50 text-rose-700 border-rose-200")">
+                        <span class="w-2 h-2 rounded-full @(st.IsOnline ? "bg-emerald-500" : "bg-rose-500")"></span>
+                        @(st.IsOnline ? "Online" : "Offline")
+                    </span>
+                </div>
+                <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-mono text-slate-600">
+                    <span>@scheme://@nas.Host:@nas.Port</span>
+                    @if (!string.IsNullOrWhiteSpace(nas.Location))
+                    {
+                        <span class="text-slate-300">|</span>
+                        <span class="font-sans">@nas.Location</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(nas.Description))
+                    {
+                        <span class="text-slate-300">|</span>
+                        <span class="font-sans">@nas.Description</span>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5 text-sm shrink-0">
+            <button type="button" @@click="openLink('', 0, '')"
+                    class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 transition-colors cursor-pointer">
+                <svg class="w-4 h-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>
+                Link to Cluster
+            </button>
+            <a href="/Storage/@nas.Id"
+               class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors cursor-pointer">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
+                Refresh telemetry
+            </a>
+        </div>
+    </div>
+
+    @if (!st.IsOnline)
+    {
+        <div class="rounded-xl bg-rose-50 border border-rose-200 px-5 py-4 text-sm text-rose-800 flex items-center gap-3">
+            <svg class="w-5 h-5 text-rose-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+            <div><strong class="font-semibold">Connection error:</strong> @(st.ErrorMessage ?? "Unable to reach NAS API.")</div>
+        </div>
+    }
+    else
+    {
+        <!-- Circular SVG Telemetry Ring Gauges -->
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+            <!-- Total Storage Capacity -->
+            <div class="bg-white rounded-xl border border-slate-200 p-5 flex items-center gap-4">
+                @UiIconHelper.RingGauge(capPct, "#2563eb", size: 80)
+                <div class="min-w-0 flex-1">
+                    <div class="text-sm font-semibold text-slate-700">Pool capacity</div>
+                    <div class="text-base font-bold text-slate-900 mt-1 tabular-nums">@FmtCap(st.UsedCapacityBytes)</div>
+                    <div class="text-[13px] text-slate-500 mt-0.5 tabular-nums">of @FmtCap(st.TotalCapacityBytes) (@st.Pools.Count pool@(st.Pools.Count == 1 ? "" : "s"))</div>
+                </div>
+            </div>
+
+            <!-- CPU Usage -->
+            <div class="bg-white rounded-xl border border-slate-200 p-5 flex items-center gap-4">
+                @UiIconHelper.RingGauge(st.CpuUsagePercent, "#0284c7", size: 80)
+                <div class="min-w-0 flex-1">
+                    <div class="text-sm font-semibold text-slate-700">CPU load</div>
+                    <div class="text-base font-bold text-slate-900 mt-1 tabular-nums">@st.CpuUsagePercent.ToString("F1")%</div>
+                    <div class="text-[13px] text-slate-500 mt-0.5">@(st.SystemTemperatureC.HasValue ? $"Temp: {st.SystemTemperatureC:F0}°C" : "Appliance CPU")</div>
+                </div>
+            </div>
+
+            <!-- Memory -->
+            <div class="bg-white rounded-xl border border-slate-200 p-5 flex items-center gap-4">
+                @UiIconHelper.RingGauge(memPct, "#059669", size: 80)
+                <div class="min-w-0 flex-1">
+                    <div class="text-sm font-semibold text-slate-700">Memory</div>
+                    <div class="text-base font-bold text-slate-900 mt-1 tabular-nums">@FmtCap(st.MemoryTotalBytes)</div>
+                    <div class="text-[13px] text-slate-500 mt-0.5 tabular-nums">@(st.MemoryUsedBytes > 0 ? $"{FmtCap(st.MemoryUsedBytes)} active" : "Installed RAM")</div>
+                </div>
+            </div>
+
+            <!-- System Info -->
+            <div class="bg-white rounded-xl border border-slate-200 p-5 flex flex-col justify-between">
+                <div class="text-sm font-semibold text-slate-700">Appliance info</div>
+                <div class="text-base font-bold text-slate-900 mt-1 truncate" title="@st.Model">@(st.Model ?? nas.Vendor.ToString())</div>
+                <div class="mt-2 space-y-0.5 text-[13px]">
+                    <div class="font-mono text-slate-600 truncate" title="@st.Version">@(st.Version ?? "—")</div>
+                    <div class="text-slate-600 tabular-nums">Uptime: <strong class="text-slate-900 font-semibold">@FmtUptime(st.UptimeSeconds)</strong></div>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- Unified Single-Table Card with Tabs: Pools / Shares / Disks / Linked Clusters -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div class="inline-flex flex-wrap items-center rounded-xl bg-slate-100 p-1 text-sm font-medium">
+                <button type="button" @@click="tab = 'pools'"
+                        :class="tab === 'pools' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                        class="px-3.5 py-2 rounded-lg transition-colors cursor-pointer">
+                    Pools &amp; Volumes <span class="ml-1 text-[13px] text-slate-400 tabular-nums">@st.Pools.Count</span>
+                </button>
+                <button type="button" @@click="tab = 'shares'"
+                        :class="tab === 'shares' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                        class="px-3.5 py-2 rounded-lg transition-colors cursor-pointer">
+                    Shares &amp; Exports <span class="ml-1 text-[13px] text-slate-400 tabular-nums">@st.Shares.Count</span>
+                </button>
+                <button type="button" @@click="tab = 'disks'"
+                        :class="tab === 'disks' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                        class="px-3.5 py-2 rounded-lg transition-colors cursor-pointer">
+                    Disks (SMART) <span class="ml-1 text-[13px] text-slate-400 tabular-nums">@st.Disks.Count</span>
+                </button>
+                <button type="button" @@click="tab = 'links'"
+                        :class="tab === 'links' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                        class="px-3.5 py-2 rounded-lg transition-colors cursor-pointer">
+                    Linked Clusters <span class="ml-1 text-[13px] text-slate-400 tabular-nums">@Model.ClusterLinks.Count</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Tab 1: Pools & Volumes -->
+        <div x-show="tab === 'pools'" class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left">Pool / Volume</th>
+                        <th class="px-5 py-3 text-left">Type / RAID</th>
+                        <th class="px-5 py-3 text-left">Used / Total</th>
+                        <th class="px-5 py-3 text-left w-60">Utilization</th>
+                        <th class="px-5 py-3 text-left">Health</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (!st.Pools.Any())
+                    {
+                        <tr><td colspan="5" class="px-5 py-10 text-center text-sm text-slate-500">No storage pools reported by this NAS.</td></tr>
+                    }
+                    @foreach (var p in st.Pools)
+                    {
+                        var pct = p.TotalBytes > 0 ? Math.Min(100, (p.UsedBytes * 100.0) / p.TotalBytes) : 0;
+                        var healthy = p.Status.Contains("ONLINE", StringComparison.OrdinalIgnoreCase) || p.Status.Contains("NORMAL", StringComparison.OrdinalIgnoreCase) || p.Status.Contains("READY", StringComparison.OrdinalIgnoreCase);
+                        <tr class="hover:bg-slate-50/80">
+                            <td class="px-5 py-3.5 font-mono font-semibold text-slate-900 whitespace-nowrap">@p.Name</td>
+                            <td class="px-5 py-3.5 text-slate-600 whitespace-nowrap">@(p.RaidType ?? "—")</td>
+                            <td class="px-5 py-3.5 font-mono text-slate-800 tabular-nums whitespace-nowrap">@FmtCap(p.UsedBytes) / @FmtCap(p.TotalBytes)</td>
+                            <td class="px-5 py-3.5">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="flex-1 bg-slate-100 rounded-full h-2.5 overflow-hidden">
+                                        <div class="@(pct > 85 ? "bg-rose-500" : pct > 70 ? "bg-amber-500" : "bg-blue-600") h-2.5 rounded-full" style="width: @pct.ToString("F0")%"></div>
+                                    </div>
+                                    <span class="text-[13px] font-mono font-semibold text-slate-700 w-10 text-right tabular-nums">@pct.ToString("F0")%</span>
+                                </div>
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(healthy ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-700 border-amber-200")">
+                                    <span class="w-1.5 h-1.5 rounded-full @(healthy ? "bg-emerald-500" : "bg-amber-500")"></span>
+                                    @p.Status
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Tab 2: Shares & Exports -->
+        <div x-show="tab === 'shares'" x-cloak class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left">Share / Extent</th>
+                        <th class="px-5 py-3 text-left">Protocol</th>
+                        <th class="px-5 py-3 text-left">Export Path</th>
+                        <th class="px-5 py-3 text-left">Status</th>
+                        <th class="px-5 py-3 text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (!st.Shares.Any())
+                    {
+                        <tr><td colspan="5" class="px-5 py-10 text-center text-sm text-slate-500">No NFS/SMB/iSCSI shares returned by API. You can still link shares manually via <strong>Link to Cluster</strong>.</td></tr>
+                    }
+                    @foreach (var s in st.Shares)
+                    {
+                        <tr class="hover:bg-slate-50/80">
+                            <td class="px-5 py-3.5 font-semibold text-slate-900">
+                                <div>@s.Name</div>
+                                @if (!string.IsNullOrWhiteSpace(s.Comment))
+                                {
+                                    <div class="text-[13px] font-normal text-slate-500">@s.Comment</div>
+                                }
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">@UiIconHelper.ProtocolBadge(s.Protocol)</td>
+                            <td class="px-5 py-3.5 font-mono text-[13px] text-slate-700 whitespace-nowrap">
+                                <button type="button" onclick="eazyCopy('@s.Path', this)" title="Copy export path" class="inline-flex items-center gap-1.5 hover:text-blue-600 cursor-pointer">
+                                    <span>@s.Path</span>
+                                    <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                                </button>
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <span class="px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(s.Enabled ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200")">
+                                    @(s.Enabled ? "Enabled" : "Disabled")
+                                </span>
+                            </td>
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                <button type="button" @@click="openLink('@s.Name.Replace("'", "")', @((int)s.Protocol), '@s.Path.Replace("'", "")')"
+                                        class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-sm cursor-pointer">
+                                    Link to Cluster
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Tab 3: Disks (SMART) -->
+        <div x-show="tab === 'disks'" x-cloak class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left">Disk</th>
+                        <th class="px-5 py-3 text-left">Model / Serial</th>
+                        <th class="px-5 py-3 text-left">Type</th>
+                        <th class="px-5 py-3 text-left">Capacity</th>
+                        <th class="px-5 py-3 text-left">Temp</th>
+                        <th class="px-5 py-3 text-left">SMART Health</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (!st.Disks.Any())
+                    {
+                        <tr><td colspan="6" class="px-5 py-10 text-center text-sm text-slate-500">No physical disk telemetry reported.</td></tr>
+                    }
+                    @foreach (var d in st.Disks)
+                    {
+                        <tr class="hover:bg-slate-50/80">
+                            <td class="px-5 py-3.5 font-mono font-semibold text-slate-900 whitespace-nowrap">@d.Name</td>
+                            <td class="px-5 py-3.5">
+                                <div class="font-medium text-slate-900">@(d.Model ?? "—")</div>
+                                @if (!string.IsNullOrWhiteSpace(d.Serial))
+                                {
+                                    <div class="text-[13px] font-mono text-slate-500">@d.Serial</div>
+                                }
+                            </td>
+                            <td class="px-5 py-3.5 font-mono text-[13px] text-slate-600 whitespace-nowrap">@(d.DiskType ?? "—")</td>
+                            <td class="px-5 py-3.5 font-mono text-slate-800 tabular-nums whitespace-nowrap">@FmtCap(d.SizeBytes)</td>
+                            <td class="px-5 py-3.5 font-mono text-slate-700 tabular-nums whitespace-nowrap">@(d.TemperatureC.HasValue ? $"{d.TemperatureC:F0}°C" : "—")</td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <span class="px-2.5 py-0.5 rounded-md text-[13px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200">@d.HealthStatus</span>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Tab 4: Linked Clusters & Mount Helper -->
+        <div x-show="tab === 'links'" x-cloak class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left">Cluster</th>
+                        <th class="px-5 py-3 text-left">Storage ID</th>
+                        <th class="px-5 py-3 text-left">Protocol &amp; Export</th>
+                        <th class="px-5 py-3 text-left">Hypervisor Status</th>
+                        <th class="px-5 py-3 text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (!Model.ClusterLinks.Any())
+                    {
+                        <tr><td colspan="5" class="px-5 py-10 text-center text-sm text-slate-500">No clusters linked yet. Click <strong>Link to Cluster</strong> to connect an NFS, SMB, or iSCSI target.</td></tr>
+                    }
+                    @foreach (var link in Model.ClusterLinks)
+                    {
+                        var isHv = link.ProxmoxCluster.HypervisorType == HypervisorType.HyperV;
+                        var mountCmd = isHv
+                            ? (link.Protocol == StorageProtocol.Smb
+                                ? $"New-SmbMapping -LocalPath 'Z:' -RemotePath '\\\\{nas.Host}\\{link.ExportPath.TrimStart('/', '\\')}'"
+                                : $"New-IscsiTargetPortal -TargetPortalAddress '{nas.Host}'; Get-IscsiTarget | Connect-IscsiTarget")
+                            : (link.Protocol == StorageProtocol.Smb
+                                ? $"pvesm add cifs {link.StorageName} --server {nas.Host} --share {link.ExportPath.TrimStart('/', '\\')} --content {link.ContentTypes}"
+                                : $"pvesm add nfs {link.StorageName} --server {nas.Host} --export {link.ExportPath} --content {link.ContentTypes}");
+                        <tr class="hover:bg-slate-50/80">
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <a href="/Clusters/@link.ProxmoxClusterId" class="inline-flex items-center gap-2 font-semibold text-blue-600 hover:underline">
+                                    @UiIconHelper.HypervisorIcon(link.ProxmoxCluster.HypervisorType, "w-4 h-4")
+                                    <span>@link.ProxmoxCluster.Name</span>
+                                </a>
+                            </td>
+                            <td class="px-5 py-3.5 font-mono font-semibold text-slate-900 whitespace-nowrap">@link.StorageName</td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <div class="flex items-center gap-2">
+                                    @UiIconHelper.ProtocolBadge(link.Protocol)
+                                    <span class="font-mono text-[13px] text-slate-700">@link.ExportPath</span>
+                                </div>
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                @if (link.IsMountedOnHypervisor)
+                                {
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                        Mounted
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-[13px] font-semibold border bg-slate-100 text-slate-600 border-slate-200">
+                                        Linked
+                                    </span>
+                                }
+                            </td>
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                <div class="inline-flex items-center gap-1.5">
+                                    @if (!isHv && link.Protocol != StorageProtocol.Iscsi)
+                                    {
+                                        <form action="/Storage/AttachProxmox" method="post" class="inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@link.Id" />
+                                            <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm cursor-pointer">
+                                                Attach to Proxmox
+                                            </button>
+                                        </form>
+                                    }
+                                    <button type="button" onclick="eazyCopy('@mountCmd.Replace("'", "\\'")', this)" title="Copy mount command" aria-label="Copy mount command"
+                                            class="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-blue-600 cursor-pointer">
+                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" /></svg>
+                                    </button>
+                                    <form action="/Storage/UnlinkCluster" method="post" class="inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@link.Id" />
+                                        <button type="submit" title="Unlink storage" aria-label="Unlink storage"
+                                                class="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 hover:border-rose-200 cursor-pointer">
+                                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Link Share to Cluster Slide-Over Drawer -->
+    <div x-show="linkOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+        <div x-show="linkOpen" x-transition.opacity @@click="linkOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+            <div x-show="linkOpen" x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+                 class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 class="text-base font-bold text-slate-900">Link Storage Share to Cluster</h2>
+                    <button type="button" @@click="linkOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                </div>
+
+                <form action="/Storage/LinkCluster" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="storageNasId" value="@nas.Id" />
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Target Cluster</label>
+                        <select name="proxmoxClusterId" required class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                            @foreach (var cl in Model.Clusters)
+                            {
+                                <option value="@cl.Id">@cl.Name (@(cl.HypervisorType == HypervisorType.HyperV ? "Hyper-V" : "Proxmox VE"))</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Storage ID / Name</label>
+                            <input name="storageName" x-model="linkStorageName" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="truenas-nfs" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Protocol</label>
+                            <select name="protocol" x-model="linkProtocol" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                <option value="0">NFS</option>
+                                <option value="1">SMB / CIFS</option>
+                                <option value="2">iSCSI</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Export Path / Share Name / IQN</label>
+                        <input name="exportPath" x-model="linkPath" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="/mnt/tank/proxmox-vms" />
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Proxmox Content Types</label>
+                        <input name="contentTypes" value="images,iso,vztmpl,backup" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    </div>
+                    <div x-show="Number(linkProtocol) === 1" class="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">SMB Username</label>
+                            <input name="shareUsername" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">SMB Password</label>
+                            <input name="sharePassword" type="password" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                        <button type="button" @@click="linkOpen = false" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Link Storage</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>

@@ -98,6 +98,68 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("EazyHost.Core.Entities.ClusterStorageLink", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ContentTypes")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("ExportPath")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<bool>("IsMountedOnHypervisor")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<DateTime?>("LastAttachedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<int>("Protocol")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ProxmoxClusterId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SharePassword")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<string>("ShareUsername")
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<string>("StorageName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<int>("StorageNasId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProxmoxClusterId");
+
+                    b.HasIndex("StorageNasId");
+
+                    b.ToTable("ClusterStorageLinks", (string)null);
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.ClusterUserAccess", b =>
                 {
                     b.Property<int>("Id")
@@ -450,6 +512,67 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.ToTable("ProxmoxNodes");
                 });
 
+            modelBuilder.Entity("EazyHost.Core.Entities.StorageNas", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ApiKey")
+                        .HasMaxLength(512)
+                        .HasColumnType("varchar(512)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<string>("Host")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<bool>("IgnoreSslErrors")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<string>("Password")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<int>("Port")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("UseHttps")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Username")
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<int>("Vendor")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("StorageNas", (string)null);
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.VirtualMachine", b =>
                 {
                     b.Property<int>("Id")
@@ -776,6 +899,25 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("EazyHost.Core.Entities.ClusterStorageLink", b =>
+                {
+                    b.HasOne("EazyHost.Core.Entities.ProxmoxCluster", "ProxmoxCluster")
+                        .WithMany("StorageLinks")
+                        .HasForeignKey("ProxmoxClusterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EazyHost.Core.Entities.StorageNas", "StorageNas")
+                        .WithMany("ClusterLinks")
+                        .HasForeignKey("StorageNasId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ProxmoxCluster");
+
+                    b.Navigation("StorageNas");
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.ClusterUserAccess", b =>
                 {
                     b.HasOne("EazyHost.Core.Entities.ProxmoxCluster", "ProxmoxCluster")
@@ -1007,6 +1149,8 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
                     b.Navigation("OsTemplates");
 
+                    b.Navigation("StorageLinks");
+
                     b.Navigation("UserAccesses");
                 });
 
@@ -1015,6 +1159,11 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Navigation("IpAddresses");
 
                     b.Navigation("VirtualMachines");
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.StorageNas", b =>
+                {
+                    b.Navigation("ClusterLinks");
                 });
 
             modelBuilder.Entity("EazyHost.Core.Entities.VirtualMachine", b =>

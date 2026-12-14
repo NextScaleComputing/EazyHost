@@ -22,6 +22,7 @@
     var overviewActive = IsActive("Admin", "Index");
     var clustersActive = IsActive("Admin", "Clusters", "ClusterDetails");
     var nodesActive = IsActive("Admin", "Nodes", "NodeDetails");
+    var storageActive = IsActive("Storage");
     var ipActive = IsActive("Admin", "IpPool");
     var plansActive = IsActive("Admin", "Plans");
     var templatesActive = IsActive("Admin", "Templates");
@@ -108,6 +109,18 @@
                         <line x1="6" y1="18" x2="6.01" y2="18" />
                     </svg>
                     <span x-show="!sidebarCollapsed" class="truncate">Nodes &amp; Hosts</span>
+                </a>
+
+                <a href="/Storage" title="Storage (NAS)"
+                   :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : 'px-3'"
+                   class="group flex items-center gap-3 py-2.5 rounded-xl text-[15px] transition-colors duration-150 cursor-pointer @ItemClass(storageActive)">
+                    <svg class="w-5 h-5 shrink-0 @IconClass(storageActive)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="4" width="18" height="7" rx="2" />
+                        <rect x="3" y="13" width="18" height="7" rx="2" />
+                        <line x1="7" y1="7.5" x2="7.01" y2="7.5" />
+                        <line x1="7" y1="16.5" x2="7.01" y2="16.5" />
+                    </svg>
+                    <span x-show="!sidebarCollapsed" class="truncate">Storage (NAS)</span>
                 </a>
 
                 <a href="/IpPool" title="IP Pool (IPAM)"
