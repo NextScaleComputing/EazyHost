@@ -81,9 +81,9 @@
             </div>
         </div>
 
-        @if (isProvisioned && canPower)
-        {
-            <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+            @if (isProvisioned && canPower)
+            {
                 @if (isHyperV)
                 {
                     <a asp-action="Console" asp-route-id="@vm.Id" target="_blank"
@@ -153,8 +153,58 @@
                         </button>
                     </form>
                 </div>
-            </div>
-        }
+            }
+
+            @if (Model.IsOwnerOrAdmin || canRebuild)
+            {
+                <div class="relative" x-data="{ moreOpen: false }" @@click.outside="moreOpen = false" @@keydown.escape.window="moreOpen = false">
+                    <button type="button" @@click="moreOpen = !moreOpen"
+                            title="Admin &amp; dangerous operations"
+                            aria-label="VM settings and dangerous operations"
+                            class="w-10 h-10 inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors duration-150 cursor-pointer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <circle cx="12" cy="5" r="1.8" />
+                            <circle cx="12" cy="12" r="1.8" />
+                            <circle cx="12" cy="19" r="1.8" />
+                        </svg>
+                    </button>
+
+                    <div x-show="moreOpen" x-cloak x-transition
+                         class="absolute right-0 mt-2 w-60 rounded-xl bg-white border border-slate-200 shadow-lg py-1.5 z-40 text-sm">
+                        <div class="px-3.5 py-1.5 text-xs font-semibold text-slate-400">VM Settings</div>
+                        @if (!isHyperV && isProvisioned)
+                        {
+                            <a href="/Vms/@vm.Id/Settings#resize" class="flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-blue-50 hover:text-blue-700 font-medium">
+                                <svg class="w-4 h-4 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" /><line x1="21" y1="3" x2="14" y2="10" /><line x1="3" y1="21" x2="10" y2="14" /></svg>
+                                Resize Hardware Profile
+                            </a>
+                        }
+                        @if (Model.IsOwnerOrAdmin)
+                        {
+                            <a href="/Vms/@vm.Id/Settings#access" class="flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-blue-50 hover:text-blue-700 font-medium">
+                                <svg class="w-4 h-4 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg>
+                                Shared Access
+                            </a>
+                        }
+                        @if (canRebuild)
+                        {
+                            <a href="/Vms/@vm.Id/Settings#rebuild" class="flex items-center gap-2.5 px-3.5 py-2 text-amber-700 hover:bg-amber-50 font-medium">
+                                <svg class="w-4 h-4 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></svg>
+                                OS Reinstall / Rebuild
+                            </a>
+                        }
+                        @if (Model.IsOwnerOrAdmin)
+                        {
+                            <div class="my-1.5 border-t border-slate-100"></div>
+                            <a href="/Vms/@vm.Id/Settings#danger" class="flex items-center gap-2.5 px-3.5 py-2 text-rose-700 hover:bg-rose-50 font-semibold">
+                                <svg class="w-4 h-4 text-rose-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /></svg>
+                                Destroy Virtual Machine
+                            </a>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
     </div>
 
     @if (!string.IsNullOrWhiteSpace(vm.LastError))
@@ -269,174 +319,11 @@
         </div>
     </div>
 
-    <!-- Resize Hardware Profile (Plan Switch) -->
-    @if (!isHyperV && isProvisioned && (Model.IsOwnerOrAdmin || Model.MySharePermission == VmSharePermission.CoAdmin) && Model.Plans.Any())
-    {
-        <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                <div class="flex items-center gap-2">
-                    <svg class="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <polyline points="15 3 21 3 21 9" />
-                        <polyline points="9 21 3 21 3 15" />
-                        <line x1="21" y1="3" x2="14" y2="10" />
-                        <line x1="3" y1="21" x2="10" y2="14" />
-                    </svg>
-                    <h2 class="text-base font-semibold text-slate-900">Resize hardware profile</h2>
-                    <span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[13px] font-semibold">Current: @vm.VmPlan.Name</span>
-                </div>
-                <span class="text-[13px] text-slate-500">Disk grows automatically if larger; never shrinks</span>
-            </div>
-
-            <form asp-action="Resize" method="post" class="space-y-3 text-sm"
-                  onsubmit="return confirm('Apply the selected hardware profile to @vm.Hostname?');">
-                <input type="hidden" name="id" value="@vm.Id" />
-                <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
-                    <select name="planId"
-                            class="md:col-span-3 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
-                        @foreach (var p in Model.Plans)
-                        {
-                            var ramGb = p.MemoryMb >= 1024 ? $"{p.MemoryMb / 1024} GB" : $"{p.MemoryMb} MB";
-                            <option value="@p.Id" selected="@(p.Id == vm.VmPlanId)">@p.Name — @p.CpuCores vCPU / @ramGb RAM / @p.DiskGb GB Disk</option>
-                        }
-                    </select>
-                    <button type="submit"
-                            class="py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
-                        Apply Resize
-                    </button>
-                </div>
-
-                @if (vm.Status == VmStatus.Running)
-                {
-                    <label class="inline-flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
-                        <input type="checkbox" name="autoReboot" value="true" checked
-                               class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
-                        <span>Automatically reboot VM now to apply CPU/RAM immediately</span>
-                    </label>
-                    <input type="hidden" name="autoReboot" value="false" />
-                }
-                else
-                {
-                    <input type="hidden" name="autoReboot" value="false" />
-                }
-            </form>
-        </div>
-    }
-
     <!-- Proxmox Hardware & Options -->
     @if (!isHyperV && isProvisioned)
     {
         <partial name="_VmHardwarePanel" model="Model" />
         <partial name="_VmSnapshotsBackupsPanel" model="Model" />
-    }
-
-    <!-- Shared Access Panel -->
-    @if (Model.IsOwnerOrAdmin)
-    {
-        <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-            <div class="flex items-center gap-2">
-                <svg class="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
-                <h2 class="text-base font-semibold text-slate-900">Shared access</h2>
-            </div>
-
-            <form asp-action="Share" method="post" class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-sm items-start">
-                <input type="hidden" name="id" value="@vm.Id" />
-                <div class="sm:col-span-2">
-                    <partial name="_UserPicker" model='("email", "Search user by name or email...", (Guid?)null, (Guid?)vm.Id)' />
-                </div>
-                <select name="permission"
-                        class="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
-                    <option value="@VmSharePermission.Viewer">Viewer (Stats only)</option>
-                    <option value="@VmSharePermission.Operator" selected>Operator (Power &amp; Console)</option>
-                    <option value="@VmSharePermission.CoAdmin">CoAdmin (Power, Console &amp; Rebuild)</option>
-                </select>
-                <button type="submit"
-                        class="py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
-                    Share VM
-                </button>
-            </form>
-
-            @if (Model.Shares.Any())
-            {
-                <div class="divide-y divide-slate-100 border-t border-slate-200">
-                    @foreach (var s in Model.Shares)
-                    {
-                        <div class="py-3 flex items-center justify-between gap-3 text-sm">
-                            <div class="flex flex-wrap items-center gap-3 min-w-0">
-                                <span class="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold inline-flex items-center justify-center shrink-0">
-                                    @UiIconHelper.Initials(s.SharedWithUser.FullName)
-                                </span>
-                                @if (User.IsInRole("Admin") || currentUid == s.SharedWithUserId)
-                                {
-                                    <a href="/Users/@s.SharedWithUserId" class="font-semibold text-slate-900 hover:text-blue-600 hover:underline">@s.SharedWithUser.FullName</a>
-                                }
-                                else
-                                {
-                                    <span class="font-semibold text-slate-900">@s.SharedWithUser.FullName</span>
-                                }
-                                <span class="text-slate-500 font-mono text-[13px]">@s.SharedWithUser.Email</span>
-                                <span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-semibold text-[13px]">@s.Permission</span>
-                            </div>
-                            <form asp-action="Unshare" method="post" class="shrink-0">
-                                <input type="hidden" name="id" value="@vm.Id" />
-                                <input type="hidden" name="targetUserId" value="@s.SharedWithUserId" />
-                                <button type="submit" class="text-sm font-semibold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer">Revoke</button>
-                            </form>
-                        </div>
-                    }
-                </div>
-            }
-        </div>
-    }
-
-    <!-- Rebuild OS & Danger Zone -->
-    @if (canRebuild || Model.IsOwnerOrAdmin)
-    {
-        <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
-            @if (canRebuild)
-            {
-                <div class="xl:col-span-2 bg-white rounded-xl border border-slate-200 p-5">
-                    <h2 class="text-base font-semibold text-slate-900">OS reinstall / rebuild</h2>
-                    <p class="text-sm text-slate-600 mt-1">Re-image from an OS template while retaining the static IPv4 address. All existing disk data will be erased.</p>
-
-                    <form asp-action="Rebuild" method="post" class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm"
-                          onsubmit="return confirm('Rebuild this VM? All data on its disk will be erased.');">
-                        <input type="hidden" name="id" value="@vm.Id" />
-                        <select name="osTemplateId"
-                                class="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
-                            @foreach (var t in Model.Templates)
-                            {
-                                <option value="@t.Id" selected="@(t.Id == vm.OsTemplateId)">@t.Name</option>
-                            }
-                        </select>
-                        <input name="rootPassword" type="password" required minlength="8"
-                               class="rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
-                               placeholder="New root password (min 8 chars)" />
-                        <button type="submit"
-                                class="py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
-                            Rebuild OS
-                        </button>
-                    </form>
-                </div>
-            }
-
-            @if (Model.IsOwnerOrAdmin)
-            {
-                <div class="bg-white rounded-xl border border-rose-200 p-5 flex flex-col justify-between gap-4">
-                    <div>
-                        <h2 class="text-base font-semibold text-rose-700">Danger zone</h2>
-                        <p class="text-sm text-slate-600 mt-1">Permanently destroy this VM on @(isHyperV ? "Hyper-V" : "Proxmox") and release its IPv4 address back to the pool.</p>
-                    </div>
-                    <form asp-action="Delete" method="post"
-                          onsubmit="return confirm('Permanently destroy @vm.Hostname? This cannot be undone.');">
-                        <input type="hidden" name="id" value="@vm.Id" />
-                        <button type="submit"
-                                class="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm transition-colors duration-150 cursor-pointer">
-                            Destroy Virtual Machine
-                        </button>
-                    </form>
-                </div>
-            }
-        </div>
     }
 
     <!-- Provisioning Activity -->

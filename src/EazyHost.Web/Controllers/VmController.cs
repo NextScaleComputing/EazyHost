@@ -514,9 +514,62 @@ public class VmController : Controller
         return RedirectToAction(nameof(Details), new { id });
     }
 
+    [HttpGet("/Vms/{id:guid}/Settings")]
+    [HttpGet("/Vm/Settings/{id:guid}")]
+    public async Task<IActionResult> Settings(Guid id)
+    {
+        var vm = await _db.VirtualMachines
+            .Include(v => v.User)
+            .Include(v => v.VmPlan)
+            .Include(v => v.OsTemplate)
+            .Include(v => v.AssignedIp)
+            .Include(v => v.Project).ThenInclude(p => p!.Members)
+            .Include(v => v.ProxmoxNode).ThenInclude(n => n.ProxmoxCluster)
+            .Include(v => v.Shares).ThenInclude(s => s.SharedWithUser)
+            .FirstOrDefaultAsync(v => v.Id == id);
+        if (vm == null) return NotFound();
+
+        var myProjectRole = vm.Project?.Members.FirstOrDefault(m => m.UserId == UserId)?.Role;
+        var isOwnerOrAdmin = IsAdmin || vm.UserId == UserId || myProjectRole is ProjectRole.Owner or ProjectRole.Admin;
+        var myShare = vm.Shares.FirstOrDefault(s => s.SharedWithUserId == UserId);
+        if (!isOwnerOrAdmin && myShare?.Permission != VmSharePermission.CoAdmin)
+            return Forbid();
+
+        var model = new VmDetailsViewModel
+        {
+            Vm = vm,
+            IsOwnerOrAdmin = isOwnerOrAdmin,
+            MySharePermission = myShare?.Permission,
+            MyProjectRole = myProjectRole,
+            Shares = vm.Shares.OrderBy(s => s.SharedAt).ToList(),
+            Templates = await _db.OsTemplates
+                .Where(t => t.IsActive && t.ProxmoxClusterId == vm.ProxmoxNode.ProxmoxClusterId)
+                .OrderBy(t => t.SortOrder)
+                .ToListAsync(),
+            Plans = await _db.VmPlans
+                .Where(p => p.IsActive)
+                .OrderBy(p => p.SortOrder)
+                .ToListAsync()
+        };
+
+        ViewData["Breadcrumbs"] = new List<BreadcrumbItem>
+        {
+            new("Virtual Machines", "/Vms"),
+            new(vm.Hostname, $"/Vms/{vm.Id}"),
+            new("Settings")
+        };
+
+        return View(model);
+    }
+
+    private IActionResult RedirectAfterVmAction(Guid id, string? returnUrl) =>
+        !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)
+            ? LocalRedirect(returnUrl)
+            : RedirectToAction(nameof(Details), new { id });
+
     [HttpPost("/Vms/Resize")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Resize(Guid id, Guid planId, bool autoReboot = true)
+    public async Task<IActionResult> Resize(Guid id, Guid planId, bool autoReboot = true, string? returnUrl = null)
     {
         var res = await _vmService.ResizeVmAsync(UserId, id, planId, autoReboot, IsAdmin);
         if (res.Success)
@@ -529,7 +582,7 @@ public class VmController : Controller
         else
             TempData["Error"] = res.Error;
 
-        return RedirectToAction(nameof(Details), new { id });
+        return RedirectAfterVmAction(id, returnUrl);
     }
 
     [HttpPost("/Vms/Hardware/Compute")]
@@ -702,7 +755,7 @@ public class VmController : Controller
     [HttpPost("/Vms/Share")]
     [HttpPost("/Vm/Share")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Share(Guid id, string email, VmSharePermission permission)
+    public async Task<IActionResult> Share(Guid id, string email, VmSharePermission permission, string? returnUrl = null)
     {
         var res = await _vmService.ShareVmAsync(UserId, id, email, permission, IsAdmin);
         if (res.Success)
@@ -710,13 +763,13 @@ public class VmController : Controller
         else
             TempData["Error"] = res.Error;
 
-        return RedirectToAction(nameof(Details), new { id });
+        return RedirectAfterVmAction(id, returnUrl);
     }
 
     [HttpPost("/Vms/Unshare")]
     [HttpPost("/Vm/Unshare")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Unshare(Guid id, string targetUserId)
+    public async Task<IActionResult> Unshare(Guid id, string targetUserId, string? returnUrl = null)
     {
         var res = await _vmService.UnshareVmAsync(UserId, id, targetUserId, IsAdmin);
         if (res.Success)
@@ -724,7 +777,7 @@ public class VmController : Controller
         else
             TempData["Error"] = res.Error;
 
-        return RedirectToAction(nameof(Details), new { id });
+        return RedirectAfterVmAction(id, returnUrl);
     }
 
     [HttpGet("/Vms/Stats/{id:guid}")]
@@ -828,7 +881,7 @@ public class VmController : Controller
     [HttpPost("/Vms/Rebuild")]
     [HttpPost("/Vm/Rebuild")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Rebuild(Guid id, Guid osTemplateId, string rootPassword, string? sshPublicKey)
+    public async Task<IActionResult> Rebuild(Guid id, Guid osTemplateId, string rootPassword, string? sshPublicKey, string? returnUrl = null)
     {
         var res = await _vmService.RebuildVmAsync(UserId, id, new VmRebuildRequest
         {
@@ -842,7 +895,7 @@ public class VmController : Controller
         else
             TempData["Error"] = res.Error;
 
-        return RedirectToAction(nameof(Details), new { id });
+        return RedirectAfterVmAction(id, returnUrl);
     }
 
     [HttpPost("/Vms/Delete")]
