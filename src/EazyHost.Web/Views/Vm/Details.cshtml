@@ -341,7 +341,7 @@
             <form asp-action="Share" method="post" class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-sm items-start">
                 <input type="hidden" name="id" value="@vm.Id" />
                 <div class="sm:col-span-2">
-                    <partial name="_UserPicker" model='("email", "Search user by name or email...", (int?)null, (int?)vm.Id)' />
+                    <partial name="_UserPicker" model='("email", "Search user by name or email...", (Guid?)null, (Guid?)vm.Id)' />
                 </div>
                 <select name="permission"
                         class="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">

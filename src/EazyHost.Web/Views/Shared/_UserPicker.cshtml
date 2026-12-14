@@ -1,4 +1,4 @@
-@model (string InputName, string Placeholder, int? ExcludeProjectId, int? ExcludeVmId)
+@model (string InputName, string Placeholder, Guid? ExcludeProjectId, Guid? ExcludeVmId)
 @{
     var queryParams = new List<string>();
     if (Model.ExcludeProjectId.HasValue) queryParams.Add($"excludeProjectId={Model.ExcludeProjectId.Value}");

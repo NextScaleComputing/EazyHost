@@ -23,7 +23,7 @@ public class UsersController : Controller
     }
 
     [HttpGet("/Users/Search")]
-    public async Task<IActionResult> Search(string? q = null, int? excludeProjectId = null, int? excludeVmId = null)
+    public async Task<IActionResult> Search(string? q = null, Guid? excludeProjectId = null, Guid? excludeVmId = null)
     {
         var excludedIds = new HashSet<string>(StringComparer.Ordinal);
         if (excludeProjectId.HasValue)

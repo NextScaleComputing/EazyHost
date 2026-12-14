@@ -334,7 +334,7 @@
                     <input type="hidden" name="projectId" value="@p.Id" />
                     <div>
                         <label class="block font-semibold text-slate-700 mb-1.5">Select user</label>
-                        <partial name="_UserPicker" model='("email", "Search by name or email...", (int?)p.Id, (int?)null)' />
+                        <partial name="_UserPicker" model='("email", "Search by name or email...", (Guid?)p.Id, (Guid?)null)' />
                     </div>
                     <div>
                         <label class="block font-semibold text-slate-700 mb-1.5">Project role</label>
