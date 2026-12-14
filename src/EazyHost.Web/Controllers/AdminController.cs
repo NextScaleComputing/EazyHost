@@ -364,6 +364,7 @@ public class AdminController : Controller
                 .Include(v => v.Shares)
                 .Where(v => v.ProxmoxNodeId == id && v.Status != VmStatus.Deleted)
                 .OrderBy(v => v.ProxmoxVmId)
+                .ThenBy(v => v.Hostname)
                 .ToListAsync();
 
         return View("NodeDetails", new AdminNodeDetailsViewModel
@@ -639,14 +640,16 @@ public class AdminController : Controller
     [HttpPost("/Clusters/SyncVms")]
     [HttpPost("/Admin/ImportProxmoxVms")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> ImportProxmoxVms(Guid? clusterId = null, string? returnUrl = null)
+    public async Task<IActionResult> ImportProxmoxVms(Guid? clusterId = null, Guid? nodeId = null, string? returnUrl = null)
     {
         var adminUserId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
-        var res = await _vmService.ImportExistingVmsFromProxmoxAsync(adminUserId, clusterId);
+        var res = await _vmService.ImportExistingVmsFromProxmoxAsync(adminUserId, clusterId, nodeId);
         if (res.Success)
-            TempData["Success"] = clusterId.HasValue
-                ? $"Imported {res.Data} existing VM(s) from this cluster."
-                : $"Synced all clusters and imported {res.Data} new VM(s).";
+            TempData["Success"] = nodeId.HasValue
+                ? $"Synced this node and imported {res.Data} new VM(s)."
+                : (clusterId.HasValue
+                    ? $"Synced cluster and imported {res.Data} new VM(s)."
+                    : $"Synced all clusters and imported {res.Data} new VM(s).");
         else
             TempData["Error"] = res.Error;
 

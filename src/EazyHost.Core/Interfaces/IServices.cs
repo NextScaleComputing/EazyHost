@@ -39,5 +39,5 @@ public interface IVmService
     Task<ServiceResult<ProxmoxVmStats>> GetVmStatsAsync(string userId, Guid vmId, bool isAdmin = false, CancellationToken ct = default);
     Task<ServiceResult<VirtualMachineShare>> ShareVmAsync(string ownerOrAdminUserId, Guid vmId, string targetEmail, VmSharePermission permission, bool isAdmin = false, CancellationToken ct = default);
     Task<ServiceResult> UnshareVmAsync(string ownerOrAdminUserId, Guid vmId, string targetUserId, bool isAdmin = false, CancellationToken ct = default);
-    Task<ServiceResult<int>> ImportExistingVmsFromProxmoxAsync(string adminUserId, Guid? clusterId = null, CancellationToken ct = default);
+    Task<ServiceResult<int>> ImportExistingVmsFromProxmoxAsync(string adminUserId, Guid? clusterId = null, Guid? nodeId = null, CancellationToken ct = default);
 }

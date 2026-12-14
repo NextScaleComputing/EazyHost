@@ -381,6 +381,12 @@ html.dark .bg-slate-900\/40 {
 }
 
 /* Sleek Dark Scrollbars */
+html.dark img[src*="empty-"] {
+    border-radius: 0.75rem;
+    opacity: 0.82;
+    filter: invert(0.92) hue-rotate(180deg) contrast(0.92);
+}
+
 html.dark ::-webkit-scrollbar {
     width: 10px;
     height: 10px;

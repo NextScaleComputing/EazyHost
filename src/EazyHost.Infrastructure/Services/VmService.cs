@@ -572,20 +572,27 @@ public class VmService : IVmService
         return ServiceResult.Ok();
     }
 
-    public async Task<ServiceResult<int>> ImportExistingVmsFromProxmoxAsync(string adminUserId, Guid? clusterId = null, CancellationToken ct = default)
+    public async Task<ServiceResult<int>> ImportExistingVmsFromProxmoxAsync(string adminUserId, Guid? clusterId = null, Guid? nodeId = null, CancellationToken ct = default)
     {
-        var nodesQuery = _db.ProxmoxNodes.Where(n => n.IsActive && n.HypervisorType != HypervisorType.ProxmoxBackupServer);
-        if (clusterId.HasValue)
+        var nodesQuery = _db.ProxmoxNodes.Where(n =>
+            n.IsActive &&
+            n.HypervisorType != HypervisorType.ProxmoxBackupServer &&
+            n.HypervisorType != HypervisorType.DockerHost);
+
+        if (nodeId.HasValue)
+            nodesQuery = nodesQuery.Where(n => n.Id == nodeId.Value);
+        else if (clusterId.HasValue)
             nodesQuery = nodesQuery.Where(n => n.ProxmoxClusterId == clusterId.Value);
 
         var nodes = await nodesQuery.OrderBy(n => n.Id).ToListAsync(ct);
-        if (!nodes.Any()) return ServiceResult<int>.Fail("No active Proxmox nodes configured in this cluster.");
+        if (!nodes.Any()) return ServiceResult<int>.Fail("No active Proxmox or Hyper-V compute nodes found.");
 
         var plans = await _db.VmPlans.OrderBy(p => p.CpuCores).ThenBy(p => p.MemoryMb).ToListAsync(ct);
         var defaultPlan = plans.FirstOrDefault();
         if (defaultPlan == null) return ServiceResult<int>.Fail("No VM plan exists in database.");
 
         var imported = 0;
+        var errors = new List<string>();
         var clusterGroups = nodes.GroupBy(n => n.ProxmoxClusterId);
 
         foreach (var group in clusterGroups)
@@ -602,73 +609,157 @@ public class VmService : IVmService
 
             if (defaultTemplate == null) continue;
 
-            var firstNode = groupNodes.First();
-            var isHyperV = firstNode.HypervisorType == HypervisorType.HyperV;
-            var clusterVms = isHyperV
-                ? await _hyperV.ListClusterVmsAsync(firstNode, ct)
-                : await _proxmox.ListClusterVmsAsync(firstNode, ct);
-
-            var existingVmIds = await _db.VirtualMachines
-                .Where(v => groupNodeIds.Contains(v.ProxmoxNodeId) && v.ProxmoxVmId != null && v.Status != VmStatus.Deleted)
-                .Select(v => v.ProxmoxVmId!.Value)
-                .ToHashSetAsync(ct);
-
-            var existingExternalIds = await _db.VirtualMachines
-                .Where(v => groupNodeIds.Contains(v.ProxmoxNodeId) && v.ExternalVmId != null && v.Status != VmStatus.Deleted)
-                .Select(v => v.ExternalVmId!)
-                .ToHashSetAsync(StringComparer.OrdinalIgnoreCase, ct);
-
-            var nodesByName = groupNodes.ToDictionary(n => n.NodeName, StringComparer.OrdinalIgnoreCase);
-
-            foreach (var pveVm in clusterVms.Where(x => !x.IsTemplate && (isHyperV || x.Type.Equals("qemu", StringComparison.OrdinalIgnoreCase))))
+            // 1. Hyper-V hosts: each Windows Hyper-V host reports only its own local VMs via Get-VM,
+            //    so we MUST query every Hyper-V node individually and bind VMs directly to that node.
+            var hyperVNodes = groupNodes.Where(n => n.HypervisorType == HypervisorType.HyperV).ToList();
+            if (hyperVNodes.Any())
             {
-                if (isHyperV)
+                var clusterHvNodeIds = groupClusterId.HasValue
+                    ? await _db.ProxmoxNodes
+                        .Where(n => n.ProxmoxClusterId == groupClusterId && n.HypervisorType == HypervisorType.HyperV)
+                        .Select(n => n.Id)
+                        .ToListAsync(ct)
+                    : hyperVNodes.Select(n => n.Id).ToList();
+
+                var existingHvVms = await _db.VirtualMachines
+                    .Where(v => clusterHvNodeIds.Contains(v.ProxmoxNodeId) && v.ExternalVmId != null && v.Status != VmStatus.Deleted)
+                    .ToListAsync(ct);
+                var existingByExtId = existingHvVms
+                    .GroupBy(v => v.ExternalVmId!, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+                foreach (var hvNode in hyperVNodes)
                 {
-                    if (string.IsNullOrWhiteSpace(pveVm.ExternalVmId) || existingExternalIds.Contains(pveVm.ExternalVmId))
+                    List<ProxmoxClusterVmInfo> hvVms;
+                    try
+                    {
+                        hvVms = await _hyperV.ListClusterVmsAsync(hvNode, ct);
+                    }
+                    catch (Exception ex)
+                    {
+                        errors.Add($"{hvNode.Name}: {ex.Message}");
                         continue;
+                    }
+
+                    foreach (var hvVm in hvVms.Where(x => !x.IsTemplate && !string.IsNullOrWhiteSpace(x.ExternalVmId)))
+                    {
+                        var extId = hvVm.ExternalVmId!.Trim();
+                        var status = hvVm.Status.Equals("running", StringComparison.OrdinalIgnoreCase)
+                            ? VmStatus.Running
+                            : VmStatus.Stopped;
+
+                        if (existingByExtId.TryGetValue(extId, out var existing))
+                        {
+                            // Keep host placement, hostname, and power state synced across Failover Cluster moves
+                            var changed = false;
+                            if (existing.ProxmoxNodeId != hvNode.Id)
+                            {
+                                existing.ProxmoxNodeId = hvNode.Id;
+                                changed = true;
+                            }
+                            if (!string.Equals(existing.Hostname, hvVm.Name, StringComparison.Ordinal))
+                            {
+                                existing.Hostname = hvVm.Name;
+                                changed = true;
+                            }
+                            if (existing.Status is VmStatus.Running or VmStatus.Stopped && existing.Status != status)
+                            {
+                                existing.Status = status;
+                                changed = true;
+                            }
+                            if (changed) existing.UpdatedAt = DateTime.UtcNow;
+                            continue;
+                        }
+
+                        var memMb = (int)Math.Max(512, hvVm.MaxMemBytes / (1024 * 1024));
+                        var matchedPlan = plans.FirstOrDefault(p => p.CpuCores >= hvVm.MaxCpu && p.MemoryMb >= memMb)
+                            ?? plans.Last();
+
+                        var newVm = new VirtualMachine
+                        {
+                            UserId = adminUserId,
+                            ProxmoxNodeId = hvNode.Id,
+                            VmPlanId = matchedPlan.Id,
+                            OsTemplateId = defaultTemplate.Id,
+                            ProxmoxVmId = null,
+                            ExternalVmId = extId,
+                            Hostname = hvVm.Name,
+                            Status = status,
+                            RootUsername = "Administrator",
+                            IsImported = true,
+                            CreatedAt = DateTime.UtcNow,
+                            UpdatedAt = DateTime.UtcNow
+                        };
+                        _db.VirtualMachines.Add(newVm);
+                        existingByExtId[extId] = newVm;
+                        imported++;
+                    }
                 }
-                else if (existingVmIds.Contains(pveVm.VmId))
+            }
+
+            // 2. Proxmox VE cluster nodes: /cluster/resources?type=vm returns all VMs across the cluster
+            var proxmoxNodes = groupNodes.Where(n => n.HypervisorType == HypervisorType.Proxmox).ToList();
+            if (proxmoxNodes.Any())
+            {
+                var probeNode = proxmoxNodes.First();
+                List<ProxmoxClusterVmInfo> pveVms;
+                try
                 {
+                    pveVms = await _proxmox.ListClusterVmsAsync(probeNode, ct);
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"{probeNode.Name}: {ex.Message}");
                     continue;
                 }
 
-                if (!nodesByName.TryGetValue(pveVm.NodeName, out var targetNode))
-                    targetNode = isHyperV ? firstNode : null;
-                if (targetNode == null) continue;
+                var pveNodeIds = proxmoxNodes.Select(n => n.Id).ToList();
+                var existingVmIds = await _db.VirtualMachines
+                    .Where(v => pveNodeIds.Contains(v.ProxmoxNodeId) && v.ProxmoxVmId != null && v.Status != VmStatus.Deleted)
+                    .Select(v => v.ProxmoxVmId!.Value)
+                    .ToHashSetAsync(ct);
 
-                var memMb = (int)Math.Max(512, pveVm.MaxMemBytes / (1024 * 1024));
-                var matchedPlan = plans.FirstOrDefault(p => p.CpuCores >= pveVm.MaxCpu && p.MemoryMb >= memMb)
-                    ?? plans.Last();
+                var nodesByName = proxmoxNodes.ToDictionary(n => n.NodeName, StringComparer.OrdinalIgnoreCase);
 
-                var status = pveVm.Status.Equals("running", StringComparison.OrdinalIgnoreCase)
-                    ? VmStatus.Running
-                    : VmStatus.Stopped;
-
-                _db.VirtualMachines.Add(new VirtualMachine
+                foreach (var pveVm in pveVms.Where(x => !x.IsTemplate && x.Type.Equals("qemu", StringComparison.OrdinalIgnoreCase)))
                 {
-                    UserId = adminUserId,
-                    ProxmoxNodeId = targetNode.Id,
-                    VmPlanId = matchedPlan.Id,
-                    OsTemplateId = defaultTemplate.Id,
-                    ProxmoxVmId = isHyperV ? null : pveVm.VmId,
-                    ExternalVmId = isHyperV ? pveVm.ExternalVmId : null,
-                    Hostname = pveVm.Name,
-                    Status = status,
-                    RootUsername = isHyperV ? "Administrator" : "root",
-                    IsImported = true,
-                    CreatedAt = DateTime.UtcNow,
-                    UpdatedAt = DateTime.UtcNow
-                });
+                    if (existingVmIds.Contains(pveVm.VmId)) continue;
+                    if (!nodesByName.TryGetValue(pveVm.NodeName, out var targetNode)) continue;
 
-                if (isHyperV && pveVm.ExternalVmId != null)
-                    existingExternalIds.Add(pveVm.ExternalVmId);
-                else
+                    var memMb = (int)Math.Max(512, pveVm.MaxMemBytes / (1024 * 1024));
+                    var matchedPlan = plans.FirstOrDefault(p => p.CpuCores >= pveVm.MaxCpu && p.MemoryMb >= memMb)
+                        ?? plans.Last();
+
+                    var status = pveVm.Status.Equals("running", StringComparison.OrdinalIgnoreCase)
+                        ? VmStatus.Running
+                        : VmStatus.Stopped;
+
+                    _db.VirtualMachines.Add(new VirtualMachine
+                    {
+                        UserId = adminUserId,
+                        ProxmoxNodeId = targetNode.Id,
+                        VmPlanId = matchedPlan.Id,
+                        OsTemplateId = defaultTemplate.Id,
+                        ProxmoxVmId = pveVm.VmId,
+                        ExternalVmId = null,
+                        Hostname = pveVm.Name,
+                        Status = status,
+                        RootUsername = "root",
+                        IsImported = true,
+                        CreatedAt = DateTime.UtcNow,
+                        UpdatedAt = DateTime.UtcNow
+                    });
+
                     existingVmIds.Add(pveVm.VmId);
-                imported++;
+                    imported++;
+                }
             }
         }
 
         await _db.SaveChangesAsync(ct);
+        if (imported == 0 && errors.Count > 0 && (nodeId.HasValue || errors.Count == nodes.Count))
+            return ServiceResult<int>.Fail(string.Join(" | ", errors));
+
         return ServiceResult<int>.Ok(imported);
     }
 }

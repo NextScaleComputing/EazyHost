@@ -103,8 +103,10 @@ public class VmController : Controller
 
     private sealed record CachedClusterVmSpecs(List<ProxmoxClusterVmInfo> Items, DateTime SyncedAtUtc);
 
-    private static string ClusterSpecsCacheKey(Guid? clusterId, Guid fallbackNodeId) =>
-        clusterId.HasValue ? $"vm-live-specs:cluster:{clusterId.Value}" : $"vm-live-specs:node:{fallbackNodeId}";
+    private static string ClusterSpecsCacheKey(HypervisorType type, Guid? clusterId, Guid fallbackNodeId) =>
+        type == HypervisorType.HyperV
+            ? $"vm-live-specs:hv-node:{fallbackNodeId}"
+            : (clusterId.HasValue ? $"vm-live-specs:cluster:{clusterId.Value}" : $"vm-live-specs:node:{fallbackNodeId}");
 
     private async Task<(Dictionary<Guid, ProxmoxClusterVmInfo> Specs, DateTime? SyncedAtUtc)> LoadLiveSpecsAsync(
         List<EazyHost.Core.Entities.VirtualMachine> vms, bool forceRefresh)
@@ -113,8 +115,10 @@ public class VmController : Controller
         if (!vms.Any()) return (result, null);
 
         var groups = vms
-            .Where(v => v.ProxmoxNode != null && v.ProxmoxNode.HypervisorType != HypervisorType.ProxmoxBackupServer)
-            .GroupBy(v => ClusterSpecsCacheKey(v.ProxmoxNode.ProxmoxClusterId, v.ProxmoxNodeId))
+            .Where(v => v.ProxmoxNode != null &&
+                        v.ProxmoxNode.HypervisorType != HypervisorType.ProxmoxBackupServer &&
+                        v.ProxmoxNode.HypervisorType != HypervisorType.DockerHost)
+            .GroupBy(v => ClusterSpecsCacheKey(v.ProxmoxNode.HypervisorType, v.ProxmoxNode.ProxmoxClusterId, v.ProxmoxNodeId))
             .ToList();
 
         var fetchTasks = groups.Select(g => FetchClusterGroupSpecsAsync(g.Key, g.First().ProxmoxNode, forceRefresh)).ToList();
@@ -171,10 +175,10 @@ public class VmController : Controller
     {
         var node = await _db.VirtualMachines
             .Where(v => v.Id == vmId)
-            .Select(v => new { v.ProxmoxNodeId, v.ProxmoxNode.ProxmoxClusterId })
+            .Select(v => new { v.ProxmoxNode.HypervisorType, v.ProxmoxNodeId, v.ProxmoxNode.ProxmoxClusterId })
             .FirstOrDefaultAsync();
         if (node != null)
-            _cache.Remove(ClusterSpecsCacheKey(node.ProxmoxClusterId, node.ProxmoxNodeId));
+            _cache.Remove(ClusterSpecsCacheKey(node.HypervisorType, node.ProxmoxClusterId, node.ProxmoxNodeId));
     }
 
     [HttpGet("/Vms/Deploy")]
@@ -784,7 +788,7 @@ public class VmController : Controller
             await _proxmox.UpdateVmConfigAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, parameters);
             if (request.RebootNow && vm.Status == VmStatus.Running)
                 await _proxmox.PowerActionAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value, VmPowerAction.Reboot);
-            _cache.Remove(ClusterSpecsCacheKey(vm.ProxmoxNode.ProxmoxClusterId, vm.ProxmoxNodeId));
+            _cache.Remove(ClusterSpecsCacheKey(vm.ProxmoxNode.HypervisorType, vm.ProxmoxNode.ProxmoxClusterId, vm.ProxmoxNodeId));
 
             TempData["Success"] = request.RebootNow && vm.Status == VmStatus.Running
                 ? "Updated CPU/Memory and sent reboot command to apply changes."
@@ -814,7 +818,7 @@ public class VmController : Controller
         try
         {
             await _proxmox.ResizeDiskByDeltaAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, diskKey.Trim(), addGb);
-            _cache.Remove(ClusterSpecsCacheKey(vm.ProxmoxNode.ProxmoxClusterId, vm.ProxmoxNodeId));
+            _cache.Remove(ClusterSpecsCacheKey(vm.ProxmoxNode.HypervisorType, vm.ProxmoxNode.ProxmoxClusterId, vm.ProxmoxNodeId));
             TempData["Success"] = $"Expanded disk {diskKey} by +{addGb} GB on Proxmox.";
         }
         catch (Exception ex)
@@ -841,7 +845,7 @@ public class VmController : Controller
         try
         {
             var newKey = await _proxmox.AddDiskAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, request);
-            _cache.Remove(ClusterSpecsCacheKey(vm.ProxmoxNode.ProxmoxClusterId, vm.ProxmoxNodeId));
+            _cache.Remove(ClusterSpecsCacheKey(vm.ProxmoxNode.HypervisorType, vm.ProxmoxNode.ProxmoxClusterId, vm.ProxmoxNodeId));
             TempData["Success"] = $"Attached new {request.SizeGb} GB disk ({newKey}) on Proxmox.";
         }
         catch (Exception ex)
@@ -909,7 +913,7 @@ public class VmController : Controller
             await _proxmox.UpdateVmConfigAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, parameters);
             if (request.RebootNow && vm.Status == VmStatus.Running)
                 await _proxmox.PowerActionAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value, VmPowerAction.Reboot);
-            _cache.Remove(ClusterSpecsCacheKey(vm.ProxmoxNode.ProxmoxClusterId, vm.ProxmoxNodeId));
+            _cache.Remove(ClusterSpecsCacheKey(vm.ProxmoxNode.HypervisorType, vm.ProxmoxNode.ProxmoxClusterId, vm.ProxmoxNodeId));
 
             TempData["Success"] = request.RebootNow && vm.Status == VmStatus.Running
                 ? "Updated Boot/Agent/ISO options and sent reboot command."
