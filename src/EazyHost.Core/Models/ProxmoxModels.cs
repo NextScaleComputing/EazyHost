@@ -65,6 +65,7 @@ public class VmDeployRequest
 {
     public int? ClusterId { get; set; }
     public int? ProxmoxNodeId { get; set; }
+    public int? ProjectId { get; set; }
     public int VmPlanId { get; set; }
     public int OsTemplateId { get; set; }
     public string Hostname { get; set; } = string.Empty;

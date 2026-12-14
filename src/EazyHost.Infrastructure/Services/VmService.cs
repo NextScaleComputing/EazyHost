@@ -30,15 +30,24 @@ public class VmService : IVmService
         var vm = await _db.VirtualMachines
             .Include(v => v.ProxmoxNode)
             .Include(v => v.Shares)
+            .Include(v => v.Project).ThenInclude(p => p!.Members)
             .FirstOrDefaultAsync(v => v.Id == vmId, ct);
 
         if (vm == null) return (null, false, null);
         if (isAdmin || vm.UserId == userId) return (vm, true, null);
 
-        var share = vm.Shares.FirstOrDefault(s => s.SharedWithUserId == userId);
-        if (share != null) return (vm, false, share.Permission);
+        var projectMember = vm.Project?.Members.FirstOrDefault(m => m.UserId == userId);
+        if (projectMember != null && projectMember.Role is ProjectRole.Owner or ProjectRole.Admin)
+            return (vm, true, null);
 
-        return (null, false, null);
+        VmSharePermission? effective = vm.Shares.FirstOrDefault(s => s.SharedWithUserId == userId)?.Permission;
+        if (projectMember != null)
+        {
+            var projPerm = projectMember.Role == ProjectRole.Operator ? VmSharePermission.Operator : VmSharePermission.Viewer;
+            effective = effective.HasValue ? (VmSharePermission)Math.Max((int)effective.Value, (int)projPerm) : projPerm;
+        }
+
+        return effective.HasValue ? (vm, false, effective) : (null, false, null);
     }
 
     public async Task<ServiceResult<VirtualMachine>> DeployVmAsync(string userId, VmDeployRequest request, CancellationToken ct = default)
@@ -81,6 +90,7 @@ public class VmService : IVmService
         var vm = new VirtualMachine
         {
             UserId = userId,
+            ProjectId = request.ProjectId,
             ProxmoxNodeId = node.Id,
             VmPlanId = plan.Id,
             OsTemplateId = template.Id,
@@ -166,8 +176,8 @@ public class VmService : IVmService
 
     public async Task<ServiceResult> DeleteVmAsync(string userId, int vmId, bool isAdmin = false, CancellationToken ct = default)
     {
-        var vm = await _db.VirtualMachines.FirstOrDefaultAsync(v => v.Id == vmId && (isAdmin || v.UserId == userId), ct);
-        if (vm == null) return ServiceResult.Fail("Only the VM owner or an administrator can destroy this VM.");
+        var (vm, isOwner, _) = await ResolveAccessAsync(userId, vmId, isAdmin, ct);
+        if (vm == null || !isOwner) return ServiceResult.Fail("Only the VM owner, a Project Admin/Owner, or an administrator can destroy this VM.");
 
         vm.Status = VmStatus.Deleting;
         vm.UpdatedAt = DateTime.UtcNow;

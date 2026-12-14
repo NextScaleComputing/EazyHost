@@ -23,6 +23,8 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<StorageNas> StorageNasAppliances => Set<StorageNas>();
     public DbSet<ClusterStorageLink> ClusterStorageLinks => Set<ClusterStorageLink>();
+    public DbSet<Project> Projects => Set<Project>();
+    public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -133,6 +135,11 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
                 .HasForeignKey(vm => vm.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            e.HasOne(vm => vm.Project)
+                .WithMany(p => p.VirtualMachines)
+                .HasForeignKey(vm => vm.ProjectId)
+                .OnDelete(DeleteBehavior.SetNull);
+
             e.HasOne(vm => vm.ProxmoxNode)
                 .WithMany(n => n.VirtualMachines)
                 .HasForeignKey(vm => vm.ProxmoxNodeId)
@@ -239,6 +246,37 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
             e.HasOne(l => l.ProxmoxCluster)
                 .WithMany(c => c.StorageLinks)
                 .HasForeignKey(l => l.ProxmoxClusterId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<Project>(e =>
+        {
+            e.ToTable("Projects");
+            e.Property(p => p.Name).HasMaxLength(120).IsRequired();
+            e.Property(p => p.Slug).HasMaxLength(120).IsRequired();
+            e.HasIndex(p => p.Slug).IsUnique();
+            e.Property(p => p.Code).HasMaxLength(24);
+            e.Property(p => p.Description).HasMaxLength(500);
+
+            e.HasOne(p => p.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(p => p.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<ProjectMember>(e =>
+        {
+            e.ToTable("ProjectMembers");
+            e.HasIndex(m => new { m.ProjectId, m.UserId }).IsUnique();
+
+            e.HasOne(m => m.Project)
+                .WithMany(p => p.Members)
+                .HasForeignKey(m => m.ProjectId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            e.HasOne(m => m.User)
+                .WithMany()
+                .HasForeignKey(m => m.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

@@ -9,6 +9,7 @@ public class VmListViewModel
     public List<VirtualMachine> OwnedVms { get; set; } = new();
     public List<VirtualMachineShare> SharedWithMe { get; set; } = new();
     public List<ProxmoxCluster> Clusters { get; set; } = new();
+    public List<Project> Projects { get; set; } = new();
 }
 
 public class WalletViewModel
@@ -24,6 +25,7 @@ public class VmDeployViewModel
     public int ClusterId { get; set; }
 
     public int? ProxmoxNodeId { get; set; }
+    public int? ProjectId { get; set; }
 
     [Required]
     public int VmPlanId { get; set; }
@@ -43,6 +45,7 @@ public class VmDeployViewModel
 
     public decimal UserBalance { get; set; }
     public List<ProxmoxCluster> Clusters { get; set; } = new();
+    public List<Project> Projects { get; set; } = new();
     public List<VmPlan> Plans { get; set; } = new();
     public List<OsTemplate> Templates { get; set; } = new();
 }
@@ -52,6 +55,8 @@ public class VmDetailsViewModel
     public VirtualMachine Vm { get; set; } = null!;
     public bool IsOwnerOrAdmin { get; set; }
     public VmSharePermission? MySharePermission { get; set; }
+    public ProjectRole? MyProjectRole { get; set; }
+    public List<Project> AssignableProjects { get; set; } = new();
     public List<VirtualMachineShare> Shares { get; set; } = new();
     public List<OsTemplate> Templates { get; set; } = new();
     public List<ProvisioningJob> RecentJobs { get; set; } = new();

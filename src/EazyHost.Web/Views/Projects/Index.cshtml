@@ -1,0 +1,164 @@
+@model List<EazyHost.Web.Models.ProjectListItemViewModel>
+@using EazyHost.Core.Enums
+@{
+    ViewData["Title"] = "Projects";
+    string RoleBadge(ProjectRole? role) => role switch
+    {
+        ProjectRole.Owner => "bg-blue-50 text-blue-700 border-blue-200",
+        ProjectRole.Admin => "bg-sky-50 text-sky-700 border-sky-200",
+        ProjectRole.Operator => "bg-emerald-50 text-emerald-700 border-emerald-200",
+        ProjectRole.Viewer => "bg-slate-100 text-slate-600 border-slate-200",
+        _ => "bg-blue-50 text-blue-700 border-blue-200"
+    };
+}
+
+<div class="w-full px-5 sm:px-7 py-6 space-y-6"
+     x-data="{ drawerOpen: false }"
+     @@keydown.escape.window="drawerOpen = false">
+    <!-- Page Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                </svg>
+            </div>
+            <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Projects</h1>
+        </div>
+        <button type="button" @@click="drawerOpen = true"
+                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer self-start sm:self-auto">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+            Create Project
+        </button>
+    </div>
+
+    <!-- Unified Projects Table -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 class="text-base font-semibold text-slate-900">Your projects <span class="text-slate-400 font-normal tabular-nums">(@Model.Count)</span></h2>
+            <div class="relative w-full sm:w-72">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+                <input id="project-search" type="search" placeholder="Search project name, code..."
+                       class="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+            </div>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left">Project</th>
+                        <th class="px-5 py-3 text-left">Your Role</th>
+                        <th class="px-5 py-3 text-center">Virtual Machines</th>
+                        <th class="px-5 py-3 text-center">Members</th>
+                        <th class="px-5 py-3 text-left">Created</th>
+                        <th class="px-5 py-3 text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (!Model.Any())
+                    {
+                        <tr>
+                            <td colspan="6" class="px-5 py-12 text-center">
+                                <img src="~/images/empty-cluster.jpg" alt="No projects yet" class="w-44 h-32 object-contain mx-auto mb-3" />
+                                <div class="text-base font-semibold text-slate-800">No projects yet</div>
+                                <p class="text-sm text-slate-500 mt-1">Create a project to organize virtual machines and collaborate with team members.</p>
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var item in Model)
+                    {
+                        var p = item.Project;
+                        var searchText = $"{p.Name} {p.Code} {p.Slug} {p.Description}".ToLowerInvariant();
+                        <tr class="project-row hover:bg-slate-50/80 transition-colors duration-150" data-search="@searchText">
+                            <td class="px-5 py-3.5">
+                                <div class="flex items-center gap-3">
+                                    <span class="w-9 h-9 rounded-lg bg-blue-50 border border-blue-200/80 text-blue-600 inline-flex items-center justify-center shrink-0">
+                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" /></svg>
+                                    </span>
+                                    <div class="min-w-0">
+                                        <div class="flex items-center gap-2">
+                                            <a href="/Projects/@p.Id" class="font-semibold text-slate-900 hover:text-blue-600 hover:underline cursor-pointer">@p.Name</a>
+                                            @if (!string.IsNullOrWhiteSpace(p.Code))
+                                            {
+                                                <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-mono text-xs font-semibold">@p.Code</span>
+                                            }
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(p.Description))
+                                        {
+                                            <div class="text-[13px] text-slate-500 truncate max-w-md">@p.Description</div>
+                                        }
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @RoleBadge(item.MyRole)">
+                                    @(item.MyRole?.ToString() ?? "System Admin")
+                                </span>
+                            </td>
+                            <td class="px-5 py-3.5 text-center tabular-nums whitespace-nowrap">
+                                <span class="font-semibold text-slate-900">@item.VmCount</span>
+                                <span class="text-[13px] text-emerald-600 ml-1">(@item.RunningVmCount on)</span>
+                            </td>
+                            <td class="px-5 py-3.5 text-center font-semibold text-slate-700 tabular-nums whitespace-nowrap">@item.MemberCount</td>
+                            <td class="px-5 py-3.5 font-mono text-[13px] text-slate-500 tabular-nums whitespace-nowrap">@p.CreatedAt.ToString("yyyy-MM-dd")</td>
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                <a href="/Projects/@p.Id"
+                                   class="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition-colors cursor-pointer">
+                                    Open
+                                </a>
+                            </td>
+                        </tr>
+                    }
+                    <tr id="project-empty-filter" class="hidden">
+                        <td colspan="6" class="px-5 py-10 text-center text-sm text-slate-500">No projects match your search.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Create Project Slide-Over Drawer -->
+    <div x-show="drawerOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="create-project-title">
+        <div x-show="drawerOpen" x-transition.opacity @@click="drawerOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+            <div x-show="drawerOpen" x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+                 class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 id="create-project-title" class="text-base font-bold text-slate-900">Create Project</h2>
+                    <button type="button" @@click="drawerOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                </div>
+
+                <form action="/Projects/Create" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+                    @Html.AntiForgeryToken()
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Project name</label>
+                        <input name="name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="ERP Production" />
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Short code / tag <span class="text-slate-400 font-normal">(optional)</span></label>
+                        <input name="code" maxlength="24" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono uppercase focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="ERP" />
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Description</label>
+                        <textarea name="description" rows="3" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Purpose, environment, or team owning these VMs"></textarea>
+                    </div>
+                    <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                        <button type="button" @@click="drawerOpen = false" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Create Project</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    window.eazyFilterTable('project-search', '.project-row', 'project-empty-filter');
+});
+</script>
+}

@@ -8,6 +8,9 @@ public class VirtualMachine
     public string UserId { get; set; } = string.Empty;
     public ApplicationUser User { get; set; } = null!;
 
+    public int? ProjectId { get; set; }
+    public Project? Project { get; set; }
+
     public int ProxmoxNodeId { get; set; }
     public ProxmoxNode ProxmoxNode { get; set; } = null!;
 

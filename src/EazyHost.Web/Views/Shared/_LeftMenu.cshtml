@@ -17,6 +17,7 @@
         ? "text-blue-600"
         : "text-slate-400 group-hover:text-slate-600";
 
+    var projectsActive = IsActive("Projects");
     var vmIndexActive = IsActive("Vm", "Index", "Details");
     var vmDeployActive = IsActive("Vm", "Deploy");
     var overviewActive = IsActive("Admin", "Index");
@@ -46,6 +47,15 @@
         <!-- Compute -->
         <div class="space-y-1">
             <div x-show="!sidebarCollapsed" class="px-3 pb-1.5 text-[13px] font-semibold text-slate-400 truncate">Compute</div>
+
+            <a href="/Projects" title="Projects"
+               :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : 'px-3'"
+               class="group flex items-center gap-3 py-2.5 rounded-xl text-[15px] transition-colors duration-150 cursor-pointer @ItemClass(projectsActive)">
+                <svg class="w-5 h-5 shrink-0 @IconClass(projectsActive)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                </svg>
+                <span x-show="!sidebarCollapsed" class="truncate">Projects</span>
+            </a>
 
             <a href="/Vms" title="Virtual Machines"
                :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : 'px-3'"

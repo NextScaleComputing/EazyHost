@@ -342,6 +342,83 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.ToTable("OsTemplates");
                 });
 
+            modelBuilder.Entity("EazyHost.Core.Entities.Project", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .HasMaxLength(24)
+                        .HasColumnType("varchar(24)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("CreatedByUserId")
+                        .IsRequired()
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.ToTable("Projects", (string)null);
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.ProjectMember", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("JoinedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Role")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("varchar(255)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("ProjectId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("ProjectMembers", (string)null);
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.ProvisioningJob", b =>
                 {
                     b.Property<int>("Id")
@@ -603,6 +680,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Property<int>("OsTemplateId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("ProjectId")
+                        .HasColumnType("int");
+
                     b.Property<int>("ProxmoxNodeId")
                         .HasColumnType("int");
 
@@ -633,6 +713,8 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("OsTemplateId");
+
+                    b.HasIndex("ProjectId");
 
                     b.HasIndex("ProxmoxNodeId");
 
@@ -997,6 +1079,36 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Navigation("ProxmoxCluster");
                 });
 
+            modelBuilder.Entity("EazyHost.Core.Entities.Project", b =>
+                {
+                    b.HasOne("EazyHost.Core.Entities.ApplicationUser", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CreatedByUser");
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.ProjectMember", b =>
+                {
+                    b.HasOne("EazyHost.Core.Entities.Project", "Project")
+                        .WithMany("Members")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EazyHost.Core.Entities.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.ProvisioningJob", b =>
                 {
                     b.HasOne("EazyHost.Core.Entities.VirtualMachine", "VirtualMachine")
@@ -1026,6 +1138,11 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("EazyHost.Core.Entities.Project", "Project")
+                        .WithMany("VirtualMachines")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("EazyHost.Core.Entities.ProxmoxNode", "ProxmoxNode")
                         .WithMany("VirtualMachines")
                         .HasForeignKey("ProxmoxNodeId")
@@ -1045,6 +1162,8 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("OsTemplate");
+
+                    b.Navigation("Project");
 
                     b.Navigation("ProxmoxNode");
 
@@ -1141,6 +1260,13 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Navigation("VirtualMachines");
 
                     b.Navigation("WalletTransactions");
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.Project", b =>
+                {
+                    b.Navigation("Members");
+
+                    b.Navigation("VirtualMachines");
                 });
 
             modelBuilder.Entity("EazyHost.Core.Entities.ProxmoxCluster", b =>

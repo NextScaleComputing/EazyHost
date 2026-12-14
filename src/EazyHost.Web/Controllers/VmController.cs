@@ -41,11 +41,15 @@ public class VmController : Controller
             .Include(v => v.VmPlan)
             .Include(v => v.OsTemplate)
             .Include(v => v.AssignedIp)
+            .Include(v => v.Project).ThenInclude(p => p!.Members)
             .Include(v => v.ProxmoxNode).ThenInclude(n => n.ProxmoxCluster)
             .Include(v => v.Shares)
-            .Where(v => (IsAdmin || v.UserId == UserId) && v.Status != VmStatus.Deleted)
+            .Where(v => v.Status != VmStatus.Deleted &&
+                        (IsAdmin || v.UserId == UserId || (v.ProjectId != null && v.Project!.Members.Any(m => m.UserId == UserId))))
             .OrderByDescending(v => v.CreatedAt)
             .ToListAsync();
+
+        var ownedIds = ownedVms.Select(v => v.Id).ToHashSet();
 
         var sharedWithMe = IsAdmin
             ? new List<EazyHost.Core.Entities.VirtualMachineShare>()
@@ -54,8 +58,9 @@ public class VmController : Controller
                 .Include(s => s.VirtualMachine).ThenInclude(v => v.VmPlan)
                 .Include(s => s.VirtualMachine).ThenInclude(v => v.OsTemplate)
                 .Include(s => s.VirtualMachine).ThenInclude(v => v.AssignedIp)
+                .Include(s => s.VirtualMachine).ThenInclude(v => v.Project)
                 .Include(s => s.VirtualMachine).ThenInclude(v => v.ProxmoxNode).ThenInclude(n => n.ProxmoxCluster)
-                .Where(s => s.SharedWithUserId == UserId && s.VirtualMachine.Status != VmStatus.Deleted)
+                .Where(s => s.SharedWithUserId == UserId && s.VirtualMachine.Status != VmStatus.Deleted && !ownedIds.Contains(s.VirtualMachineId))
                 .OrderByDescending(s => s.SharedAt)
                 .ToListAsync();
 
@@ -64,17 +69,23 @@ public class VmController : Controller
             .OrderBy(c => c.Id)
             .ToListAsync();
 
+        var projects = await _db.Projects
+            .Where(p => p.IsActive && (IsAdmin || p.Members.Any(m => m.UserId == UserId)))
+            .OrderBy(p => p.Name)
+            .ToListAsync();
+
         return View(new VmListViewModel
         {
             OwnedVms = ownedVms,
             SharedWithMe = sharedWithMe,
-            Clusters = clusters
+            Clusters = clusters,
+            Projects = projects
         });
     }
 
     [HttpGet("/Vms/Deploy")]
     [HttpGet("/Vm/Deploy")]
-    public async Task<IActionResult> Deploy(int? planId = null, int? clusterId = null)
+    public async Task<IActionResult> Deploy(int? planId = null, int? clusterId = null, int? projectId = null)
     {
         var clusters = await _db.ProxmoxClusters
             .Include(c => c.Nodes.Where(n => n.IsActive))
@@ -85,15 +96,18 @@ public class VmController : Controller
         var selectedClusterId = clusterId ?? clusters.FirstOrDefault()?.Id ?? 0;
         var plans = await _db.VmPlans.Where(p => p.IsActive).OrderBy(p => p.SortOrder).ToListAsync();
         var templates = await _db.OsTemplates.Where(t => t.IsActive).OrderBy(t => t.SortOrder).ToListAsync();
+        var writableProjects = await GetWritableProjectsAsync();
 
         var model = new VmDeployViewModel
         {
             ClusterId = selectedClusterId,
+            ProjectId = projectId.HasValue && writableProjects.Any(p => p.Id == projectId.Value) ? projectId : null,
             VmPlanId = planId ?? plans.FirstOrDefault(p => p.IsPopular)?.Id ?? plans.FirstOrDefault()?.Id ?? 0,
             OsTemplateId = templates.FirstOrDefault(t => t.ProxmoxClusterId == selectedClusterId)?.Id ?? templates.FirstOrDefault()?.Id ?? 0,
             Hostname = $"vm-{Random.Shared.Next(1000, 9999)}.eazyhost.local",
             UserBalance = await _wallet.GetBalanceAsync(UserId),
             Clusters = clusters,
+            Projects = writableProjects,
             Plans = plans,
             Templates = templates
         };
@@ -118,10 +132,25 @@ public class VmController : Controller
             return View(model);
         }
 
+        int? validatedProjectId = null;
+        if (model.ProjectId.HasValue)
+        {
+            var canDeployInProject = IsAdmin || await _db.ProjectMembers.AnyAsync(m =>
+                m.ProjectId == model.ProjectId.Value && m.UserId == UserId && m.Role >= ProjectRole.Operator);
+            if (!canDeployInProject)
+            {
+                ModelState.AddModelError(string.Empty, "You need Operator, Admin, or Owner permission to deploy into that project.");
+                await PopulateDeployListsAsync(model);
+                return View(model);
+            }
+            validatedProjectId = model.ProjectId;
+        }
+
         var result = await _vmService.DeployVmAsync(UserId, new VmDeployRequest
         {
             ClusterId = model.ClusterId,
             ProxmoxNodeId = model.ProxmoxNodeId,
+            ProjectId = validatedProjectId,
             VmPlanId = model.VmPlanId,
             OsTemplateId = model.OsTemplateId,
             Hostname = model.Hostname,
@@ -149,8 +178,15 @@ public class VmController : Controller
             .ToListAsync();
         model.Plans = await _db.VmPlans.Where(p => p.IsActive).OrderBy(p => p.SortOrder).ToListAsync();
         model.Templates = await _db.OsTemplates.Where(t => t.IsActive).OrderBy(t => t.SortOrder).ToListAsync();
+        model.Projects = await GetWritableProjectsAsync();
         model.UserBalance = await _wallet.GetBalanceAsync(UserId);
     }
+
+    private Task<List<EazyHost.Core.Entities.Project>> GetWritableProjectsAsync() =>
+        _db.Projects
+            .Where(p => p.IsActive && (IsAdmin || p.Members.Any(m => m.UserId == UserId && m.Role >= ProjectRole.Operator)))
+            .OrderBy(p => p.Name)
+            .ToListAsync();
 
     [HttpGet("/Vms/{id:int}")]
     [HttpGet("/Vm/Details/{id:int}")]
@@ -161,20 +197,34 @@ public class VmController : Controller
             .Include(v => v.VmPlan)
             .Include(v => v.OsTemplate)
             .Include(v => v.AssignedIp)
+            .Include(v => v.Project).ThenInclude(p => p!.Members)
             .Include(v => v.ProxmoxNode).ThenInclude(n => n.ProxmoxCluster)
             .Include(v => v.Shares).ThenInclude(s => s.SharedWithUser)
-            .FirstOrDefaultAsync(v => v.Id == id && (IsAdmin || v.UserId == UserId || v.Shares.Any(s => s.SharedWithUserId == UserId)));
+            .FirstOrDefaultAsync(v => v.Id == id && (
+                IsAdmin || v.UserId == UserId ||
+                v.Shares.Any(s => s.SharedWithUserId == UserId) ||
+                (v.ProjectId != null && v.Project!.Members.Any(m => m.UserId == UserId))));
 
         if (vm == null) return NotFound();
 
-        var isOwnerOrAdmin = IsAdmin || vm.UserId == UserId;
+        var myProjectRole = vm.Project?.Members.FirstOrDefault(m => m.UserId == UserId)?.Role;
+        var isOwnerOrAdmin = IsAdmin || vm.UserId == UserId || myProjectRole is ProjectRole.Owner or ProjectRole.Admin;
         var myShare = vm.Shares.FirstOrDefault(s => s.SharedWithUserId == UserId);
+
+        var assignableProjects = isOwnerOrAdmin
+            ? await _db.Projects
+                .Where(p => p.IsActive && (IsAdmin || p.Members.Any(m => m.UserId == UserId && m.Role >= ProjectRole.Admin)))
+                .OrderBy(p => p.Name)
+                .ToListAsync()
+            : new List<EazyHost.Core.Entities.Project>();
 
         var model = new VmDetailsViewModel
         {
             Vm = vm,
             IsOwnerOrAdmin = isOwnerOrAdmin,
             MySharePermission = myShare?.Permission,
+            MyProjectRole = myProjectRole,
+            AssignableProjects = assignableProjects,
             Shares = vm.Shares.OrderBy(s => s.SharedAt).ToList(),
             Templates = await _db.OsTemplates
                 .Where(t => t.IsActive && t.ProxmoxClusterId == vm.ProxmoxNode.ProxmoxClusterId)
@@ -187,13 +237,52 @@ public class VmController : Controller
                 .ToListAsync()
         };
 
-        ViewData["Breadcrumbs"] = new List<BreadcrumbItem>
-        {
-            new("Virtual Machines", "/Vms"),
-            new(vm.Hostname)
-        };
+        ViewData["Breadcrumbs"] = vm.Project != null
+            ? new List<BreadcrumbItem>
+            {
+                new("Projects", "/Projects"),
+                new(vm.Project.Name, $"/Projects/{vm.Project.Id}"),
+                new(vm.Hostname)
+            }
+            : new List<BreadcrumbItem>
+            {
+                new("Virtual Machines", "/Vms"),
+                new(vm.Hostname)
+            };
 
         return View(model);
+    }
+
+    [HttpPost("/Vms/SetProject")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SetProject(int id, int? projectId)
+    {
+        var vm = await _db.VirtualMachines
+            .Include(v => v.Project).ThenInclude(p => p!.Members)
+            .FirstOrDefaultAsync(v => v.Id == id);
+        if (vm == null) return NotFound();
+
+        var curRole = vm.Project?.Members.FirstOrDefault(m => m.UserId == UserId)?.Role;
+        if (!IsAdmin && vm.UserId != UserId && curRole is not (ProjectRole.Owner or ProjectRole.Admin))
+            return Forbid();
+
+        if (projectId.HasValue)
+        {
+            var canAssignTarget = IsAdmin || await _db.ProjectMembers.AnyAsync(m =>
+                m.ProjectId == projectId.Value && m.UserId == UserId && m.Role >= ProjectRole.Admin);
+            if (!canAssignTarget)
+            {
+                TempData["Error"] = "You need Project Admin or Owner role on the target project.";
+                return RedirectToAction(nameof(Details), new { id });
+            }
+        }
+
+        vm.ProjectId = projectId;
+        vm.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        TempData["Success"] = projectId.HasValue ? "Updated VM project tag." : "Removed VM from project.";
+        return RedirectToAction(nameof(Details), new { id });
     }
 
     [HttpPost("/Vms/Rename")]
@@ -255,7 +344,11 @@ public class VmController : Controller
             .Include(v => v.ProxmoxNode)
             .Include(v => v.AssignedIp)
             .Include(v => v.Shares)
-            .FirstOrDefaultAsync(v => v.Id == id && (IsAdmin || v.UserId == UserId || v.Shares.Any(s => s.SharedWithUserId == UserId)));
+            .Include(v => v.Project).ThenInclude(p => p!.Members)
+            .FirstOrDefaultAsync(v => v.Id == id && (
+                IsAdmin || v.UserId == UserId ||
+                v.Shares.Any(s => s.SharedWithUserId == UserId) ||
+                (v.ProjectId != null && v.Project!.Members.Any(m => m.UserId == UserId))));
 
         if (vm == null) return NotFound();
 
@@ -297,7 +390,10 @@ public class VmController : Controller
             .Include(v => v.ProxmoxNode)
             .Include(v => v.AssignedIp)
             .Include(v => v.Shares)
-            .FirstOrDefaultAsync(v => v.Id == id && (IsAdmin || v.UserId == UserId || v.Shares.Any(s => s.SharedWithUserId == UserId && s.Permission != VmSharePermission.Viewer)));
+            .FirstOrDefaultAsync(v => v.Id == id && (
+                IsAdmin || v.UserId == UserId ||
+                v.Shares.Any(s => s.SharedWithUserId == UserId && s.Permission != VmSharePermission.Viewer) ||
+                (v.ProjectId != null && v.Project!.Members.Any(m => m.UserId == UserId && m.Role >= ProjectRole.Operator))));
 
         if (vm == null) return NotFound();
 
@@ -377,7 +473,10 @@ public class VmController : Controller
             .Include(v => v.ProxmoxNode)
             .Include(v => v.AssignedIp)
             .Include(v => v.Shares)
-            .FirstOrDefaultAsync(v => v.Id == id && (IsAdmin || v.UserId == UserId || v.Shares.Any(s => s.SharedWithUserId == UserId && s.Permission != VmSharePermission.Viewer)));
+            .FirstOrDefaultAsync(v => v.Id == id && (
+                IsAdmin || v.UserId == UserId ||
+                v.Shares.Any(s => s.SharedWithUserId == UserId && s.Permission != VmSharePermission.Viewer) ||
+                (v.ProjectId != null && v.Project!.Members.Any(m => m.UserId == UserId && m.Role >= ProjectRole.Operator))));
 
         if (vm == null || vm.ProxmoxVmId == null)
         {
@@ -411,7 +510,10 @@ public class VmController : Controller
         var vm = await _db.VirtualMachines
             .Include(v => v.ProxmoxNode)
             .Include(v => v.Shares)
-            .FirstOrDefaultAsync(v => v.Id == id && (IsAdmin || v.UserId == UserId || v.Shares.Any(s => s.SharedWithUserId == UserId && s.Permission != VmSharePermission.Viewer)));
+            .FirstOrDefaultAsync(v => v.Id == id && (
+                IsAdmin || v.UserId == UserId ||
+                v.Shares.Any(s => s.SharedWithUserId == UserId && s.Permission != VmSharePermission.Viewer) ||
+                (v.ProjectId != null && v.Project!.Members.Any(m => m.UserId == UserId && m.Role >= ProjectRole.Operator))));
 
         if (vm == null || vm.ProxmoxVmId == null)
         {

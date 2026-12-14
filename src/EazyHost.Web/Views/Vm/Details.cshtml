@@ -2,8 +2,8 @@
 @using EazyHost.Core.Enums
 @{
     var vm = Model.Vm;
-    var canPower = Model.IsOwnerOrAdmin || Model.MySharePermission is VmSharePermission.Operator or VmSharePermission.CoAdmin;
-    var canRebuild = Model.IsOwnerOrAdmin || Model.MySharePermission == VmSharePermission.CoAdmin;
+    var canPower = Model.IsOwnerOrAdmin || Model.MySharePermission is VmSharePermission.Operator or VmSharePermission.CoAdmin || Model.MyProjectRole >= ProjectRole.Operator;
+    var canRebuild = Model.IsOwnerOrAdmin || Model.MySharePermission == VmSharePermission.CoAdmin || Model.MyProjectRole >= ProjectRole.Admin;
     var isHyperV = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV;
     var isProvisioned = isHyperV ? !string.IsNullOrWhiteSpace(vm.ExternalVmId) : vm.ProxmoxVmId.HasValue;
     ViewData["Title"] = vm.Hostname;
@@ -53,6 +53,26 @@
                     <span>Host: <a href="@(vm.ProxmoxNode.ProxmoxCluster != null ? $"/Clusters/{vm.ProxmoxNode.ProxmoxCluster.Id}/Nodes/{vm.ProxmoxNodeId}" : $"/Nodes/{vm.ProxmoxNodeId}")" class="font-mono font-semibold text-blue-600 hover:underline">@vm.ProxmoxNode.NodeName</a></span>
                     <span class="text-slate-300">|</span>
                     <span>Profile: <strong class="text-slate-900 font-semibold">@vm.VmPlan.Name</strong></span>
+                    <span class="text-slate-300">|</span>
+                    @if (Model.IsOwnerOrAdmin && Model.AssignableProjects.Any())
+                    {
+                        <form action="/Vms/SetProject" method="post" class="inline-flex items-center gap-1.5">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@vm.Id" />
+                            <span>Project:</span>
+                            <select name="projectId" onchange="this.form.submit()" class="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-sm font-semibold text-blue-700 cursor-pointer">
+                                <option value="">Unassigned</option>
+                                @foreach (var proj in Model.AssignableProjects)
+                                {
+                                    <option value="@proj.Id" selected="@(vm.ProjectId == proj.Id)">@proj.Name</option>
+                                }
+                            </select>
+                        </form>
+                    }
+                    else if (vm.Project != null)
+                    {
+                        <span>Project: <a href="/Projects/@vm.Project.Id" class="font-semibold text-blue-600 hover:underline">@vm.Project.Name</a></span>
+                    }
                 </div>
             </div>
         </div>
