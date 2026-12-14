@@ -9,6 +9,7 @@ public static class UiIconHelper
     {
         HypervisorType.HyperV => new HtmlString(HyperVSvg(sizeClass)),
         HypervisorType.ProxmoxBackupServer => new HtmlString(PbsSvg(sizeClass)),
+        HypervisorType.DockerHost => new HtmlString(DockerSvg(sizeClass)),
         _ => new HtmlString(ProxmoxSvg(sizeClass))
     };
 
@@ -18,6 +19,7 @@ public static class UiIconHelper
         {
             HypervisorType.HyperV => ("bg-sky-50 text-sky-700 border-sky-200", HyperVSvg("w-3.5 h-3.5"), "Hyper-V"),
             HypervisorType.ProxmoxBackupServer => ("bg-emerald-50 text-emerald-700 border-emerald-200", PbsSvg("w-3.5 h-3.5"), "Proxmox PBS"),
+            HypervisorType.DockerHost => ("bg-blue-50 text-blue-700 border-blue-200", DockerSvg("w-3.5 h-3.5"), "Docker Host"),
             _ => ("bg-orange-50 text-orange-700 border-orange-200", ProxmoxSvg("w-3.5 h-3.5"), "Proxmox VE")
         };
         return new HtmlString($"<span class=\"inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border {cls}\">{icon}<span>{label}</span></span>");
@@ -174,4 +176,7 @@ public static class UiIconHelper
             <polyline points=""7 10 10 12 7 14"" />
             <line x1=""12"" y1=""14"" x2=""16"" y2=""14"" />
         </svg>";
+
+    private static string DockerSvg(string size) =>
+        $@"<svg class=""{size} shrink-0 text-blue-600"" viewBox=""0 0 24 24"" fill=""none"" stroke=""currentColor"" stroke-width=""2"" stroke-linecap=""round"" stroke-linejoin=""round"" aria-hidden=""true""><rect x=""3"" y=""11"" width=""4"" height=""4"" rx=""0.5"" /><rect x=""9"" y=""11"" width=""4"" height=""4"" rx=""0.5"" /><rect x=""15"" y=""11"" width=""4"" height=""4"" rx=""0.5"" /><rect x=""9"" y=""5"" width=""4"" height=""4"" rx=""0.5"" /><path d=""M2 15.5c.8 2.8 3.6 4.5 8 4.5 5.8 0 9.8-2.6 11.4-6.5.3-.7.6-1.2.6-1.5H2"" /></svg>";
 }

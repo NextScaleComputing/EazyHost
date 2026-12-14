@@ -1,0 +1,335 @@
+@model EazyHost.Web.Models.AdminNodeDetailsViewModel
+@{
+    var node = Model.Node;
+    var dk = Model.Docker!;
+    string FmtSize(long bytes)
+    {
+        if (bytes <= 0) return "0 MB";
+        const double gb = 1024.0 * 1024 * 1024;
+        const double mb = 1024.0 * 1024;
+        return bytes >= gb ? $"{bytes / gb:F2} GB" : $"{bytes / mb:F1} MB";
+    }
+    var totalImageBytes = dk.Images.Sum(i => i.SizeBytes);
+}
+
+<!-- Docker Host KPI Cards -->
+<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+    <div class="bg-white rounded-xl border border-slate-200 p-5">
+        <div class="flex items-center justify-between text-sm font-semibold text-slate-600">
+            <span>Containers</span>
+            <span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[13px] tabular-nums">@dk.ContainersRunning running</span>
+        </div>
+        <div class="text-2xl font-bold text-slate-900 mt-2 tabular-nums">@dk.Containers.Count</div>
+        <div class="text-[13px] text-slate-500 mt-1 tabular-nums">@dk.ContainersStopped stopped &middot; @dk.ContainersPaused paused</div>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 p-5">
+        <div class="text-sm font-semibold text-slate-600">Host Compute</div>
+        <div class="text-2xl font-bold text-slate-900 mt-2 tabular-nums">@dk.CpuCores <span class="text-base font-semibold text-slate-500">vCPU</span></div>
+        <div class="text-[13px] text-slate-500 mt-1 font-mono tabular-nums">@FmtSize(dk.MemoryTotalBytes) RAM &middot; @dk.Architecture</div>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 p-5">
+        <div class="text-sm font-semibold text-slate-600">Images &amp; Stacks</div>
+        <div class="text-2xl font-bold text-slate-900 mt-2 tabular-nums">@dk.Images.Count <span class="text-base font-semibold text-slate-500">images</span></div>
+        <div class="text-[13px] text-slate-500 mt-1 tabular-nums">@FmtSize(totalImageBytes) &middot; @dk.Stacks.Count stack(s)</div>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 p-5">
+        <div class="flex items-center justify-between text-sm font-semibold text-slate-600">
+            <span>Docker Engine</span>
+            <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[12px] font-semibold">
+                @(dk.IsPortainer ? $"Portainer #{dk.PortainerEndpointId}" : "Direct API")
+            </span>
+        </div>
+        <div class="text-xl font-bold font-mono text-slate-900 mt-2 truncate">v@dk.DockerVersion</div>
+        <div class="text-[13px] text-slate-500 mt-1 truncate" title="@dk.OperatingSystem · @dk.KernelVersion">@dk.OperatingSystem</div>
+    </div>
+</div>
+
+<!-- Tabbed Containers / Stacks / Images -->
+<div class="bg-white rounded-xl border border-slate-200 overflow-hidden"
+     x-data="{
+         tab: 'containers',
+         search: '',
+         logsOpen: false,
+         logsLoading: false,
+         logsError: '',
+         logsText: '',
+         logsContainerId: '',
+         logsContainerName: '',
+         logsTail: 200,
+         async openLogs(cid, cname) {
+             this.logsContainerId = cid;
+             this.logsContainerName = cname;
+             this.logsOpen = true;
+             await this.loadLogs();
+         },
+         async loadLogs() {
+             this.logsLoading = true;
+             this.logsError = '';
+             try {
+                 const res = await fetch(`/Nodes/@node.Id/Docker/ContainerLogs?containerId=${encodeURIComponent(this.logsContainerId)}&tail=${this.logsTail}`);
+                 const data = await res.json();
+                 if (!res.ok) throw new Error(data.error || 'Failed to read container logs.');
+                 this.logsText = data.logs || '(No log output)';
+             } catch (e) {
+                 this.logsError = e.message || 'Unable to load container logs.';
+             } finally {
+                 this.logsLoading = false;
+             }
+         }
+     }"
+     @@keydown.escape.window="logsOpen = false">
+
+    <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div class="inline-flex items-center rounded-xl bg-slate-100 p-1 text-sm font-medium">
+            <button type="button" @@click="tab = 'containers'"
+                    :class="tab === 'containers' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                    class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg transition-colors cursor-pointer">
+                Containers <span class="text-[13px] text-slate-400 tabular-nums">@dk.Containers.Count</span>
+            </button>
+            <button type="button" @@click="tab = 'stacks'"
+                    :class="tab === 'stacks' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                    class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg transition-colors cursor-pointer">
+                Stacks <span class="text-[13px] text-slate-400 tabular-nums">@dk.Stacks.Count</span>
+            </button>
+            <button type="button" @@click="tab = 'images'"
+                    :class="tab === 'images' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                    class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg transition-colors cursor-pointer">
+                Images <span class="text-[13px] text-slate-400 tabular-nums">@dk.Images.Count</span>
+            </button>
+        </div>
+
+        <div x-show="tab === 'containers'" class="relative w-full sm:w-64">
+            <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+            <input type="search" x-model="search" placeholder="Filter container, image, stack..."
+                   class="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+        </div>
+    </div>
+
+    <!-- Containers Tab -->
+    <div x-show="tab === 'containers'" class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-200 text-sm">
+            <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                <tr>
+                    <th class="px-5 py-3 text-left">Container</th>
+                    <th class="px-5 py-3 text-left">Image</th>
+                    <th class="px-5 py-3 text-left">State</th>
+                    <th class="px-5 py-3 text-left">Ports</th>
+                    <th class="px-5 py-3 text-left">Stack</th>
+                    <th class="px-5 py-3 text-right">Actions</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 bg-white">
+                @if (!dk.Containers.Any())
+                {
+                    <tr><td colspan="6" class="px-5 py-10 text-center text-slate-500">No containers found on this Docker host.</td></tr>
+                }
+                @foreach (var c in dk.Containers)
+                {
+                    var isRun = c.State.Equals("running", StringComparison.OrdinalIgnoreCase);
+                    var stBadge = isRun
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : c.State.Equals("restarting", StringComparison.OrdinalIgnoreCase)
+                            ? "bg-amber-50 text-amber-700 border-amber-200"
+                            : "bg-slate-100 text-slate-600 border-slate-200";
+                    var hay = $"{c.Name} {c.Image} {c.StackName} {c.ShortId} {c.State}".ToLowerInvariant();
+                    <tr class="hover:bg-slate-50/80" x-show="!search || '@hay'.includes(search.toLowerCase())">
+                        <td class="px-5 py-3.5 whitespace-nowrap">
+                            <div class="font-semibold text-slate-900">@c.Name</div>
+                            <div class="font-mono text-[12px] text-slate-500">@c.ShortId</div>
+                        </td>
+                        <td class="px-5 py-3.5 font-mono text-[13px] text-slate-700 max-w-xs truncate" title="@c.Image">@c.Image</td>
+                        <td class="px-5 py-3.5 whitespace-nowrap">
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @stBadge">
+                                <span class="w-1.5 h-1.5 rounded-full @(isRun ? "bg-emerald-500" : "bg-slate-400")"></span>
+                                @c.State
+                            </span>
+                            <div class="text-[12px] text-slate-500 mt-0.5">@c.Status</div>
+                        </td>
+                        <td class="px-5 py-3.5 font-mono text-[13px] text-slate-600 whitespace-nowrap">@(string.IsNullOrWhiteSpace(c.Ports) ? "—" : c.Ports)</td>
+                        <td class="px-5 py-3.5 whitespace-nowrap">
+                            @if (!string.IsNullOrWhiteSpace(c.StackName))
+                            {
+                                <span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-mono text-[13px] font-medium">@c.StackName</span>
+                            }
+                            else
+                            {
+                                <span class="text-slate-400">—</span>
+                            }
+                        </td>
+                        <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                            <div class="inline-flex items-center gap-1.5">
+                                <button type="button" @@click="openLogs('@c.Id', '@c.Name')"
+                                        class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-[13px] cursor-pointer">
+                                    Logs
+                                </button>
+                                @if (!isRun)
+                                {
+                                    <form action="/Nodes/@node.Id/Docker/ContainerAction" method="post" class="inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="containerId" value="@c.Id" />
+                                        <input type="hidden" name="action" value="start" />
+                                        <button type="submit" class="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold text-[13px] cursor-pointer">Start</button>
+                                    </form>
+                                }
+                                else
+                                {
+                                    <form action="/Nodes/@node.Id/Docker/ContainerAction" method="post" class="inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="containerId" value="@c.Id" />
+                                        <input type="hidden" name="action" value="restart" />
+                                        <button type="submit" class="px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-[13px] cursor-pointer">Restart</button>
+                                    </form>
+                                    <form action="/Nodes/@node.Id/Docker/ContainerAction" method="post" class="inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="containerId" value="@c.Id" />
+                                        <input type="hidden" name="action" value="stop" />
+                                        <button type="submit" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-[13px] cursor-pointer">Stop</button>
+                                    </form>
+                                }
+                                <form action="/Nodes/@node.Id/Docker/ContainerAction" method="post" class="inline"
+                                      onsubmit="return confirm('Remove container @c.Name?');">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="containerId" value="@c.Id" />
+                                    <input type="hidden" name="action" value="remove" />
+                                    <button type="submit" class="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 font-semibold text-[13px] cursor-pointer">Remove</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Stacks Tab -->
+    <div x-show="tab === 'stacks'" x-cloak class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-200 text-sm">
+            <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                <tr>
+                    <th class="px-5 py-3 text-left">Stack Name</th>
+                    <th class="px-5 py-3 text-left">Source</th>
+                    <th class="px-5 py-3 text-left">Containers</th>
+                    <th class="px-5 py-3 text-left">Status</th>
+                    <th class="px-5 py-3 text-right">Action</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 bg-white">
+                @if (!dk.Stacks.Any())
+                {
+                    <tr><td colspan="5" class="px-5 py-10 text-center text-slate-500">No Docker Compose or Portainer stacks detected.</td></tr>
+                }
+                @foreach (var s in dk.Stacks)
+                {
+                    var sBadge = s.Status == "Running"
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : s.Status == "Partial"
+                            ? "bg-amber-50 text-amber-700 border-amber-200"
+                            : "bg-slate-100 text-slate-600 border-slate-200";
+                    <tr class="hover:bg-slate-50/80">
+                        <td class="px-5 py-3.5 font-mono font-semibold text-slate-900">@s.Name</td>
+                        <td class="px-5 py-3.5">
+                            <span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[13px] font-semibold">@s.Source</span>
+                        </td>
+                        <td class="px-5 py-3.5 font-mono text-slate-700 tabular-nums">@s.RunningContainers / @s.TotalContainers running</td>
+                        <td class="px-5 py-3.5">
+                            <span class="px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @sBadge">@s.Status</span>
+                        </td>
+                        <td class="px-5 py-3.5 text-right">
+                            <form action="/Nodes/@node.Id/Docker/RestartStack" method="post" class="inline"
+                                  onsubmit="return confirm('Restart all containers in stack @s.Name?');">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="stackName" value="@s.Name" />
+                                <button type="submit" class="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-sm cursor-pointer">
+                                    Restart Stack
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Images Tab -->
+    <div x-show="tab === 'images'" x-cloak>
+        <div class="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 text-sm">
+            <form action="/Nodes/@node.Id/Docker/PullImage" method="post" class="flex items-center gap-2 flex-1 max-w-md">
+                @Html.AntiForgeryToken()
+                <input name="imageName" required placeholder="Pull image (e.g. nginx:latest or bitengine/eazyhost-web:latest)"
+                       class="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 font-mono text-[13px] focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer shrink-0">Pull</button>
+            </form>
+            <form action="/Nodes/@node.Id/Docker/PruneImages" method="post"
+                  onsubmit="return confirm('Prune all unused Docker images on @node.Name?');">
+                @Html.AntiForgeryToken()
+                <button type="submit" class="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">
+                    Prune Unused Images
+                </button>
+            </form>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left">Repository : Tag</th>
+                        <th class="px-5 py-3 text-left">Image ID</th>
+                        <th class="px-5 py-3 text-left">Size</th>
+                        <th class="px-5 py-3 text-left">Usage</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @foreach (var img in dk.Images)
+                    {
+                        <tr class="hover:bg-slate-50/80">
+                            <td class="px-5 py-3 font-mono font-semibold text-slate-900">@string.Join(", ", img.RepoTags)</td>
+                            <td class="px-5 py-3 font-mono text-[13px] text-slate-500">@img.ShortId</td>
+                            <td class="px-5 py-3 font-mono text-slate-800 tabular-nums">@FmtSize(img.SizeBytes)</td>
+                            <td class="px-5 py-3">
+                                <span class="px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(img.InUse ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-200")">
+                                    @(img.InUse ? "In Use" : "Unused")
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Container Logs Slide-Over Drawer -->
+    <div x-show="logsOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+        <div x-show="logsOpen" x-transition.opacity @@click="logsOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+            <div x-show="logsOpen"
+                 x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+                 x-transition:leave="transform transition ease-in duration-150" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full"
+                 class="w-screen max-w-3xl bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <h3 class="text-base font-bold text-slate-900">Container Logs</h3>
+                        <span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-mono text-[13px] font-semibold truncate" x-text="logsContainerName"></span>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <select x-model="logsTail" @@change="loadLogs()" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-mono">
+                            <option value="100">100 lines</option>
+                            <option value="200">200 lines</option>
+                            <option value="500">500 lines</option>
+                        </select>
+                        <button type="button" @@click="loadLogs()" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer">Refresh</button>
+                        <button type="button" @@click="logsOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close">
+                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                        </button>
+                    </div>
+                </div>
+                <div class="flex-1 overflow-y-auto p-5 bg-slate-950">
+                    <div x-show="logsLoading" class="py-12 text-center text-slate-400 text-sm">Loading container logs...</div>
+                    <div x-show="logsError" class="rounded-xl bg-rose-500/15 border border-rose-500/30 px-4 py-3 text-rose-200 text-sm" x-text="logsError"></div>
+                    <pre x-show="!logsLoading && !logsError" class="text-xs font-mono text-slate-100 whitespace-pre-wrap break-all leading-relaxed" x-text="logsText"></pre>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

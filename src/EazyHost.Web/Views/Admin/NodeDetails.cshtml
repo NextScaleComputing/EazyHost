@@ -5,8 +5,9 @@
     var st = Model.LiveStatus;
     var isHv = node.HypervisorType == HypervisorType.HyperV;
     var isPbs = node.HypervisorType == HypervisorType.ProxmoxBackupServer;
+    var isDocker = node.HypervisorType == HypervisorType.DockerHost;
     var selfUrl = node.ProxmoxClusterId.HasValue ? $"/Clusters/{node.ProxmoxClusterId.Value}/Nodes/{node.Id}" : $"/Nodes/{node.Id}";
-    ViewData["Title"] = isPbs ? $"PBS: {node.Name}" : $"Node: {node.Name}";
+    ViewData["Title"] = isDocker ? $"Docker: {node.Name}" : (isPbs ? $"PBS: {node.Name}" : $"Node: {node.Name}");
 
     string FmtGb(long bytes) => bytes <= 0 ? "0 GB" : $"{bytes / (1024.0 * 1024 * 1024):F1} GB";
     string FmtStorage(long bytes)
@@ -38,7 +39,7 @@
     <!-- Node Header -->
     <div class="bg-white rounded-xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div class="flex items-start gap-4 min-w-0">
-            <div class="w-12 h-12 rounded-xl border @(isPbs ? "bg-emerald-50 border-emerald-200" : (isHv ? "bg-sky-50 border-sky-200" : "bg-orange-50 border-orange-200")) flex items-center justify-center shrink-0">
+            <div class="w-12 h-12 rounded-xl border @(isDocker ? "bg-blue-50 border-blue-200" : (isPbs ? "bg-emerald-50 border-emerald-200" : (isHv ? "bg-sky-50 border-sky-200" : "bg-orange-50 border-orange-200"))) flex items-center justify-center shrink-0">
                 @UiIconHelper.HypervisorIcon(node.HypervisorType, "w-6 h-6")
             </div>
             <div class="min-w-0">
@@ -65,7 +66,7 @@
             </div>
         </div>
         <div class="flex flex-wrap items-center gap-2.5 text-sm shrink-0">
-            @if (!isPbs)
+            @if (!isPbs && !isDocker)
             {
                 <a href="/IpPool?nodeId=@node.Id"
                    class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 transition-colors duration-150 cursor-pointer tabular-nums">
@@ -81,14 +82,18 @@
         </div>
     </div>
 
-    @if (!st.IsOnline)
+    @if (isDocker && st.IsOnline && Model.Docker != null)
+    {
+        <partial name="_DockerHostDashboard" model="Model" />
+    }
+    else if (!st.IsOnline)
     {
         <div class="rounded-xl bg-rose-50 border border-rose-200 px-5 py-4 text-sm text-rose-800 flex items-center gap-3">
             <svg class="w-5 h-5 text-rose-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
             <div><strong class="font-semibold">Connection error:</strong> @(st.ErrorMessage ?? "Unable to reach host.")</div>
         </div>
     }
-    else
+    else if (!isDocker)
     {
         <!-- Hardware Telemetry Circular SVG Ring Gauges -->
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -150,6 +155,8 @@
         </div>
     }
 
+    @if (!isDocker)
+    {
     <!-- Tabbed VMs / Storage Pools / Physical Disks / PBS Backups -->
     <div class="bg-white rounded-xl border border-slate-200 overflow-hidden"
          x-data="{
@@ -596,6 +603,7 @@
             </div>
         }
     </div>
+    }
 </div>
 
 @if (isPbs)

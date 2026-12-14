@@ -65,5 +65,6 @@ public enum HypervisorType
 {
     Proxmox = 0,
     HyperV = 1,
-    ProxmoxBackupServer = 2
+    ProxmoxBackupServer = 2,
+    DockerHost = 3
 }
