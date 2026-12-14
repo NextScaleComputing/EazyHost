@@ -10,6 +10,8 @@ public class VmListViewModel
     public List<VirtualMachineShare> SharedWithMe { get; set; } = new();
     public List<ProxmoxCluster> Clusters { get; set; } = new();
     public List<Project> Projects { get; set; } = new();
+    public Dictionary<int, EazyHost.Core.Models.ProxmoxClusterVmInfo> LiveSpecs { get; set; } = new();
+    public DateTime? LiveSpecsSyncedAtUtc { get; set; }
 }
 
 public class WalletViewModel

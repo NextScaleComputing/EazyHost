@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Identity;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllersWithViews();
+builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<EazyHost.Web.Services.GuacamoleProxyService>();
 builder.Services.AddEazyHostInfrastructure(builder.Configuration);
 

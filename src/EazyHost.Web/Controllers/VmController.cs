@@ -8,6 +8,7 @@ using EazyHost.Web.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace EazyHost.Web.Controllers;
 
@@ -18,14 +19,19 @@ public class VmController : Controller
     private readonly IVmService _vmService;
     private readonly IWalletService _wallet;
     private readonly IProxmoxService _proxmox;
+    private readonly IHyperVService _hyperV;
+    private readonly IMemoryCache _cache;
     private readonly ILogger<VmController> _logger;
+    private static readonly TimeSpan LiveSpecsCacheTtl = TimeSpan.FromMinutes(5);
 
-    public VmController(EazyHostDbContext db, IVmService vmService, IWalletService wallet, IProxmoxService proxmox, ILogger<VmController> logger)
+    public VmController(EazyHostDbContext db, IVmService vmService, IWalletService wallet, IProxmoxService proxmox, IHyperVService hyperV, IMemoryCache cache, ILogger<VmController> logger)
     {
         _db = db;
         _vmService = vmService;
         _wallet = wallet;
         _proxmox = proxmox;
+        _hyperV = hyperV;
+        _cache = cache;
         _logger = logger;
     }
 
@@ -35,7 +41,7 @@ public class VmController : Controller
     [HttpGet("/Vms")]
     [HttpGet("/Vm")]
     [HttpGet("/Vm/Index")]
-    public async Task<IActionResult> Index()
+    public async Task<IActionResult> Index(bool refresh = false)
     {
         var ownedVms = await _db.VirtualMachines
             .Include(v => v.VmPlan)
@@ -74,13 +80,94 @@ public class VmController : Controller
             .OrderBy(p => p.Name)
             .ToListAsync();
 
+        var allVms = ownedVms.Concat(sharedWithMe.Select(s => s.VirtualMachine)).ToList();
+        var (liveSpecs, syncedAt) = await LoadLiveSpecsAsync(allVms, refresh);
+
         return View(new VmListViewModel
         {
             OwnedVms = ownedVms,
             SharedWithMe = sharedWithMe,
             Clusters = clusters,
-            Projects = projects
+            Projects = projects,
+            LiveSpecs = liveSpecs,
+            LiveSpecsSyncedAtUtc = syncedAt
         });
+    }
+
+    private sealed record CachedClusterVmSpecs(List<ProxmoxClusterVmInfo> Items, DateTime SyncedAtUtc);
+
+    private static string ClusterSpecsCacheKey(int? clusterId, int fallbackNodeId) =>
+        clusterId.HasValue ? $"vm-live-specs:cluster:{clusterId.Value}" : $"vm-live-specs:node:{fallbackNodeId}";
+
+    private async Task<(Dictionary<int, ProxmoxClusterVmInfo> Specs, DateTime? SyncedAtUtc)> LoadLiveSpecsAsync(
+        List<EazyHost.Core.Entities.VirtualMachine> vms, bool forceRefresh)
+    {
+        var result = new Dictionary<int, ProxmoxClusterVmInfo>();
+        if (!vms.Any()) return (result, null);
+
+        var groups = vms
+            .Where(v => v.ProxmoxNode != null && v.ProxmoxNode.HypervisorType != HypervisorType.ProxmoxBackupServer)
+            .GroupBy(v => ClusterSpecsCacheKey(v.ProxmoxNode.ProxmoxClusterId, v.ProxmoxNodeId))
+            .ToList();
+
+        var fetchTasks = groups.Select(g => FetchClusterGroupSpecsAsync(g.Key, g.First().ProxmoxNode, forceRefresh)).ToList();
+        var fetched = await Task.WhenAll(fetchTasks);
+
+        DateTime? oldestSync = null;
+        for (var i = 0; i < groups.Count; i++)
+        {
+            var entry = fetched[i];
+            if (entry == null) continue;
+            if (oldestSync == null || entry.SyncedAtUtc < oldestSync) oldestSync = entry.SyncedAtUtc;
+
+            var byVmId = entry.Items.Where(x => x.VmId > 0).GroupBy(x => x.VmId).ToDictionary(x => x.Key, x => x.First());
+            var byExtId = entry.Items.Where(x => !string.IsNullOrWhiteSpace(x.ExternalVmId))
+                .GroupBy(x => x.ExternalVmId!, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
+
+            foreach (var vm in groups[i])
+            {
+                if (vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV && !string.IsNullOrWhiteSpace(vm.ExternalVmId) &&
+                    byExtId.TryGetValue(vm.ExternalVmId, out var hvInfo))
+                    result[vm.Id] = hvInfo;
+                else if (vm.ProxmoxVmId.HasValue && byVmId.TryGetValue(vm.ProxmoxVmId.Value, out var pveInfo))
+                    result[vm.Id] = pveInfo;
+            }
+        }
+
+        return (result, oldestSync);
+    }
+
+    private async Task<CachedClusterVmSpecs?> FetchClusterGroupSpecsAsync(string cacheKey, EazyHost.Core.Entities.ProxmoxNode seedNode, bool forceRefresh)
+    {
+        if (!forceRefresh && _cache.TryGetValue<CachedClusterVmSpecs>(cacheKey, out var cached) && cached != null)
+            return cached;
+
+        try
+        {
+            var items = seedNode.HypervisorType == HypervisorType.HyperV
+                ? await _hyperV.ListClusterVmsAsync(seedNode)
+                : await _proxmox.ListClusterVmsAsync(seedNode);
+
+            var entry = new CachedClusterVmSpecs(items, DateTime.UtcNow);
+            _cache.Set(cacheKey, entry, LiveSpecsCacheTtl);
+            return entry;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not fetch live VM specs for {CacheKey}", cacheKey);
+            return _cache.TryGetValue<CachedClusterVmSpecs>(cacheKey, out var stale) ? stale : null;
+        }
+    }
+
+    private async Task InvalidateVmSpecsCacheAsync(int vmId)
+    {
+        var node = await _db.VirtualMachines
+            .Where(v => v.Id == vmId)
+            .Select(v => new { v.ProxmoxNodeId, v.ProxmoxNode.ProxmoxClusterId })
+            .FirstOrDefaultAsync();
+        if (node != null)
+            _cache.Remove(ClusterSpecsCacheKey(node.ProxmoxClusterId, node.ProxmoxNodeId));
     }
 
     [HttpGet("/Vms/Deploy")]
@@ -391,6 +478,7 @@ public class VmController : Controller
     public async Task<IActionResult> RollbackSnapshot(int id, string snapshotName)
     {
         var res = await _vmService.RollbackSnapshotAsync(UserId, id, snapshotName, IsAdmin);
+        if (res.Success) await InvalidateVmSpecsCacheAsync(id);
         TempData[res.Success ? "Success" : "Error"] = res.Success ? $"Rolled back VM to snapshot '{snapshotName}'." : res.Error;
         return RedirectToAction(nameof(Details), new { id });
     }
@@ -418,6 +506,7 @@ public class VmController : Controller
     public async Task<IActionResult> RestoreBackup(int id, string backupVolId)
     {
         var res = await _vmService.RestoreBackupAsync(UserId, id, backupVolId, IsAdmin);
+        if (res.Success) await InvalidateVmSpecsCacheAsync(id);
         TempData[res.Success ? "Success" : "Error"] = res.Success ? "VM restored from backup successfully. You can now start the VM." : res.Error;
         return RedirectToAction(nameof(Details), new { id });
     }
@@ -428,9 +517,12 @@ public class VmController : Controller
     {
         var res = await _vmService.ResizeVmAsync(UserId, id, planId, autoReboot, IsAdmin);
         if (res.Success)
+        {
+            await InvalidateVmSpecsCacheAsync(id);
             TempData["Success"] = autoReboot
                 ? "VM resized to the selected hardware profile and rebooted to apply CPU/RAM."
                 : "VM resized to the selected hardware profile. CPU/RAM changes take effect on next power cycle.";
+        }
         else
             TempData["Error"] = res.Error;
 
@@ -465,6 +557,7 @@ public class VmController : Controller
             await _proxmox.UpdateVmConfigAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, parameters);
             if (request.RebootNow && vm.Status == VmStatus.Running)
                 await _proxmox.PowerActionAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value, VmPowerAction.Reboot);
+            _cache.Remove(ClusterSpecsCacheKey(vm.ProxmoxNode.ProxmoxClusterId, vm.ProxmoxNodeId));
 
             TempData["Success"] = request.RebootNow && vm.Status == VmStatus.Running
                 ? "Updated CPU/Memory and sent reboot command to apply changes."
@@ -494,6 +587,7 @@ public class VmController : Controller
         try
         {
             await _proxmox.ResizeDiskByDeltaAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, diskKey.Trim(), addGb);
+            _cache.Remove(ClusterSpecsCacheKey(vm.ProxmoxNode.ProxmoxClusterId, vm.ProxmoxNodeId));
             TempData["Success"] = $"Expanded disk {diskKey} by +{addGb} GB on Proxmox.";
         }
         catch (Exception ex)
@@ -520,6 +614,7 @@ public class VmController : Controller
         try
         {
             var newKey = await _proxmox.AddDiskAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, request);
+            _cache.Remove(ClusterSpecsCacheKey(vm.ProxmoxNode.ProxmoxClusterId, vm.ProxmoxNodeId));
             TempData["Success"] = $"Attached new {request.SizeGb} GB disk ({newKey}) on Proxmox.";
         }
         catch (Exception ex)
@@ -587,6 +682,7 @@ public class VmController : Controller
             await _proxmox.UpdateVmConfigAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value, parameters);
             if (request.RebootNow && vm.Status == VmStatus.Running)
                 await _proxmox.PowerActionAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value, VmPowerAction.Reboot);
+            _cache.Remove(ClusterSpecsCacheKey(vm.ProxmoxNode.ProxmoxClusterId, vm.ProxmoxNodeId));
 
             TempData["Success"] = request.RebootNow && vm.Status == VmStatus.Running
                 ? "Updated Boot/Agent/ISO options and sent reboot command."
@@ -716,7 +812,10 @@ public class VmController : Controller
     {
         var res = await _vmService.PowerActionAsync(UserId, id, action, IsAdmin);
         if (res.Success)
+        {
+            await InvalidateVmSpecsCacheAsync(id);
             TempData["Success"] = $"Sent '{action}' command to VM.";
+        }
         else
             TempData["Error"] = res.Error;
 

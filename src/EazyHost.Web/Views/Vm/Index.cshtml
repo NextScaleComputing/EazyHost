@@ -4,11 +4,42 @@
     ViewData["Title"] = "Virtual Machines";
     var isAdmin = User.IsInRole("Admin");
 
+    VmStatus EffectiveStatus(EazyHost.Core.Entities.VirtualMachine vm)
+    {
+        if (Model.LiveSpecs.TryGetValue(vm.Id, out var live) && !string.IsNullOrWhiteSpace(live.Status) &&
+            vm.Status is not (VmStatus.Pending or VmStatus.Provisioning or VmStatus.Rebuilding or VmStatus.Deleting))
+        {
+            if (live.Status.Equals("running", StringComparison.OrdinalIgnoreCase)) return VmStatus.Running;
+            if (live.Status.Equals("stopped", StringComparison.OrdinalIgnoreCase)) return VmStatus.Stopped;
+        }
+        return vm.Status;
+    }
+
+    string FormatRamBytes(long bytes)
+    {
+        var mb = bytes / (1024.0 * 1024.0);
+        if (mb >= 1024)
+        {
+            var gb = mb / 1024.0;
+            return Math.Abs(gb - Math.Round(gb)) < 0.05 ? $"{Math.Round(gb):0} GB" : $"{gb:0.#} GB";
+        }
+        return $"{Math.Round(mb):0} MB";
+    }
+
+    string FormatDiskBytes(long bytes)
+    {
+        var gb = bytes / (1024.0 * 1024.0 * 1024.0);
+        return gb >= 1024 ? $"{gb / 1024.0:0.#} TB" : $"{Math.Round(gb):0} GB";
+    }
+
     var totalOwned = Model.OwnedVms.Count;
     var totalShared = Model.SharedWithMe.Count;
     var totalAll = totalOwned + totalShared;
-    var totalRunning = Model.OwnedVms.Count(v => v.Status == VmStatus.Running) + Model.SharedWithMe.Count(s => s.VirtualMachine.Status == VmStatus.Running);
-    var totalStopped = Model.OwnedVms.Count(v => v.Status == VmStatus.Stopped) + Model.SharedWithMe.Count(s => s.VirtualMachine.Status == VmStatus.Stopped);
+    var totalRunning = Model.OwnedVms.Count(v => EffectiveStatus(v) == VmStatus.Running) + Model.SharedWithMe.Count(s => EffectiveStatus(s.VirtualMachine) == VmStatus.Running);
+    var totalStopped = Model.OwnedVms.Count(v => EffectiveStatus(v) == VmStatus.Stopped) + Model.SharedWithMe.Count(s => EffectiveStatus(s.VirtualMachine) == VmStatus.Stopped);
+    var syncedLabel = Model.LiveSpecsSyncedAtUtc.HasValue
+        ? ((int)(DateTime.UtcNow - Model.LiveSpecsSyncedAtUtc.Value).TotalMinutes is var mins && mins < 1 ? "Synced just now" : $"Synced {mins}m ago")
+        : null;
 
     string StatusBadge(VmStatus status) => status switch
     {
@@ -43,6 +74,22 @@
             <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Virtual Machines</h1>
         </div>
         <div class="flex items-center gap-2.5">
+            @if (syncedLabel != null)
+            {
+                <span class="hidden md:inline-flex items-center gap-1.5 text-[13px] text-slate-500 font-medium">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                    @syncedLabel
+                </span>
+            }
+            <a href="/Vms?refresh=true" title="Refresh live CPU, Memory & status from hypervisors"
+               class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                <svg class="w-4 h-4 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="23 4 23 10 17 10" />
+                    <polyline points="1 20 1 14 7 14" />
+                    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                </svg>
+                Refresh
+            </a>
             <a href="/Vms/Deploy"
                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -186,13 +233,15 @@
                         {
                             var hvKey = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV ? "hyperv" : "proxmox";
                             var cluster = vm.ProxmoxNode.ProxmoxCluster;
+                            var effStatus = EffectiveStatus(vm);
+                            Model.LiveSpecs.TryGetValue(vm.Id, out var live);
                             var searchText = $"{vm.ProxmoxVmId} {vm.ExternalVmId} {vm.Hostname} {vm.Project?.Name} {vm.Project?.Code} {vm.OsTemplate?.Name} {cluster?.Name} {vm.ProxmoxNode.NodeName} {vm.AssignedIp?.Address} {vm.VmPlan.Name}".ToLowerInvariant();
                             <tr class="vm-row hover:bg-slate-50/80 transition-colors duration-150"
                                 data-hv="@hvKey"
                                 data-cluster="@(cluster?.Id ?? 0)"
                                 data-project="@(vm.ProjectId ?? 0)"
                                 data-search="@searchText"
-                                data-status="@vm.Status.ToString().ToLowerInvariant()">
+                                data-status="@effStatus.ToString().ToLowerInvariant()">
                                 <td class="px-5 py-3.5 font-mono text-[13px] font-medium text-slate-600 tabular-nums whitespace-nowrap">
                                     @(vm.ProxmoxVmId?.ToString() ?? (vm.ExternalVmId != null ? vm.ExternalVmId[..Math.Min(8, vm.ExternalVmId.Length)] : "—"))
                                 </td>
@@ -242,9 +291,9 @@
                                     </div>
                                 </td>
                                 <td class="px-5 py-3.5 whitespace-nowrap">
-                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @StatusBadge(vm.Status)">
-                                        <span class="w-1.5 h-1.5 rounded-full @StatusDot(vm.Status)"></span>
-                                        @vm.Status
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @StatusBadge(effStatus)">
+                                        <span class="w-1.5 h-1.5 rounded-full @StatusDot(effStatus)"></span>
+                                        @effStatus
                                     </span>
                                 </td>
                                 <td class="px-5 py-3.5 font-mono text-slate-800 tabular-nums whitespace-nowrap">
@@ -262,19 +311,32 @@
                                     }
                                 </td>
                                 <td class="px-5 py-3.5 whitespace-nowrap">
-                                    <div class="font-semibold text-slate-900">@vm.VmPlan.Name</div>
-                                    <div class="text-[13px] text-slate-500 tabular-nums">@vm.VmPlan.CpuCores vCPU &middot; @(vm.VmPlan.MemoryMb / 1024) GB</div>
+                                    @if (live != null && (live.MaxCpu > 0 || live.MaxMemBytes > 0))
+                                    {
+                                        <div class="font-semibold text-slate-900 tabular-nums">
+                                            @live.MaxCpu vCPU &middot; @FormatRamBytes(live.MaxMemBytes)@(live.MaxDiskBytes > 0 ? $" · {FormatDiskBytes(live.MaxDiskBytes)}" : "")
+                                        </div>
+                                        <div class="inline-flex items-center gap-1.5 text-[13px] text-slate-500">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+                                            <span>Assigned</span>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="font-semibold text-slate-900 tabular-nums">@vm.VmPlan.CpuCores vCPU &middot; @(vm.VmPlan.MemoryMb / 1024) GB &middot; @vm.VmPlan.DiskGb GB</div>
+                                        <div class="text-[13px] text-slate-500">Plan: @vm.VmPlan.Name</div>
+                                    }
                                 </td>
                                 <td class="px-5 py-3.5 text-right whitespace-nowrap">
                                     <div class="inline-flex items-center gap-1.5">
-                                        @if (hvKey == "hyperv" && !string.IsNullOrWhiteSpace(vm.ExternalVmId) && vm.Status == VmStatus.Running)
+                                        @if (hvKey == "hyperv" && !string.IsNullOrWhiteSpace(vm.ExternalVmId) && effStatus == VmStatus.Running)
                                         {
                                             <a href="/Vms/@vm.Id/Rdp?mode=vmconnect" title="Download VMConnect (.rdp)" aria-label="VMConnect RDP"
                                                class="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors duration-150 cursor-pointer">
                                                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></svg>
                                             </a>
                                         }
-                                        else if (vm.ProxmoxVmId.HasValue && vm.Status == VmStatus.Running)
+                                        else if (vm.ProxmoxVmId.HasValue && effStatus == VmStatus.Running)
                                         {
                                             <a href="/Vms/@vm.Id/Console" target="_blank" title="Open Web Console" aria-label="Web Console"
                                                class="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors duration-150 cursor-pointer">
@@ -295,12 +357,14 @@
                             var vm = share.VirtualMachine;
                             var hvKey = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV ? "hyperv" : "proxmox";
                             var cluster = vm.ProxmoxNode.ProxmoxCluster;
+                            var effStatus = EffectiveStatus(vm);
+                            Model.LiveSpecs.TryGetValue(vm.Id, out var live);
                             var searchText = $"{vm.ProxmoxVmId} {vm.ExternalVmId} {vm.Hostname} {vm.OsTemplate?.Name} {cluster?.Name} {vm.ProxmoxNode.NodeName} {vm.AssignedIp?.Address} {vm.VmPlan.Name} shared".ToLowerInvariant();
                             <tr class="vm-row hover:bg-slate-50/80 transition-colors duration-150"
                                 data-hv="@hvKey"
                                 data-cluster="@(cluster?.Id ?? 0)"
                                 data-search="@searchText"
-                                data-status="@vm.Status.ToString().ToLowerInvariant()">
+                                data-status="@effStatus.ToString().ToLowerInvariant()">
                                 <td class="px-5 py-3.5 font-mono text-[13px] font-medium text-slate-600 tabular-nums whitespace-nowrap">
                                     @(vm.ProxmoxVmId?.ToString() ?? (vm.ExternalVmId != null ? vm.ExternalVmId[..Math.Min(8, vm.ExternalVmId.Length)] : "—"))
                                 </td>
@@ -326,9 +390,9 @@
                                     </div>
                                 </td>
                                 <td class="px-5 py-3.5 whitespace-nowrap">
-                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @StatusBadge(vm.Status)">
-                                        <span class="w-1.5 h-1.5 rounded-full @StatusDot(vm.Status)"></span>
-                                        @vm.Status
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @StatusBadge(effStatus)">
+                                        <span class="w-1.5 h-1.5 rounded-full @StatusDot(effStatus)"></span>
+                                        @effStatus
                                     </span>
                                 </td>
                                 <td class="px-5 py-3.5 font-mono text-slate-800 tabular-nums whitespace-nowrap">
@@ -346,8 +410,21 @@
                                     }
                                 </td>
                                 <td class="px-5 py-3.5 whitespace-nowrap">
-                                    <div class="font-semibold text-slate-900">@vm.VmPlan.Name</div>
-                                    <div class="text-[13px] text-slate-500 tabular-nums">@vm.VmPlan.CpuCores vCPU &middot; @(vm.VmPlan.MemoryMb / 1024) GB</div>
+                                    @if (live != null && (live.MaxCpu > 0 || live.MaxMemBytes > 0))
+                                    {
+                                        <div class="font-semibold text-slate-900 tabular-nums">
+                                            @live.MaxCpu vCPU &middot; @FormatRamBytes(live.MaxMemBytes)@(live.MaxDiskBytes > 0 ? $" · {FormatDiskBytes(live.MaxDiskBytes)}" : "")
+                                        </div>
+                                        <div class="inline-flex items-center gap-1.5 text-[13px] text-slate-500">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+                                            <span>Assigned</span>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="font-semibold text-slate-900 tabular-nums">@vm.VmPlan.CpuCores vCPU &middot; @(vm.VmPlan.MemoryMb / 1024) GB &middot; @vm.VmPlan.DiskGb GB</div>
+                                        <div class="text-[13px] text-slate-500">Plan: @vm.VmPlan.Name</div>
+                                    }
                                 </td>
                                 <td class="px-5 py-3.5 text-right whitespace-nowrap">
                                     <a href="/Vms/@vm.Id" class="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm cursor-pointer">Open</a>
