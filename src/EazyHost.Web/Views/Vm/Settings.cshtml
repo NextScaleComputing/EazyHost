@@ -11,6 +11,10 @@
     var settingsUrl = $"/Vms/{vm.Id}/Settings";
 }
 
+@section CustomLeftMenu {
+    <partial name="_VmLeftMenu" model="Model" />
+}
+
 <div class="w-full px-5 sm:px-7 py-6 space-y-6"
      x-data="{ confirmHost: '' }">
 

@@ -473,7 +473,7 @@ public class VmController : Controller
     {
         var res = await _vmService.CreateSnapshotAsync(UserId, id, name, description, includeRam, IsAdmin);
         TempData[res.Success ? "Success" : "Error"] = res.Success ? $"Snapshot '{name}' created." : res.Error;
-        return RedirectToAction(nameof(Details), new { id });
+        return RedirectToAction(nameof(Details), new { id, tab = "backups" });
     }
 
     [HttpPost("/Vms/Snapshots/Rollback")]
@@ -483,7 +483,7 @@ public class VmController : Controller
         var res = await _vmService.RollbackSnapshotAsync(UserId, id, snapshotName, IsAdmin);
         if (res.Success) await InvalidateVmSpecsCacheAsync(id);
         TempData[res.Success ? "Success" : "Error"] = res.Success ? $"Rolled back VM to snapshot '{snapshotName}'." : res.Error;
-        return RedirectToAction(nameof(Details), new { id });
+        return RedirectToAction(nameof(Details), new { id, tab = "backups" });
     }
 
     [HttpPost("/Vms/Snapshots/Delete")]
@@ -492,7 +492,7 @@ public class VmController : Controller
     {
         var res = await _vmService.DeleteSnapshotAsync(UserId, id, snapshotName, IsAdmin);
         TempData[res.Success ? "Success" : "Error"] = res.Success ? $"Deleted snapshot '{snapshotName}'." : res.Error;
-        return RedirectToAction(nameof(Details), new { id });
+        return RedirectToAction(nameof(Details), new { id, tab = "backups" });
     }
 
     [HttpPost("/Vms/Backups/Create")]
@@ -501,7 +501,7 @@ public class VmController : Controller
     {
         var res = await _vmService.CreateBackupAsync(UserId, id, storage, mode, notes, IsAdmin);
         TempData[res.Success ? "Success" : "Error"] = res.Success ? $"Backup started to {storage} ({mode} mode)." : res.Error;
-        return RedirectToAction(nameof(Details), new { id });
+        return RedirectToAction(nameof(Details), new { id, tab = "backups" });
     }
 
     [HttpPost("/Vms/Backups/Restore")]
@@ -511,7 +511,7 @@ public class VmController : Controller
         var res = await _vmService.RestoreBackupAsync(UserId, id, backupVolId, IsAdmin);
         if (res.Success) await InvalidateVmSpecsCacheAsync(id);
         TempData[res.Success ? "Success" : "Error"] = res.Success ? "VM restored from backup successfully. You can now start the VM." : res.Error;
-        return RedirectToAction(nameof(Details), new { id });
+        return RedirectToAction(nameof(Details), new { id, tab = "backups" });
     }
 
     [HttpGet("/Vms/{id:guid}/Settings")]
@@ -624,7 +624,7 @@ public class VmController : Controller
             TempData["Error"] = $"Failed to update CPU/Memory: {ex.Message}";
         }
 
-        return RedirectToAction(nameof(Details), new { id });
+        return RedirectToAction(nameof(Details), new { id, tab = "hardware" });
     }
 
     [HttpPost("/Vms/Hardware/ResizeDisk")]
@@ -651,7 +651,7 @@ public class VmController : Controller
             TempData["Error"] = $"Failed to resize disk {diskKey}: {ex.Message}";
         }
 
-        return RedirectToAction(nameof(Details), new { id });
+        return RedirectToAction(nameof(Details), new { id, tab = "hardware" });
     }
 
     [HttpPost("/Vms/Hardware/AddDisk")]
@@ -678,7 +678,7 @@ public class VmController : Controller
             TempData["Error"] = $"Failed to attach disk: {ex.Message}";
         }
 
-        return RedirectToAction(nameof(Details), new { id });
+        return RedirectToAction(nameof(Details), new { id, tab = "hardware" });
     }
 
     [HttpPost("/Vms/Hardware/Nic")]
@@ -714,7 +714,7 @@ public class VmController : Controller
             TempData["Error"] = $"Failed to update {nicKey}: {ex.Message}";
         }
 
-        return RedirectToAction(nameof(Details), new { id });
+        return RedirectToAction(nameof(Details), new { id, tab = "hardware" });
     }
 
     [HttpPost("/Vms/Hardware/Options")]
@@ -749,7 +749,7 @@ public class VmController : Controller
             TempData["Error"] = $"Failed to update options: {ex.Message}";
         }
 
-        return RedirectToAction(nameof(Details), new { id });
+        return RedirectToAction(nameof(Details), new { id, tab = "hardware" });
     }
 
     [HttpPost("/Vms/Share")]

@@ -17,7 +17,17 @@
     };
 }
 
-<div class="w-full px-5 sm:px-7 py-6 space-y-6" x-data="{ renameOpen: false }" @@keydown.escape.window="renameOpen = false">
+@section CustomLeftMenu {
+    <partial name="_VmLeftMenu" model="Model" />
+}
+
+<div class="w-full px-5 sm:px-7 py-6 space-y-6"
+     x-data="{
+         renameOpen: false,
+         activeTab: new URLSearchParams(window.location.search).get('tab') || 'general'
+     }"
+     @@vm-tab-change.window="activeTab = $event.detail"
+     @@keydown.escape.window="renameOpen = false">
     <!-- Top Header & Power Controls -->
     <div class="bg-white rounded-xl border border-slate-200 p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div class="flex items-start gap-4 min-w-0">
@@ -215,8 +225,8 @@
         </div>
     }
 
-    <!-- Live Metrics (SVG Ring Gauges) + Connection Info -->
-    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+    <!-- Section 1: General (Live Metrics + Connection Info) -->
+    <div x-show="activeTab === 'general'" class="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <!-- Live Resource Monitor -->
         <div class="xl:col-span-2 bg-white rounded-xl border border-slate-200 p-5 space-y-5">
             <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
@@ -319,15 +329,44 @@
         </div>
     </div>
 
-    <!-- Proxmox Hardware & Options -->
+    <!-- Section 2: Hardware -->
+    <div x-show="activeTab === 'hardware'" x-cloak class="space-y-6">
+        @if (!isHyperV && isProvisioned)
+        {
+            <partial name="_VmHardwarePanel" model="Model" />
+        }
+        else
+        {
+            <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
+                <h2 class="text-base font-semibold text-slate-900">Allocated Hardware Profile</h2>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+                    <div class="rounded-xl border border-slate-200 p-4">
+                        <span class="text-[13px] text-slate-500 block">Processors</span>
+                        <strong class="text-lg font-bold font-mono text-slate-900 mt-1 block">@vm.VmPlan.CpuCores vCPU</strong>
+                    </div>
+                    <div class="rounded-xl border border-slate-200 p-4">
+                        <span class="text-[13px] text-slate-500 block">Memory</span>
+                        <strong class="text-lg font-bold font-mono text-slate-900 mt-1 block">@(vm.VmPlan.MemoryMb / 1024) GB (@vm.VmPlan.MemoryMb MB)</strong>
+                    </div>
+                    <div class="rounded-xl border border-slate-200 p-4">
+                        <span class="text-[13px] text-slate-500 block">Disk Profile</span>
+                        <strong class="text-lg font-bold font-mono text-slate-900 mt-1 block">@vm.VmPlan.DiskGb GB</strong>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    <!-- Section 3: Backups & Snapshots -->
     @if (!isHyperV && isProvisioned)
     {
-        <partial name="_VmHardwarePanel" model="Model" />
-        <partial name="_VmSnapshotsBackupsPanel" model="Model" />
+        <div x-show="activeTab === 'backups'" x-cloak>
+            <partial name="_VmSnapshotsBackupsPanel" model="Model" />
+        </div>
     }
 
-    <!-- Provisioning Activity -->
-    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+    <!-- Section 4: Provisioning Activity -->
+    <div x-show="activeTab === 'activity'" x-cloak class="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
             <h2 class="text-base font-semibold text-slate-900">Provisioning activity</h2>
             <span class="text-[13px] text-slate-500 tabular-nums">@Model.RecentJobs.Count events</span>

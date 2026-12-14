@@ -60,9 +60,16 @@
             <!-- Top Navigation Bar: Left Logo | Right Split (Breadcrumbs + Action Menu) -->
             <partial name="_TopNav" />
 
-            <!-- Two-Column Workspace: Left _LeftMenu | Right Full-Width Content -->
+            <!-- Two-Column Workspace: Left _LeftMenu (or page CustomLeftMenu) | Right Full-Width Content -->
             <div class="flex-1 flex min-w-0">
-                <partial name="_LeftMenu" />
+                @if (IsSectionDefined("CustomLeftMenu"))
+                {
+                    @await RenderSectionAsync("CustomLeftMenu", required: false)
+                }
+                else
+                {
+                    <partial name="_LeftMenu" />
+                }
 
                 <!-- Right Content Column -->
                 <div class="flex-1 min-w-0 flex flex-col">
