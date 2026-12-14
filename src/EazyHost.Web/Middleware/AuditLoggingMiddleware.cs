@@ -110,7 +110,7 @@ public class AuditLoggingMiddleware
     {
         var segs = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
         var first = segs.Length > 0 ? segs[0].ToLowerInvariant() : "";
-        var idSeg = segs.FirstOrDefault(s => int.TryParse(s, out _));
+        var idSeg = segs.FirstOrDefault(s => Guid.TryParse(s, out _));
 
         return first switch
         {

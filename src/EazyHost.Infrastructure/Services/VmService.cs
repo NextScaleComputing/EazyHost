@@ -25,7 +25,7 @@ public class VmService : IVmService
         _hyperV = hyperV;
     }
 
-    private async Task<(VirtualMachine? Vm, bool IsOwner, VmSharePermission? SharePerm)> ResolveAccessAsync(string userId, int vmId, bool isAdmin, CancellationToken ct)
+    private async Task<(VirtualMachine? Vm, bool IsOwner, VmSharePermission? SharePerm)> ResolveAccessAsync(string userId, Guid vmId, bool isAdmin, CancellationToken ct)
     {
         var vm = await _db.VirtualMachines
             .Include(v => v.ProxmoxNode)
@@ -135,7 +135,7 @@ public class VmService : IVmService
         return ServiceResult<VirtualMachine>.Ok(vm);
     }
 
-    public async Task<ServiceResult> RebuildVmAsync(string userId, int vmId, VmRebuildRequest request, bool isAdmin = false, CancellationToken ct = default)
+    public async Task<ServiceResult> RebuildVmAsync(string userId, Guid vmId, VmRebuildRequest request, bool isAdmin = false, CancellationToken ct = default)
     {
         var (vm, isOwner, sharePerm) = await ResolveAccessAsync(userId, vmId, isAdmin, ct);
         if (vm == null) return ServiceResult.Fail("Virtual machine not found.");
@@ -177,7 +177,7 @@ public class VmService : IVmService
         return ServiceResult.Ok();
     }
 
-    public async Task<ServiceResult> ResizeVmAsync(string userId, int vmId, int newPlanId, bool autoReboot = true, bool isAdmin = false, CancellationToken ct = default)
+    public async Task<ServiceResult> ResizeVmAsync(string userId, Guid vmId, Guid newPlanId, bool autoReboot = true, bool isAdmin = false, CancellationToken ct = default)
     {
         var (vm, isOwner, sharePerm) = await ResolveAccessAsync(userId, vmId, isAdmin, ct);
         if (vm == null) return ServiceResult.Fail("Virtual machine not found.");
@@ -256,7 +256,7 @@ public class VmService : IVmService
         }
     }
 
-    public async Task<ServiceResult> CreateSnapshotAsync(string userId, int vmId, string name, string? description, bool includeRam, bool isAdmin = false, CancellationToken ct = default)
+    public async Task<ServiceResult> CreateSnapshotAsync(string userId, Guid vmId, string name, string? description, bool includeRam, bool isAdmin = false, CancellationToken ct = default)
     {
         var (vm, err) = await ResolveProxmoxManageableVmAsync(userId, vmId, isAdmin, ct);
         if (err != null) return ServiceResult.Fail(err);
@@ -281,7 +281,7 @@ public class VmService : IVmService
         }
     }
 
-    public async Task<ServiceResult> RollbackSnapshotAsync(string userId, int vmId, string snapshotName, bool isAdmin = false, CancellationToken ct = default)
+    public async Task<ServiceResult> RollbackSnapshotAsync(string userId, Guid vmId, string snapshotName, bool isAdmin = false, CancellationToken ct = default)
     {
         var (vm, err) = await ResolveProxmoxManageableVmAsync(userId, vmId, isAdmin, ct);
         if (err != null) return ServiceResult.Fail(err);
@@ -302,7 +302,7 @@ public class VmService : IVmService
         }
     }
 
-    public async Task<ServiceResult> DeleteSnapshotAsync(string userId, int vmId, string snapshotName, bool isAdmin = false, CancellationToken ct = default)
+    public async Task<ServiceResult> DeleteSnapshotAsync(string userId, Guid vmId, string snapshotName, bool isAdmin = false, CancellationToken ct = default)
     {
         var (vm, err) = await ResolveProxmoxManageableVmAsync(userId, vmId, isAdmin, ct);
         if (err != null) return ServiceResult.Fail(err);
@@ -323,7 +323,7 @@ public class VmService : IVmService
         }
     }
 
-    public async Task<ServiceResult> CreateBackupAsync(string userId, int vmId, string storage, string mode = "snapshot", string? notes = null, bool isAdmin = false, CancellationToken ct = default)
+    public async Task<ServiceResult> CreateBackupAsync(string userId, Guid vmId, string storage, string mode = "snapshot", string? notes = null, bool isAdmin = false, CancellationToken ct = default)
     {
         var (vm, err) = await ResolveProxmoxManageableVmAsync(userId, vmId, isAdmin, ct);
         if (err != null) return ServiceResult.Fail(err);
@@ -344,7 +344,7 @@ public class VmService : IVmService
         }
     }
 
-    public async Task<ServiceResult> RestoreBackupAsync(string userId, int vmId, string backupVolId, bool isAdmin = false, CancellationToken ct = default)
+    public async Task<ServiceResult> RestoreBackupAsync(string userId, Guid vmId, string backupVolId, bool isAdmin = false, CancellationToken ct = default)
     {
         var (vm, err) = await ResolveProxmoxManageableVmAsync(userId, vmId, isAdmin, ct);
         if (err != null) return ServiceResult.Fail(err);
@@ -372,7 +372,7 @@ public class VmService : IVmService
         }
     }
 
-    private async Task<(VirtualMachine? Vm, string? Error)> ResolveProxmoxManageableVmAsync(string userId, int vmId, bool isAdmin, CancellationToken ct)
+    private async Task<(VirtualMachine? Vm, string? Error)> ResolveProxmoxManageableVmAsync(string userId, Guid vmId, bool isAdmin, CancellationToken ct)
     {
         var (vm, isOwner, sharePerm) = await ResolveAccessAsync(userId, vmId, isAdmin, ct);
         if (vm == null) return (null, "Virtual machine not found.");
@@ -385,7 +385,7 @@ public class VmService : IVmService
         return (vm, null);
     }
 
-    private void RecordActivity(int vmId, ProvisioningJobType type, ProvisioningJobStatus status, string? message, string? error = null)
+    private void RecordActivity(Guid vmId, ProvisioningJobType type, ProvisioningJobStatus status, string? message, string? error = null)
     {
         _db.ProvisioningJobs.Add(new ProvisioningJob
         {
@@ -399,7 +399,7 @@ public class VmService : IVmService
         });
     }
 
-    public async Task<ServiceResult> DeleteVmAsync(string userId, int vmId, bool isAdmin = false, CancellationToken ct = default)
+    public async Task<ServiceResult> DeleteVmAsync(string userId, Guid vmId, bool isAdmin = false, CancellationToken ct = default)
     {
         var (vm, isOwner, _) = await ResolveAccessAsync(userId, vmId, isAdmin, ct);
         if (vm == null || !isOwner) return ServiceResult.Fail("Only the VM owner, a Project Admin/Owner, or an administrator can destroy this VM.");
@@ -419,7 +419,7 @@ public class VmService : IVmService
         return ServiceResult.Ok();
     }
 
-    public async Task<ServiceResult> PowerActionAsync(string userId, int vmId, VmPowerAction action, bool isAdmin = false, CancellationToken ct = default)
+    public async Task<ServiceResult> PowerActionAsync(string userId, Guid vmId, VmPowerAction action, bool isAdmin = false, CancellationToken ct = default)
     {
         var (vm, isOwner, sharePerm) = await ResolveAccessAsync(userId, vmId, isAdmin, ct);
         if (vm == null) return ServiceResult.Fail("Virtual machine not found.");
@@ -449,7 +449,7 @@ public class VmService : IVmService
         }
     }
 
-    public async Task<ServiceResult<ProxmoxVmStats>> GetVmStatsAsync(string userId, int vmId, bool isAdmin = false, CancellationToken ct = default)
+    public async Task<ServiceResult<ProxmoxVmStats>> GetVmStatsAsync(string userId, Guid vmId, bool isAdmin = false, CancellationToken ct = default)
     {
         var (vm, _, _) = await ResolveAccessAsync(userId, vmId, isAdmin, ct);
         if (vm == null) return ServiceResult<ProxmoxVmStats>.Fail("VM not found.");
@@ -471,7 +471,7 @@ public class VmService : IVmService
         }
     }
 
-    public async Task<ServiceResult<VirtualMachineShare>> ShareVmAsync(string ownerOrAdminUserId, int vmId, string targetEmail, VmSharePermission permission, bool isAdmin = false, CancellationToken ct = default)
+    public async Task<ServiceResult<VirtualMachineShare>> ShareVmAsync(string ownerOrAdminUserId, Guid vmId, string targetEmail, VmSharePermission permission, bool isAdmin = false, CancellationToken ct = default)
     {
         var vm = await _db.VirtualMachines.FirstOrDefaultAsync(v => v.Id == vmId && (isAdmin || v.UserId == ownerOrAdminUserId), ct);
         if (vm == null) return ServiceResult<VirtualMachineShare>.Fail("Only the VM owner or an administrator can share this VM.");
@@ -505,7 +505,7 @@ public class VmService : IVmService
         return ServiceResult<VirtualMachineShare>.Ok(share);
     }
 
-    public async Task<ServiceResult> UnshareVmAsync(string ownerOrAdminUserId, int vmId, string targetUserId, bool isAdmin = false, CancellationToken ct = default)
+    public async Task<ServiceResult> UnshareVmAsync(string ownerOrAdminUserId, Guid vmId, string targetUserId, bool isAdmin = false, CancellationToken ct = default)
     {
         var vm = await _db.VirtualMachines.FirstOrDefaultAsync(v => v.Id == vmId && (isAdmin || v.UserId == ownerOrAdminUserId), ct);
         if (vm == null) return ServiceResult.Fail("Only the VM owner or an administrator can manage shares.");
@@ -519,7 +519,7 @@ public class VmService : IVmService
         return ServiceResult.Ok();
     }
 
-    public async Task<ServiceResult<int>> ImportExistingVmsFromProxmoxAsync(string adminUserId, int? clusterId = null, CancellationToken ct = default)
+    public async Task<ServiceResult<int>> ImportExistingVmsFromProxmoxAsync(string adminUserId, Guid? clusterId = null, CancellationToken ct = default)
     {
         var nodesQuery = _db.ProxmoxNodes.Where(n => n.IsActive && n.HypervisorType != HypervisorType.ProxmoxBackupServer);
         if (clusterId.HasValue)

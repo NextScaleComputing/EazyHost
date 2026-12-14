@@ -49,8 +49,8 @@ public class ProjectsController : Controller
         return View(items);
     }
 
-    [HttpGet("/Projects/{id:int}")]
-    public async Task<IActionResult> Details(int id)
+    [HttpGet("/Projects/{id:guid}")]
+    public async Task<IActionResult> Details(Guid id)
     {
         var project = await _db.Projects
             .Include(p => p.CreatedByUser)
@@ -136,7 +136,7 @@ public class ProjectsController : Controller
 
     [HttpPost("/Projects/Edit")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(int id, string name, string? code, string? description)
+    public async Task<IActionResult> Edit(Guid id, string name, string? code, string? description)
     {
         var (project, myRole) = await LoadProjectWithRoleAsync(id);
         if (project == null) return NotFound();
@@ -153,7 +153,7 @@ public class ProjectsController : Controller
 
     [HttpPost("/Projects/Delete")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Delete(int id)
+    public async Task<IActionResult> Delete(Guid id)
     {
         var (project, myRole) = await LoadProjectWithRoleAsync(id);
         if (project == null) return NotFound();
@@ -168,7 +168,7 @@ public class ProjectsController : Controller
 
     [HttpPost("/Projects/AddMember")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> AddMember(int projectId, string email, ProjectRole role)
+    public async Task<IActionResult> AddMember(Guid projectId, string email, ProjectRole role)
     {
         var (project, myRole) = await LoadProjectWithRoleAsync(projectId);
         if (project == null) return NotFound();
@@ -212,7 +212,7 @@ public class ProjectsController : Controller
 
     [HttpPost("/Projects/UpdateMemberRole")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> UpdateMemberRole(int projectId, int memberId, ProjectRole role)
+    public async Task<IActionResult> UpdateMemberRole(Guid projectId, Guid memberId, ProjectRole role)
     {
         var (project, myRole) = await LoadProjectWithRoleAsync(projectId);
         if (project == null) return NotFound();
@@ -241,7 +241,7 @@ public class ProjectsController : Controller
 
     [HttpPost("/Projects/RemoveMember")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> RemoveMember(int projectId, int memberId)
+    public async Task<IActionResult> RemoveMember(Guid projectId, Guid memberId)
     {
         var (project, myRole) = await LoadProjectWithRoleAsync(projectId);
         if (project == null) return NotFound();
@@ -270,7 +270,7 @@ public class ProjectsController : Controller
 
     [HttpPost("/Projects/AssignVm")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> AssignVm(int projectId, int virtualMachineId)
+    public async Task<IActionResult> AssignVm(Guid projectId, Guid virtualMachineId)
     {
         var (project, myRole) = await LoadProjectWithRoleAsync(projectId);
         if (project == null) return NotFound();
@@ -293,7 +293,7 @@ public class ProjectsController : Controller
 
     [HttpPost("/Projects/UnassignVm")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> UnassignVm(int projectId, int virtualMachineId)
+    public async Task<IActionResult> UnassignVm(Guid projectId, Guid virtualMachineId)
     {
         var (project, myRole) = await LoadProjectWithRoleAsync(projectId);
         if (project == null) return NotFound();
@@ -311,7 +311,7 @@ public class ProjectsController : Controller
         return RedirectToAction(nameof(Details), new { id = projectId });
     }
 
-    private async Task<(Project? Project, ProjectRole? Role)> LoadProjectWithRoleAsync(int id)
+    private async Task<(Project? Project, ProjectRole? Role)> LoadProjectWithRoleAsync(Guid id)
     {
         var project = await _db.Projects.Include(p => p.Members).FirstOrDefaultAsync(p => p.Id == id);
         return (project, project?.Members.FirstOrDefault(m => m.UserId == UserId)?.Role);

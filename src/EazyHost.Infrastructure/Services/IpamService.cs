@@ -16,7 +16,7 @@ public class IpamService : IIpamService
         _db = db;
     }
 
-    public async Task<IpAddress?> AllocateIpAsync(int proxmoxNodeId, int virtualMachineId, int? ipGroupId = null, CancellationToken ct = default)
+    public async Task<IpAddress?> AllocateIpAsync(Guid proxmoxNodeId, Guid virtualMachineId, Guid? ipGroupId = null, CancellationToken ct = default)
     {
         IpAddress? ip = null;
 
@@ -60,7 +60,7 @@ public class IpamService : IIpamService
         return ip;
     }
 
-    public async Task<ServiceResult> AssignIpToVmAsync(int ipAddressId, int virtualMachineId, CancellationToken ct = default)
+    public async Task<ServiceResult> AssignIpToVmAsync(Guid ipAddressId, Guid virtualMachineId, CancellationToken ct = default)
     {
         var ip = await _db.IpAddresses.FirstOrDefaultAsync(x => x.Id == ipAddressId, ct);
         if (ip == null) return ServiceResult.Fail("IP address not found.");
@@ -79,7 +79,7 @@ public class IpamService : IIpamService
         return ServiceResult.Ok();
     }
 
-    public async Task ReleaseIpAsync(int virtualMachineId, CancellationToken ct = default)
+    public async Task ReleaseIpAsync(Guid virtualMachineId, CancellationToken ct = default)
     {
         var ip = await _db.IpAddresses.FirstOrDefaultAsync(x => x.VirtualMachineId == virtualMachineId, ct);
         if (ip != null)
@@ -89,7 +89,7 @@ public class IpamService : IIpamService
         }
     }
 
-    public async Task ReleaseIpByIdAsync(int ipAddressId, CancellationToken ct = default)
+    public async Task ReleaseIpByIdAsync(Guid ipAddressId, CancellationToken ct = default)
     {
         var ip = await _db.IpAddresses.FirstOrDefaultAsync(x => x.Id == ipAddressId, ct);
         if (ip != null)
@@ -99,7 +99,7 @@ public class IpamService : IIpamService
         }
     }
 
-    public async Task<ServiceResult> ToggleReserveAsync(int ipAddressId, CancellationToken ct = default)
+    public async Task<ServiceResult> ToggleReserveAsync(Guid ipAddressId, CancellationToken ct = default)
     {
         var ip = await _db.IpAddresses.FirstOrDefaultAsync(x => x.Id == ipAddressId, ct);
         if (ip == null) return ServiceResult.Fail("IP address not found.");
@@ -110,7 +110,7 @@ public class IpamService : IIpamService
         return ServiceResult.Ok();
     }
 
-    public async Task<ServiceResult<IpAddress>> AddSingleIpAsync(int ipGroupId, string address, bool isReserved = false, string? notes = null, CancellationToken ct = default)
+    public async Task<ServiceResult<IpAddress>> AddSingleIpAsync(Guid ipGroupId, string address, bool isReserved = false, string? notes = null, CancellationToken ct = default)
     {
         var group = await _db.IpGroups.FindAsync(new object[] { ipGroupId }, ct);
         if (group == null) return ServiceResult<IpAddress>.Fail("IP group not found.");
@@ -138,14 +138,14 @@ public class IpamService : IIpamService
     }
 
     public async Task<int> BulkAddIpRangeAsync(
-        int? proxmoxNodeId,
+        Guid? proxmoxNodeId,
         string startIp,
         string endIp,
         int cidrPrefix,
         string gateway,
-        int? proxmoxClusterId = null,
+        Guid? proxmoxClusterId = null,
         string? notes = null,
-        int? ipGroupId = null,
+        Guid? ipGroupId = null,
         CancellationToken ct = default)
     {
         if (!IPAddress.TryParse(startIp.Trim(), out var start) || !IPAddress.TryParse(endIp.Trim(), out var end))

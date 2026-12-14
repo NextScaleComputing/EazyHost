@@ -4,8 +4,8 @@ namespace EazyHost.Core.Entities;
 
 public class ProvisioningJob
 {
-    public int Id { get; set; }
-    public int VirtualMachineId { get; set; }
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid VirtualMachineId { get; set; }
     public VirtualMachine VirtualMachine { get; set; } = null!;
 
     public ProvisioningJobType JobType { get; set; }

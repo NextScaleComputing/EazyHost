@@ -4,8 +4,8 @@ namespace EazyHost.Core.Entities;
 
 public class ProxmoxNode
 {
-    public int Id { get; set; }
-    public int? ProxmoxClusterId { get; set; }
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid? ProxmoxClusterId { get; set; }
     public ProxmoxCluster? ProxmoxCluster { get; set; }
     public HypervisorType HypervisorType { get; set; } = HypervisorType.Proxmox;
     public string Name { get; set; } = string.Empty;

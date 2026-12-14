@@ -7,7 +7,7 @@ using System.Text;
 namespace EazyHost.Web.Services;
 
 public record GuacSessionTicket(
-    int VmId,
+    Guid VmId,
     string UserId,
     bool IsVmConnect,
     string Hostname,
@@ -41,7 +41,7 @@ public class GuacamoleProxyService
         return token;
     }
 
-    public GuacSessionTicket? ConsumeTicket(string token, int vmId, string userId)
+    public GuacSessionTicket? ConsumeTicket(string token, Guid vmId, string userId)
     {
         if (string.IsNullOrWhiteSpace(token)) return null;
         if (!_tickets.TryRemove(token, out var ticket)) return null;

@@ -14,29 +14,29 @@ public interface IWalletService
 
 public interface IIpamService
 {
-    Task<IpAddress?> AllocateIpAsync(int proxmoxNodeId, int virtualMachineId, int? ipGroupId = null, CancellationToken ct = default);
-    Task<ServiceResult> AssignIpToVmAsync(int ipAddressId, int virtualMachineId, CancellationToken ct = default);
-    Task ReleaseIpAsync(int virtualMachineId, CancellationToken ct = default);
-    Task ReleaseIpByIdAsync(int ipAddressId, CancellationToken ct = default);
-    Task<ServiceResult> ToggleReserveAsync(int ipAddressId, CancellationToken ct = default);
-    Task<ServiceResult<IpAddress>> AddSingleIpAsync(int ipGroupId, string address, bool isReserved = false, string? notes = null, CancellationToken ct = default);
-    Task<int> BulkAddIpRangeAsync(int? proxmoxNodeId, string startIp, string endIp, int cidrPrefix, string gateway, int? proxmoxClusterId = null, string? notes = null, int? ipGroupId = null, CancellationToken ct = default);
+    Task<IpAddress?> AllocateIpAsync(Guid proxmoxNodeId, Guid virtualMachineId, Guid? ipGroupId = null, CancellationToken ct = default);
+    Task<ServiceResult> AssignIpToVmAsync(Guid ipAddressId, Guid virtualMachineId, CancellationToken ct = default);
+    Task ReleaseIpAsync(Guid virtualMachineId, CancellationToken ct = default);
+    Task ReleaseIpByIdAsync(Guid ipAddressId, CancellationToken ct = default);
+    Task<ServiceResult> ToggleReserveAsync(Guid ipAddressId, CancellationToken ct = default);
+    Task<ServiceResult<IpAddress>> AddSingleIpAsync(Guid ipGroupId, string address, bool isReserved = false, string? notes = null, CancellationToken ct = default);
+    Task<int> BulkAddIpRangeAsync(Guid? proxmoxNodeId, string startIp, string endIp, int cidrPrefix, string gateway, Guid? proxmoxClusterId = null, string? notes = null, Guid? ipGroupId = null, CancellationToken ct = default);
 }
 
 public interface IVmService
 {
     Task<ServiceResult<VirtualMachine>> DeployVmAsync(string userId, VmDeployRequest request, CancellationToken ct = default);
-    Task<ServiceResult> RebuildVmAsync(string userId, int vmId, VmRebuildRequest request, bool isAdmin = false, CancellationToken ct = default);
-    Task<ServiceResult> ResizeVmAsync(string userId, int vmId, int newPlanId, bool autoReboot = true, bool isAdmin = false, CancellationToken ct = default);
-    Task<ServiceResult> CreateSnapshotAsync(string userId, int vmId, string name, string? description, bool includeRam, bool isAdmin = false, CancellationToken ct = default);
-    Task<ServiceResult> RollbackSnapshotAsync(string userId, int vmId, string snapshotName, bool isAdmin = false, CancellationToken ct = default);
-    Task<ServiceResult> DeleteSnapshotAsync(string userId, int vmId, string snapshotName, bool isAdmin = false, CancellationToken ct = default);
-    Task<ServiceResult> CreateBackupAsync(string userId, int vmId, string storage, string mode = "snapshot", string? notes = null, bool isAdmin = false, CancellationToken ct = default);
-    Task<ServiceResult> RestoreBackupAsync(string userId, int vmId, string backupVolId, bool isAdmin = false, CancellationToken ct = default);
-    Task<ServiceResult> DeleteVmAsync(string userId, int vmId, bool isAdmin = false, CancellationToken ct = default);
-    Task<ServiceResult> PowerActionAsync(string userId, int vmId, VmPowerAction action, bool isAdmin = false, CancellationToken ct = default);
-    Task<ServiceResult<ProxmoxVmStats>> GetVmStatsAsync(string userId, int vmId, bool isAdmin = false, CancellationToken ct = default);
-    Task<ServiceResult<VirtualMachineShare>> ShareVmAsync(string ownerOrAdminUserId, int vmId, string targetEmail, VmSharePermission permission, bool isAdmin = false, CancellationToken ct = default);
-    Task<ServiceResult> UnshareVmAsync(string ownerOrAdminUserId, int vmId, string targetUserId, bool isAdmin = false, CancellationToken ct = default);
-    Task<ServiceResult<int>> ImportExistingVmsFromProxmoxAsync(string adminUserId, int? clusterId = null, CancellationToken ct = default);
+    Task<ServiceResult> RebuildVmAsync(string userId, Guid vmId, VmRebuildRequest request, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> ResizeVmAsync(string userId, Guid vmId, Guid newPlanId, bool autoReboot = true, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> CreateSnapshotAsync(string userId, Guid vmId, string name, string? description, bool includeRam, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> RollbackSnapshotAsync(string userId, Guid vmId, string snapshotName, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> DeleteSnapshotAsync(string userId, Guid vmId, string snapshotName, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> CreateBackupAsync(string userId, Guid vmId, string storage, string mode = "snapshot", string? notes = null, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> RestoreBackupAsync(string userId, Guid vmId, string backupVolId, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> DeleteVmAsync(string userId, Guid vmId, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> PowerActionAsync(string userId, Guid vmId, VmPowerAction action, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult<ProxmoxVmStats>> GetVmStatsAsync(string userId, Guid vmId, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult<VirtualMachineShare>> ShareVmAsync(string ownerOrAdminUserId, Guid vmId, string targetEmail, VmSharePermission permission, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult> UnshareVmAsync(string ownerOrAdminUserId, Guid vmId, string targetUserId, bool isAdmin = false, CancellationToken ct = default);
+    Task<ServiceResult<int>> ImportExistingVmsFromProxmoxAsync(string adminUserId, Guid? clusterId = null, CancellationToken ct = default);
 }

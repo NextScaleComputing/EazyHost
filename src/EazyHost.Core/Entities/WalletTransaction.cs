@@ -4,7 +4,7 @@ namespace EazyHost.Core.Entities;
 
 public class WalletTransaction
 {
-    public int Id { get; set; }
+    public Guid Id { get; set; } = Guid.CreateVersion7();
     public string UserId { get; set; } = string.Empty;
     public ApplicationUser User { get; set; } = null!;
 

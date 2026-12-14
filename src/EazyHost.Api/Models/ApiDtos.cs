@@ -26,14 +26,14 @@ public record ShareVmRequest([Required, EmailAddress] string Email, VmSharePermi
 public record VmShareDto(string UserId, string Email, string FullName, string Permission, DateTime SharedAt);
 
 public record BulkIpImportRequest(
-    [Required] int ProxmoxNodeId,
+    [Required] Guid ProxmoxNodeId,
     [Required] string StartIp,
     [Required] string EndIp,
     [Range(8, 32)] int CidrPrefix,
     [Required] string Gateway);
 
 public record VmSummaryDto(
-    int Id,
+    Guid Id,
     int? ProxmoxVmId,
     string Hostname,
     string Status,

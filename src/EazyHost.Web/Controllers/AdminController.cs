@@ -105,9 +105,9 @@ public class AdminController : Controller
         return View(clusters);
     }
 
-    [HttpGet("/Clusters/{id:int}")]
-    [HttpGet("/Admin/Clusters/{id:int}")]
-    public async Task<IActionResult> ClusterDetails(int id)
+    [HttpGet("/Clusters/{id:guid}")]
+    [HttpGet("/Admin/Clusters/{id:guid}")]
+    public async Task<IActionResult> ClusterDetails(Guid id)
     {
         var cluster = await _db.ProxmoxClusters.FirstOrDefaultAsync(c => c.Id == id);
         if (cluster == null) return NotFound();
@@ -202,7 +202,7 @@ public class AdminController : Controller
     [HttpPost("/Clusters/Edit")]
     [HttpPost("/Admin/EditCluster")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> EditCluster(int id, string name, string slug, HypervisorType hypervisorType, string? location, string? description, string? returnUrl = null)
+    public async Task<IActionResult> EditCluster(Guid id, string name, string slug, HypervisorType hypervisorType, string? location, string? description, string? returnUrl = null)
     {
         var cluster = await _db.ProxmoxClusters.FindAsync(id);
         if (cluster == null) return RedirectToAction(nameof(Clusters));
@@ -232,7 +232,7 @@ public class AdminController : Controller
     [HttpPost("/Clusters/Toggle")]
     [HttpPost("/Admin/ToggleCluster")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> ToggleCluster(int id)
+    public async Task<IActionResult> ToggleCluster(Guid id)
     {
         var cluster = await _db.ProxmoxClusters.FindAsync(id);
         if (cluster != null)
@@ -246,8 +246,8 @@ public class AdminController : Controller
     // --- NODES / HOSTS (/Nodes, /Clusters/{clusterId}/Nodes, /Clusters/{clusterId}/Nodes/{id}) ---
     [HttpGet("/Nodes")]
     [HttpGet("/Admin/Nodes")]
-    [HttpGet("/Clusters/{clusterId:int}/Nodes")]
-    public async Task<IActionResult> Nodes(int? clusterId = null)
+    [HttpGet("/Clusters/{clusterId:guid}/Nodes")]
+    public async Task<IActionResult> Nodes(Guid? clusterId = null)
     {
         var clusters = await _db.ProxmoxClusters.OrderBy(c => c.Id).ToListAsync();
         ProxmoxCluster? selectedCluster = null;
@@ -289,9 +289,9 @@ public class AdminController : Controller
         return View(model);
     }
 
-    [HttpGet("/Nodes/{id:int}")]
-    [HttpGet("/Admin/NodeDetails/{id:int}")]
-    public async Task<IActionResult> NodeDetailsLegacy(int id)
+    [HttpGet("/Nodes/{id:guid}")]
+    [HttpGet("/Admin/NodeDetails/{id:guid}")]
+    public async Task<IActionResult> NodeDetailsLegacy(Guid id)
     {
         var clusterId = await _db.ProxmoxNodes
             .Where(n => n.Id == id)
@@ -301,16 +301,16 @@ public class AdminController : Controller
         if (clusterId.HasValue)
             return Redirect($"/Clusters/{clusterId.Value}/Nodes/{id}");
 
-        return await NodeDetails(0, id);
+        return await NodeDetails(Guid.Empty, id);
     }
 
-    [HttpGet("/Clusters/{clusterId:int}/Nodes/{id:int}")]
-    public async Task<IActionResult> NodeDetails(int clusterId, int id)
+    [HttpGet("/Clusters/{clusterId:guid}/Nodes/{id:guid}")]
+    public async Task<IActionResult> NodeDetails(Guid clusterId, Guid id)
     {
         var node = await _db.ProxmoxNodes
             .Include(n => n.ProxmoxCluster)
             .Include(n => n.IpAddresses)
-            .FirstOrDefaultAsync(n => n.Id == id && (clusterId == 0 || n.ProxmoxClusterId == clusterId));
+            .FirstOrDefaultAsync(n => n.Id == id && (clusterId == Guid.Empty || n.ProxmoxClusterId == clusterId));
         if (node == null) return NotFound();
 
         if (node.ProxmoxCluster != null)
@@ -372,9 +372,9 @@ public class AdminController : Controller
         });
     }
 
-    [HttpPost("/Nodes/{id:int}/Docker/ContainerAction")]
+    [HttpPost("/Nodes/{id:guid}/Docker/ContainerAction")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> DockerContainerAction(int id, string containerId, string action)
+    public async Task<IActionResult> DockerContainerAction(Guid id, string containerId, string action)
     {
         var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == id && n.HypervisorType == HypervisorType.DockerHost);
         if (node == null) return NotFound();
@@ -390,8 +390,8 @@ public class AdminController : Controller
         return Redirect(node.ProxmoxClusterId.HasValue ? $"/Clusters/{node.ProxmoxClusterId.Value}/Nodes/{node.Id}" : $"/Nodes/{node.Id}");
     }
 
-    [HttpGet("/Nodes/{id:int}/Docker/ContainerLogs")]
-    public async Task<IActionResult> DockerContainerLogs(int id, string containerId, int tail = 200)
+    [HttpGet("/Nodes/{id:guid}/Docker/ContainerLogs")]
+    public async Task<IActionResult> DockerContainerLogs(Guid id, string containerId, int tail = 200)
     {
         var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == id && n.HypervisorType == HypervisorType.DockerHost);
         if (node == null) return NotFound(new { error = "Docker host not found." });
@@ -406,9 +406,9 @@ public class AdminController : Controller
         }
     }
 
-    [HttpPost("/Nodes/{id:int}/Docker/PullImage")]
+    [HttpPost("/Nodes/{id:guid}/Docker/PullImage")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> DockerPullImage(int id, string imageName)
+    public async Task<IActionResult> DockerPullImage(Guid id, string imageName)
     {
         var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == id && n.HypervisorType == HypervisorType.DockerHost);
         if (node == null) return NotFound();
@@ -431,9 +431,9 @@ public class AdminController : Controller
         return Redirect(node.ProxmoxClusterId.HasValue ? $"/Clusters/{node.ProxmoxClusterId.Value}/Nodes/{node.Id}" : $"/Nodes/{node.Id}");
     }
 
-    [HttpPost("/Nodes/{id:int}/Docker/PruneImages")]
+    [HttpPost("/Nodes/{id:guid}/Docker/PruneImages")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> DockerPruneImages(int id)
+    public async Task<IActionResult> DockerPruneImages(Guid id)
     {
         var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == id && n.HypervisorType == HypervisorType.DockerHost);
         if (node == null) return NotFound();
@@ -450,9 +450,9 @@ public class AdminController : Controller
         return Redirect(node.ProxmoxClusterId.HasValue ? $"/Clusters/{node.ProxmoxClusterId.Value}/Nodes/{node.Id}" : $"/Nodes/{node.Id}");
     }
 
-    [HttpPost("/Nodes/{id:int}/Docker/RestartStack")]
+    [HttpPost("/Nodes/{id:guid}/Docker/RestartStack")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> DockerRestartStack(int id, string stackName)
+    public async Task<IActionResult> DockerRestartStack(Guid id, string stackName)
     {
         var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == id && n.HypervisorType == HypervisorType.DockerHost);
         if (node == null) return NotFound();
@@ -468,8 +468,8 @@ public class AdminController : Controller
         return Redirect(node.ProxmoxClusterId.HasValue ? $"/Clusters/{node.ProxmoxClusterId.Value}/Nodes/{node.Id}" : $"/Nodes/{node.Id}");
     }
 
-    [HttpGet("/Nodes/{id:int}/DiskSmart")]
-    public async Task<IActionResult> DiskSmart(int id, string disk)
+    [HttpGet("/Nodes/{id:guid}/DiskSmart")]
+    public async Task<IActionResult> DiskSmart(Guid id, string disk)
     {
         if (string.IsNullOrWhiteSpace(disk) || !disk.StartsWith("/dev/", StringComparison.Ordinal))
             return BadRequest(new { error = "Invalid disk device path." });
@@ -533,7 +533,7 @@ public class AdminController : Controller
     [HttpPost("/Nodes/Edit")]
     [HttpPost("/Admin/EditNode")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> EditNode(int id, int? proxmoxClusterId, HypervisorType? hypervisorType, string name, string host, int port, string nodeName, string storagePool, string bridgeName, string? username, string? password, string? apiTokenId, string? apiTokenSecret, string? returnUrl = null)
+    public async Task<IActionResult> EditNode(Guid id, Guid? proxmoxClusterId, HypervisorType? hypervisorType, string name, string host, int port, string nodeName, string storagePool, string bridgeName, string? username, string? password, string? apiTokenId, string? apiTokenSecret, string? returnUrl = null)
     {
         var node = await _db.ProxmoxNodes.FindAsync(id);
         if (node == null) return RedirectToAction(nameof(Nodes));
@@ -571,7 +571,7 @@ public class AdminController : Controller
     [HttpPost("/Nodes/Toggle")]
     [HttpPost("/Admin/ToggleNode")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> ToggleNode(int id, string? returnUrl = null)
+    public async Task<IActionResult> ToggleNode(Guid id, string? returnUrl = null)
     {
         var node = await _db.ProxmoxNodes.FindAsync(id);
         if (node != null)
@@ -584,9 +584,9 @@ public class AdminController : Controller
             : RedirectToAction(nameof(Nodes));
     }
 
-    [HttpGet("/Nodes/{id:int}/Test")]
-    [HttpGet("/Admin/TestNode/{id:int}")]
-    public async Task<IActionResult> TestNode(int id)
+    [HttpGet("/Nodes/{id:guid}/Test")]
+    [HttpGet("/Admin/TestNode/{id:guid}")]
+    public async Task<IActionResult> TestNode(Guid id)
     {
         var node = await _db.ProxmoxNodes.FindAsync(id);
         if (node == null) return NotFound(new { isOnline = false, errorMessage = "Node not found." });
@@ -604,7 +604,7 @@ public class AdminController : Controller
     [HttpPost("/Clusters/SyncVms")]
     [HttpPost("/Admin/ImportProxmoxVms")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> ImportProxmoxVms(int? clusterId = null, string? returnUrl = null)
+    public async Task<IActionResult> ImportProxmoxVms(Guid? clusterId = null, string? returnUrl = null)
     {
         var adminUserId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
         var res = await _vmService.ImportExistingVmsFromProxmoxAsync(adminUserId, clusterId);
@@ -623,7 +623,7 @@ public class AdminController : Controller
     // --- UNIFIED IPAM WITH IP GROUPS (/IpPool & /IpPool/{id}) ---
     [HttpGet("/IpPool")]
     [HttpGet("/Admin/IpPool")]
-    public async Task<IActionResult> IpPool(int? clusterId = null, int? nodeId = null)
+    public async Task<IActionResult> IpPool(Guid? clusterId = null, Guid? nodeId = null)
     {
         if (nodeId.HasValue)
             return Redirect($"/IpPool/All?nodeId={nodeId.Value}");
@@ -657,8 +657,8 @@ public class AdminController : Controller
         return View(model);
     }
 
-    [HttpGet("/IpPool/{id:int}")]
-    public async Task<IActionResult> IpGroupDetails(int id)
+    [HttpGet("/IpPool/{id:guid}")]
+    public async Task<IActionResult> IpGroupDetails(Guid id)
     {
         var group = await _db.IpGroups
             .Include(g => g.ProxmoxCluster)
@@ -690,7 +690,7 @@ public class AdminController : Controller
     }
 
     [HttpGet("/IpPool/All")]
-    public async Task<IActionResult> IpPoolAll(int? clusterId = null, int? nodeId = null)
+    public async Task<IActionResult> IpPoolAll(Guid? clusterId = null, Guid? nodeId = null)
     {
         ViewData["Breadcrumbs"] = new List<BreadcrumbItem>
         {
@@ -723,7 +723,7 @@ public class AdminController : Controller
 
     [HttpPost("/IpPool/Groups/Create")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> CreateIpGroup(string name, string networkCidr, string gateway, int? vlanId, string? dnsServers, int? proxmoxClusterId, string? description)
+    public async Task<IActionResult> CreateIpGroup(string name, string networkCidr, string gateway, int? vlanId, string? dnsServers, Guid? proxmoxClusterId, string? description)
     {
         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(networkCidr) || string.IsNullOrWhiteSpace(gateway))
         {
@@ -755,7 +755,7 @@ public class AdminController : Controller
 
     [HttpPost("/IpPool/Groups/Edit")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> EditIpGroup(int id, string name, string networkCidr, string gateway, int? vlanId, string? dnsServers, int? proxmoxClusterId, string? description, string? returnUrl = null)
+    public async Task<IActionResult> EditIpGroup(Guid id, string name, string networkCidr, string gateway, int? vlanId, string? dnsServers, Guid? proxmoxClusterId, string? description, string? returnUrl = null)
     {
         var group = await _db.IpGroups.Include(g => g.IpAddresses).FirstOrDefaultAsync(g => g.Id == id);
         if (group == null) return RedirectToAction(nameof(IpPool));
@@ -788,7 +788,7 @@ public class AdminController : Controller
 
     [HttpPost("/IpPool/Groups/Delete")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> DeleteIpGroup(int id)
+    public async Task<IActionResult> DeleteIpGroup(Guid id)
     {
         var group = await _db.IpGroups.Include(g => g.IpAddresses).FirstOrDefaultAsync(g => g.Id == id);
         if (group == null) return RedirectToAction(nameof(IpPool));
@@ -809,7 +809,7 @@ public class AdminController : Controller
     [HttpPost("/IpPool/BulkImport")]
     [HttpPost("/Admin/BulkAddIps")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> BulkAddIps(int? ipGroupId, int? proxmoxClusterId, int? proxmoxNodeId, string startIp, string endIp, int cidrPrefix, string gateway, string? notes, string? returnUrl = null)
+    public async Task<IActionResult> BulkAddIps(Guid? ipGroupId, Guid? proxmoxClusterId, Guid? proxmoxNodeId, string startIp, string endIp, int cidrPrefix, string gateway, string? notes, string? returnUrl = null)
     {
         try
         {
@@ -825,7 +825,7 @@ public class AdminController : Controller
 
     [HttpPost("/IpPool/AddSingle")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> AddSingleIp(int ipGroupId, string address, bool isReserved, string? notes, string? returnUrl = null)
+    public async Task<IActionResult> AddSingleIp(Guid ipGroupId, string address, bool isReserved, string? notes, string? returnUrl = null)
     {
         var res = await _ipam.AddSingleIpAsync(ipGroupId, address, isReserved, notes);
         if (res.Success)
@@ -838,7 +838,7 @@ public class AdminController : Controller
 
     [HttpPost("/IpPool/ToggleReserve")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> ToggleReserveIp(int id, string? returnUrl = null)
+    public async Task<IActionResult> ToggleReserveIp(Guid id, string? returnUrl = null)
     {
         var res = await _ipam.ToggleReserveAsync(id);
         if (res.Success)
@@ -852,7 +852,7 @@ public class AdminController : Controller
     [HttpPost("/IpPool/Assign")]
     [HttpPost("/Admin/AssignIp")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> AssignIp(int ipAddressId, int virtualMachineId, string? returnUrl = null)
+    public async Task<IActionResult> AssignIp(Guid ipAddressId, Guid virtualMachineId, string? returnUrl = null)
     {
         var res = await _ipam.AssignIpToVmAsync(ipAddressId, virtualMachineId);
         if (res.Success)
@@ -866,7 +866,7 @@ public class AdminController : Controller
     [HttpPost("/IpPool/Release")]
     [HttpPost("/Admin/ReleaseIp")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> ReleaseIp(int id, string? returnUrl = null)
+    public async Task<IActionResult> ReleaseIp(Guid id, string? returnUrl = null)
     {
         await _ipam.ReleaseIpByIdAsync(id);
         TempData["Success"] = "Released IP address back to Available pool.";
@@ -876,7 +876,7 @@ public class AdminController : Controller
     [HttpPost("/IpPool/Delete")]
     [HttpPost("/Admin/DeleteIp")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> DeleteIp(int id, string? returnUrl = null)
+    public async Task<IActionResult> DeleteIp(Guid id, string? returnUrl = null)
     {
         var ip = await _db.IpAddresses.FindAsync(id);
         if (ip == null) return RedirectIpReturn(returnUrl, null);
@@ -902,7 +902,7 @@ public class AdminController : Controller
             .OrderBy(v => v.Hostname)
             .ToListAsync();
 
-    private IActionResult RedirectIpReturn(string? returnUrl, int? groupId)
+    private IActionResult RedirectIpReturn(string? returnUrl, Guid? groupId)
     {
         if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
             return LocalRedirect(returnUrl);
@@ -949,7 +949,7 @@ public class AdminController : Controller
     [HttpPost("/Plans/Edit")]
     [HttpPost("/Admin/EditPlan")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> EditPlan(int id, string name, string slug, int cpuCores, int memoryMb, int diskGb, string? description)
+    public async Task<IActionResult> EditPlan(Guid id, string name, string slug, int cpuCores, int memoryMb, int diskGb, string? description)
     {
         var plan = await _db.VmPlans.FindAsync(id);
         if (plan == null) return RedirectToAction(nameof(Plans));
@@ -969,7 +969,7 @@ public class AdminController : Controller
     [HttpPost("/Plans/Toggle")]
     [HttpPost("/Admin/TogglePlan")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> TogglePlan(int id)
+    public async Task<IActionResult> TogglePlan(Guid id)
     {
         var plan = await _db.VmPlans.FindAsync(id);
         if (plan != null)
@@ -1010,7 +1010,7 @@ public class AdminController : Controller
         }
 
         if (!template.ProxmoxClusterId.HasValue)
-            template.ProxmoxClusterId = await _db.ProxmoxClusters.OrderBy(c => c.Id).Select(c => (int?)c.Id).FirstOrDefaultAsync();
+            template.ProxmoxClusterId = await _db.ProxmoxClusters.OrderBy(c => c.Id).Select(c => (Guid?)c.Id).FirstOrDefaultAsync();
 
         template.Slug = template.Slug.Trim().ToLowerInvariant();
         template.IsActive = true;
@@ -1025,7 +1025,7 @@ public class AdminController : Controller
     [HttpPost("/Templates/Edit")]
     [HttpPost("/Admin/EditTemplate")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> EditTemplate(int id, int? proxmoxClusterId, string name, string slug, int proxmoxTemplateVmId, string? templatePath, string defaultUsername, string? description, string? returnUrl = null)
+    public async Task<IActionResult> EditTemplate(Guid id, Guid? proxmoxClusterId, string name, string slug, int proxmoxTemplateVmId, string? templatePath, string defaultUsername, string? description, string? returnUrl = null)
     {
         var tpl = await _db.OsTemplates.FindAsync(id);
         if (tpl == null) return RedirectToAction(nameof(Templates));
@@ -1048,7 +1048,7 @@ public class AdminController : Controller
     [HttpPost("/Templates/Toggle")]
     [HttpPost("/Admin/ToggleTemplate")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> ToggleTemplate(int id, string? returnUrl = null)
+    public async Task<IActionResult> ToggleTemplate(Guid id, string? returnUrl = null)
     {
         var tpl = await _db.OsTemplates.FindAsync(id);
         if (tpl != null)

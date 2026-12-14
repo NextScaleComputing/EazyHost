@@ -84,8 +84,8 @@ public class VmsController : ControllerBase
         return Ok(new { owned, sharedWithMe });
     }
 
-    [HttpGet("{id:int}")]
-    public async Task<IActionResult> GetVm(int id)
+    [HttpGet("{id:guid}")]
+    public async Task<IActionResult> GetVm(Guid id)
     {
         var vm = await _db.VirtualMachines
             .Include(v => v.User)
@@ -144,56 +144,56 @@ public class VmsController : ControllerBase
         });
     }
 
-    [HttpGet("{id:int}/stats")]
-    public async Task<IActionResult> GetStats(int id)
+    [HttpGet("{id:guid}/stats")]
+    public async Task<IActionResult> GetStats(Guid id)
     {
         var res = await _vmService.GetVmStatsAsync(UserId, id, IsAdmin);
         if (!res.Success) return BadRequest(new { error = res.Error });
         return Ok(res.Data);
     }
 
-    [HttpPost("{id:int}/power")]
-    public async Task<IActionResult> PowerAction(int id, [FromBody] PowerActionRequest request)
+    [HttpPost("{id:guid}/power")]
+    public async Task<IActionResult> PowerAction(Guid id, [FromBody] PowerActionRequest request)
     {
         var res = await _vmService.PowerActionAsync(UserId, id, request.Action, IsAdmin);
         if (!res.Success) return BadRequest(new { error = res.Error });
         return Ok(new { message = $"Sent '{request.Action}' command." });
     }
 
-    [HttpPost("{id:int}/rebuild")]
-    public async Task<IActionResult> RebuildVm(int id, [FromBody] VmRebuildRequest request)
+    [HttpPost("{id:guid}/rebuild")]
+    public async Task<IActionResult> RebuildVm(Guid id, [FromBody] VmRebuildRequest request)
     {
         var res = await _vmService.RebuildVmAsync(UserId, id, request, IsAdmin);
         if (!res.Success) return BadRequest(new { error = res.Error });
         return Ok(new { message = "OS rebuild queued." });
     }
 
-    [HttpPost("{id:int}/shares")]
-    public async Task<IActionResult> ShareVm(int id, [FromBody] ShareVmRequest request)
+    [HttpPost("{id:guid}/shares")]
+    public async Task<IActionResult> ShareVm(Guid id, [FromBody] ShareVmRequest request)
     {
         var res = await _vmService.ShareVmAsync(UserId, id, request.Email, request.Permission, IsAdmin);
         if (!res.Success) return BadRequest(new { error = res.Error });
         return Ok(new { message = $"Shared with {request.Email} as {request.Permission}." });
     }
 
-    [HttpDelete("{id:int}/shares/{targetUserId}")]
-    public async Task<IActionResult> UnshareVm(int id, string targetUserId)
+    [HttpDelete("{id:guid}/shares/{targetUserId}")]
+    public async Task<IActionResult> UnshareVm(Guid id, string targetUserId)
     {
         var res = await _vmService.UnshareVmAsync(UserId, id, targetUserId, IsAdmin);
         if (!res.Success) return BadRequest(new { error = res.Error });
         return Ok(new { message = "Share revoked." });
     }
 
-    [HttpDelete("{id:int}")]
-    public async Task<IActionResult> DeleteVm(int id)
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> DeleteVm(Guid id)
     {
         var res = await _vmService.DeleteVmAsync(UserId, id, IsAdmin);
         if (!res.Success) return BadRequest(new { error = res.Error });
         return Ok(new { message = "VM deletion queued." });
     }
 
-    [HttpPost("{id:int}/console-ticket")]
-    public async Task<IActionResult> CreateConsoleTicket(int id)
+    [HttpPost("{id:guid}/console-ticket")]
+    public async Task<IActionResult> CreateConsoleTicket(Guid id)
     {
         var vm = await _db.VirtualMachines
             .Include(v => v.ProxmoxNode)

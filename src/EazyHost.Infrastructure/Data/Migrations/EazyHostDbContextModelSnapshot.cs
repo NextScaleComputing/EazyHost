@@ -100,11 +100,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.ClusterStorageLink", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<string>("ContentTypes")
                         .IsRequired()
@@ -132,8 +130,8 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Property<int>("Protocol")
                         .HasColumnType("int");
 
-                    b.Property<int>("ProxmoxClusterId")
-                        .HasColumnType("int");
+                    b.Property<Guid>("ProxmoxClusterId")
+                        .HasColumnType("char(36)");
 
                     b.Property<string>("SharePassword")
                         .HasMaxLength(255)
@@ -148,8 +146,8 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
 
-                    b.Property<int>("StorageNasId")
-                        .HasColumnType("int");
+                    b.Property<Guid>("StorageNasId")
+                        .HasColumnType("char(36)");
 
                     b.HasKey("Id");
 
@@ -162,17 +160,15 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.ClusterUserAccess", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
 
-                    b.Property<int>("ProxmoxClusterId")
-                        .HasColumnType("int");
+                    b.Property<Guid>("ProxmoxClusterId")
+                        .HasColumnType("char(36)");
 
                     b.Property<string>("UserId")
                         .IsRequired()
@@ -190,11 +186,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.IpAddress", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<string>("Address")
                         .IsRequired()
@@ -209,8 +203,8 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .HasMaxLength(45)
                         .HasColumnType("varchar(45)");
 
-                    b.Property<int?>("IpGroupId")
-                        .HasColumnType("int");
+                    b.Property<Guid?>("IpGroupId")
+                        .HasColumnType("char(36)");
 
                     b.Property<bool>("IsReserved")
                         .HasColumnType("tinyint(1)");
@@ -218,14 +212,14 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Property<string>("Notes")
                         .HasColumnType("longtext");
 
-                    b.Property<int?>("ProxmoxClusterId")
-                        .HasColumnType("int");
+                    b.Property<Guid?>("ProxmoxClusterId")
+                        .HasColumnType("char(36)");
 
-                    b.Property<int?>("ProxmoxNodeId")
-                        .HasColumnType("int");
+                    b.Property<Guid?>("ProxmoxNodeId")
+                        .HasColumnType("char(36)");
 
-                    b.Property<int?>("VirtualMachineId")
-                        .HasColumnType("int");
+                    b.Property<Guid?>("VirtualMachineId")
+                        .HasColumnType("char(36)");
 
                     b.HasKey("Id");
 
@@ -246,11 +240,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.IpGroup", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<int>("CidrPrefix")
                         .HasColumnType("int");
@@ -284,8 +276,8 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("varchar(64)");
 
-                    b.Property<int?>("ProxmoxClusterId")
-                        .HasColumnType("int");
+                    b.Property<Guid?>("ProxmoxClusterId")
+                        .HasColumnType("char(36)");
 
                     b.Property<int?>("VlanId")
                         .HasColumnType("int");
@@ -299,11 +291,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.Order", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<decimal>("Amount")
                         .HasPrecision(18, 2)
@@ -324,11 +314,11 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasColumnType("varchar(255)");
 
-                    b.Property<int?>("VirtualMachineId")
-                        .HasColumnType("int");
+                    b.Property<Guid?>("VirtualMachineId")
+                        .HasColumnType("char(36)");
 
-                    b.Property<int>("VmPlanId")
-                        .HasColumnType("int");
+                    b.Property<Guid>("VmPlanId")
+                        .HasColumnType("char(36)");
 
                     b.HasKey("Id");
 
@@ -346,11 +336,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.OsTemplate", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<string>("DefaultUsername")
                         .IsRequired()
@@ -374,8 +362,8 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
 
-                    b.Property<int?>("ProxmoxClusterId")
-                        .HasColumnType("int");
+                    b.Property<Guid?>("ProxmoxClusterId")
+                        .HasColumnType("char(36)");
 
                     b.Property<int>("ProxmoxTemplateVmId")
                         .HasColumnType("int");
@@ -402,11 +390,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.Project", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<string>("Code")
                         .HasMaxLength(24)
@@ -448,17 +434,15 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.ProjectMember", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<DateTime>("JoinedAt")
                         .HasColumnType("datetime(6)");
 
-                    b.Property<int>("ProjectId")
-                        .HasColumnType("int");
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("char(36)");
 
                     b.Property<int>("Role")
                         .HasColumnType("int");
@@ -479,11 +463,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.ProvisioningJob", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<int>("Attempts")
                         .HasColumnType("int");
@@ -514,8 +496,8 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
-                    b.Property<int>("VirtualMachineId")
-                        .HasColumnType("int");
+                    b.Property<Guid>("VirtualMachineId")
+                        .HasColumnType("char(36)");
 
                     b.HasKey("Id");
 
@@ -526,11 +508,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.ProxmoxCluster", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
@@ -569,11 +549,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.ProxmoxNode", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<string>("ApiTokenId")
                         .HasMaxLength(200)
@@ -622,8 +600,8 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Property<int>("Port")
                         .HasColumnType("int");
 
-                    b.Property<int?>("ProxmoxClusterId")
-                        .HasColumnType("int");
+                    b.Property<Guid?>("ProxmoxClusterId")
+                        .HasColumnType("char(36)");
 
                     b.Property<string>("StoragePool")
                         .IsRequired()
@@ -649,11 +627,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.StorageNas", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<string>("ApiKey")
                         .HasMaxLength(512)
@@ -710,11 +686,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.VirtualMachine", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
@@ -735,14 +709,14 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("varchar(1000)");
 
-                    b.Property<int>("OsTemplateId")
-                        .HasColumnType("int");
+                    b.Property<Guid>("OsTemplateId")
+                        .HasColumnType("char(36)");
 
-                    b.Property<int?>("ProjectId")
-                        .HasColumnType("int");
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("char(36)");
 
-                    b.Property<int>("ProxmoxNodeId")
-                        .HasColumnType("int");
+                    b.Property<Guid>("ProxmoxNodeId")
+                        .HasColumnType("char(36)");
 
                     b.Property<int?>("ProxmoxVmId")
                         .HasColumnType("int");
@@ -765,8 +739,8 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasColumnType("varchar(255)");
 
-                    b.Property<int>("VmPlanId")
-                        .HasColumnType("int");
+                    b.Property<Guid>("VmPlanId")
+                        .HasColumnType("char(36)");
 
                     b.HasKey("Id");
 
@@ -785,11 +759,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.VirtualMachineShare", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<int>("Permission")
                         .HasColumnType("int");
@@ -801,8 +773,8 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasColumnType("varchar(255)");
 
-                    b.Property<int>("VirtualMachineId")
-                        .HasColumnType("int");
+                    b.Property<Guid>("VirtualMachineId")
+                        .HasColumnType("char(36)");
 
                     b.HasKey("Id");
 
@@ -816,11 +788,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.VmPlan", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<int>("BandwidthGb")
                         .HasColumnType("int");
@@ -871,11 +841,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.WalletTransaction", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<decimal>("Amount")
                         .HasPrecision(18, 2)
@@ -935,11 +903,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<string>("ClaimType")
                         .HasColumnType("longtext");
@@ -960,11 +926,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<string>", b =>
                 {
-                    b.Property<int>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<string>("ClaimType")
                         .HasColumnType("longtext");
@@ -1374,11 +1338,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.SystemLog", b =>
                 {
-                    b.Property<long>("Id")
+                    b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+                        .HasColumnType("char(36)");
 
                     b.Property<string>("Action")
                         .IsRequired()

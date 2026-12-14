@@ -2,7 +2,7 @@ namespace EazyHost.Core.Entities;
 
 public class SystemLog
 {
-    public long Id { get; set; }
+    public Guid Id { get; set; } = Guid.CreateVersion7();
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public string Level { get; set; } = "Info";
     public string Category { get; set; } = "System";

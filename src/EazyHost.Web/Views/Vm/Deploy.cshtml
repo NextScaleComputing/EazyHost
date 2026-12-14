@@ -9,7 +9,7 @@
         Model.Templates.Select(t => new
         {
             id = t.Id,
-            clusterId = t.ProxmoxClusterId ?? 0,
+            clusterId = t.ProxmoxClusterId?.ToString() ?? "",
             name = t.Name,
             osKey = UiIconHelper.DetectOsKey(t.Name),
             desc = t.Description ?? "",
@@ -21,9 +21,9 @@
 
 <div class="w-full px-5 sm:px-7 py-6 space-y-6"
      x-data="{
-         selectedCluster: @Model.ClusterId,
+         selectedCluster: '@Model.ClusterId',
          selectedNode: '',
-         selectedTemplate: @Model.OsTemplateId,
+         selectedTemplate: '@Model.OsTemplateId',
          allNodes: @nodesJson,
          allTemplates: @templatesJson,
          get clusterNodes() { return this.allNodes.filter(n => n.clusterId == this.selectedCluster); },
@@ -32,7 +32,7 @@
              this.selectedCluster = id;
              this.selectedNode = '';
              const first = this.clusterTemplates[0];
-             this.selectedTemplate = first ? first.id : 0;
+             this.selectedTemplate = first ? first.id : '';
          },
          osBadgeClass(key) {
              if (key === 'ubuntu') return 'bg-orange-50 text-orange-600 border-orange-200';
@@ -76,8 +76,8 @@
                 @foreach (var c in Model.Clusters)
                 {
                     var isHv = c.HypervisorType == HypervisorType.HyperV;
-                    <label class="cursor-pointer block" @@click="selectCluster(@c.Id)">
-                        <input type="radio" name="ClusterId" value="@c.Id" :checked="selectedCluster == @c.Id" class="peer sr-only" />
+                    <label class="cursor-pointer block" @@click="selectCluster('@c.Id')">
+                        <input type="radio" name="ClusterId" value="@c.Id" :checked="selectedCluster == '@c.Id'" class="peer sr-only" />
                         <div class="rounded-xl border border-slate-200 bg-white hover:border-slate-300 peer-checked:border-blue-600 peer-checked:bg-blue-50/50 peer-checked:ring-1 peer-checked:ring-blue-600 p-4 transition-colors duration-150 h-full">
                             <div class="flex items-center justify-between gap-2.5">
                                 <div class="flex items-center gap-2.5 min-w-0">

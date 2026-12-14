@@ -57,7 +57,7 @@
                     @foreach (var t in Model.Templates)
                     {
                         var isHv = t.ProxmoxCluster?.HypervisorType == HypervisorType.HyperV;
-                        var editJson = System.Text.Json.JsonSerializer.Serialize(new { id = t.Id, clusterId = t.ProxmoxClusterId ?? 0, name = t.Name, slug = t.Slug, proxmoxTemplateVmId = t.ProxmoxTemplateVmId, templatePath = t.TemplatePath ?? "", defaultUsername = t.DefaultUsername, description = t.Description ?? "" });
+                        var editJson = System.Text.Json.JsonSerializer.Serialize(new { id = t.Id, clusterId = t.ProxmoxClusterId?.ToString() ?? "", name = t.Name, slug = t.Slug, proxmoxTemplateVmId = t.ProxmoxTemplateVmId, templatePath = t.TemplatePath ?? "", defaultUsername = t.DefaultUsername, description = t.Description ?? "" });
                         var searchText = $"{t.Name} {t.Slug} {t.Description} {t.ProxmoxCluster?.Name} {t.ProxmoxTemplateVmId} {t.TemplatePath} {t.DefaultUsername}".ToLowerInvariant();
                         <tr class="template-row hover:bg-slate-50/80 transition-colors duration-150" data-search="@searchText">
                             <td class="px-5 py-3.5">

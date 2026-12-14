@@ -4,7 +4,7 @@ namespace EazyHost.Core.Entities;
 
 public class StorageNas
 {
-    public int Id { get; set; }
+    public Guid Id { get; set; } = Guid.CreateVersion7();
     public string Name { get; set; } = string.Empty;
     public NasVendorType Vendor { get; set; } = NasVendorType.TrueNas;
     public string Host { get; set; } = string.Empty;

@@ -238,8 +238,8 @@
                             var searchText = $"{vm.ProxmoxVmId} {vm.ExternalVmId} {vm.Hostname} {vm.Project?.Name} {vm.Project?.Code} {vm.OsTemplate?.Name} {cluster?.Name} {vm.ProxmoxNode.NodeName} {vm.AssignedIp?.Address} {vm.VmPlan.Name}".ToLowerInvariant();
                             <tr class="vm-row hover:bg-slate-50/80 transition-colors duration-150"
                                 data-hv="@hvKey"
-                                data-cluster="@(cluster?.Id ?? 0)"
-                                data-project="@(vm.ProjectId ?? 0)"
+                                data-cluster="@(cluster?.Id.ToString() ?? "")"
+                                data-project="@(vm.ProjectId?.ToString() ?? "")"
                                 data-search="@searchText"
                                 data-status="@effStatus.ToString().ToLowerInvariant()">
                                 <td class="px-5 py-3.5 font-mono text-[13px] font-medium text-slate-600 tabular-nums whitespace-nowrap">
@@ -362,7 +362,7 @@
                             var searchText = $"{vm.ProxmoxVmId} {vm.ExternalVmId} {vm.Hostname} {vm.OsTemplate?.Name} {cluster?.Name} {vm.ProxmoxNode.NodeName} {vm.AssignedIp?.Address} {vm.VmPlan.Name} shared".ToLowerInvariant();
                             <tr class="vm-row hover:bg-slate-50/80 transition-colors duration-150"
                                 data-hv="@hvKey"
-                                data-cluster="@(cluster?.Id ?? 0)"
+                                data-cluster="@(cluster?.Id.ToString() ?? "")"
                                 data-search="@searchText"
                                 data-status="@effStatus.ToString().ToLowerInvariant()">
                                 <td class="px-5 py-3.5 font-mono text-[13px] font-medium text-slate-600 tabular-nums whitespace-nowrap">

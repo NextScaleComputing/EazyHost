@@ -10,7 +10,7 @@ public class VmListViewModel
     public List<VirtualMachineShare> SharedWithMe { get; set; } = new();
     public List<ProxmoxCluster> Clusters { get; set; } = new();
     public List<Project> Projects { get; set; } = new();
-    public Dictionary<int, EazyHost.Core.Models.ProxmoxClusterVmInfo> LiveSpecs { get; set; } = new();
+    public Dictionary<Guid, EazyHost.Core.Models.ProxmoxClusterVmInfo> LiveSpecs { get; set; } = new();
     public DateTime? LiveSpecsSyncedAtUtc { get; set; }
 }
 
@@ -24,17 +24,17 @@ public class WalletViewModel
 public class VmDeployViewModel
 {
     [Required]
-    public int ClusterId { get; set; }
+    public Guid ClusterId { get; set; }
 
-    public int? ProxmoxNodeId { get; set; }
-    public int? ProjectId { get; set; }
-    public int? IpGroupId { get; set; }
-
-    [Required]
-    public int VmPlanId { get; set; }
+    public Guid? ProxmoxNodeId { get; set; }
+    public Guid? ProjectId { get; set; }
+    public Guid? IpGroupId { get; set; }
 
     [Required]
-    public int OsTemplateId { get; set; }
+    public Guid VmPlanId { get; set; }
+
+    [Required]
+    public Guid OsTemplateId { get; set; }
 
     [Required, StringLength(63, MinimumLength = 3)]
     [RegularExpression(@"^[a-zA-Z0-9][a-zA-Z0-9\-\.]*[a-zA-Z0-9]$", ErrorMessage = "Hostname may contain letters, numbers, dots, and hyphens.")]

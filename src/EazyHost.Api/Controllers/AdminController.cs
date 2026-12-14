@@ -73,8 +73,8 @@ public class AdminController : ControllerBase
         return Ok(nodes);
     }
 
-    [HttpGet("nodes/{id:int}")]
-    public async Task<IActionResult> NodeDetails(int id)
+    [HttpGet("nodes/{id:guid}")]
+    public async Task<IActionResult> NodeDetails(Guid id)
     {
         var node = await _db.ProxmoxNodes.FindAsync(id);
         if (node == null) return NotFound();
@@ -102,8 +102,8 @@ public class AdminController : ControllerBase
         });
     }
 
-    [HttpGet("nodes/{id:int}/test")]
-    public async Task<IActionResult> TestNode(int id)
+    [HttpGet("nodes/{id:guid}/test")]
+    public async Task<IActionResult> TestNode(Guid id)
     {
         var node = await _db.ProxmoxNodes.FindAsync(id);
         if (node == null) return NotFound();

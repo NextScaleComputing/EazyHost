@@ -38,7 +38,7 @@ public class AdminNodesViewModel
 {
     public List<ProxmoxNode> Nodes { get; set; } = new();
     public List<ProxmoxCluster> Clusters { get; set; } = new();
-    public int? SelectedClusterId { get; set; }
+    public Guid? SelectedClusterId { get; set; }
     public ProxmoxCluster? SelectedCluster { get; set; }
 }
 
@@ -52,7 +52,7 @@ public class AdminIpGroupsViewModel
 {
     public List<IpGroup> Groups { get; set; } = new();
     public List<ProxmoxCluster> Clusters { get; set; } = new();
-    public int? SelectedClusterId { get; set; }
+    public Guid? SelectedClusterId { get; set; }
     public int TotalIps { get; set; }
     public int AssignedIps { get; set; }
     public int FreeIps { get; set; }
@@ -66,8 +66,8 @@ public class AdminIpGroupDetailsViewModel
     public List<IpAddress> IpAddresses { get; set; } = new();
     public List<VirtualMachine> AssignableVms { get; set; } = new();
     public List<ProxmoxCluster> Clusters { get; set; } = new();
-    public int? SelectedClusterId { get; set; }
-    public int? SelectedNodeId { get; set; }
+    public Guid? SelectedClusterId { get; set; }
+    public Guid? SelectedNodeId { get; set; }
 }
 
 public class AdminIpPoolViewModel
@@ -76,8 +76,8 @@ public class AdminIpPoolViewModel
     public List<ProxmoxNode> Nodes { get; set; } = new();
     public List<IpAddress> IpAddresses { get; set; } = new();
     public List<VirtualMachine> AssignableVms { get; set; } = new();
-    public int? SelectedClusterId { get; set; }
-    public int? SelectedNodeId { get; set; }
+    public Guid? SelectedClusterId { get; set; }
+    public Guid? SelectedNodeId { get; set; }
 }
 
 public class AdminUserRow

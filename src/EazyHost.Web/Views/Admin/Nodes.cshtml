@@ -110,8 +110,8 @@
                         var typeLabel = isDocker ? "Docker Host" : (isPbs ? "Proxmox PBS" : (isHv ? "Hyper-V" : "Proxmox VE"));
                         var nodeUrl = node.ProxmoxClusterId.HasValue ? $"/Clusters/{node.ProxmoxClusterId.Value}/Nodes/{node.Id}" : $"/Nodes/{node.Id}";
                         var searchText = $"{node.Name} {node.NodeName} {node.Host} {node.StoragePool} {node.BridgeName} {node.ProxmoxCluster?.Name} {typeLabel}".ToLowerInvariant();
-                        var editJson = System.Text.Json.JsonSerializer.Serialize(new { id = node.Id, clusterId = node.ProxmoxClusterId ?? 0, hypervisorType = (int)node.HypervisorType, name = node.Name, host = node.Host, port = node.Port, nodeName = node.NodeName, storagePool = node.StoragePool, bridgeName = node.BridgeName });
-                        <tr class="node-row hover:bg-slate-50/80 transition-colors duration-150" data-cluster="@(node.ProxmoxClusterId ?? 0)" data-search="@searchText">
+                        var editJson = System.Text.Json.JsonSerializer.Serialize(new { id = node.Id, clusterId = node.ProxmoxClusterId?.ToString() ?? "", hypervisorType = (int)node.HypervisorType, name = node.Name, host = node.Host, port = node.Port, nodeName = node.NodeName, storagePool = node.StoragePool, bridgeName = node.BridgeName });
+                        <tr class="node-row hover:bg-slate-50/80 transition-colors duration-150" data-cluster="@(node.ProxmoxClusterId?.ToString() ?? "")" data-search="@searchText">
                             <td class="px-5 py-3.5 whitespace-nowrap">
                                 <div class="flex items-center gap-3">
                                     <span class="w-9 h-9 rounded-lg border @tileCls inline-flex items-center justify-center shrink-0">
@@ -152,7 +152,7 @@
                                        class="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition-colors duration-150 cursor-pointer">
                                         Details
                                     </a>
-                                    <button type="button" onclick="testNode(@node.Id)" title="Test live connection &amp; telemetry" aria-label="Test connection"
+                                    <button type="button" onclick="testNode('@node.Id')" title="Test live connection &amp; telemetry" aria-label="Test connection"
                                             class="w-9 h-9 inline-flex items-center justify-center rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 transition-colors duration-150 cursor-pointer">
                                         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" /></svg>
                                     </button>

@@ -4,20 +4,20 @@ namespace EazyHost.Core.Entities;
 
 public class VirtualMachine
 {
-    public int Id { get; set; }
+    public Guid Id { get; set; } = Guid.CreateVersion7();
     public string UserId { get; set; } = string.Empty;
     public ApplicationUser User { get; set; } = null!;
 
-    public int? ProjectId { get; set; }
+    public Guid? ProjectId { get; set; }
     public Project? Project { get; set; }
 
-    public int ProxmoxNodeId { get; set; }
+    public Guid ProxmoxNodeId { get; set; }
     public ProxmoxNode ProxmoxNode { get; set; } = null!;
 
-    public int VmPlanId { get; set; }
+    public Guid VmPlanId { get; set; }
     public VmPlan VmPlan { get; set; } = null!;
 
-    public int OsTemplateId { get; set; }
+    public Guid OsTemplateId { get; set; }
     public OsTemplate OsTemplate { get; set; } = null!;
 
     public int? ProxmoxVmId { get; set; }

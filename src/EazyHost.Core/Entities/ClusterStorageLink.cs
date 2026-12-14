@@ -4,10 +4,10 @@ namespace EazyHost.Core.Entities;
 
 public class ClusterStorageLink
 {
-    public int Id { get; set; }
-    public int StorageNasId { get; set; }
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid StorageNasId { get; set; }
     public StorageNas StorageNas { get; set; } = null!;
-    public int ProxmoxClusterId { get; set; }
+    public Guid ProxmoxClusterId { get; set; }
     public ProxmoxCluster ProxmoxCluster { get; set; } = null!;
     public string StorageName { get; set; } = string.Empty;
     public StorageProtocol Protocol { get; set; } = StorageProtocol.Nfs;

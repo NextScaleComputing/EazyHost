@@ -99,13 +99,13 @@ public class VmController : Controller
 
     private sealed record CachedClusterVmSpecs(List<ProxmoxClusterVmInfo> Items, DateTime SyncedAtUtc);
 
-    private static string ClusterSpecsCacheKey(int? clusterId, int fallbackNodeId) =>
+    private static string ClusterSpecsCacheKey(Guid? clusterId, Guid fallbackNodeId) =>
         clusterId.HasValue ? $"vm-live-specs:cluster:{clusterId.Value}" : $"vm-live-specs:node:{fallbackNodeId}";
 
-    private async Task<(Dictionary<int, ProxmoxClusterVmInfo> Specs, DateTime? SyncedAtUtc)> LoadLiveSpecsAsync(
+    private async Task<(Dictionary<Guid, ProxmoxClusterVmInfo> Specs, DateTime? SyncedAtUtc)> LoadLiveSpecsAsync(
         List<EazyHost.Core.Entities.VirtualMachine> vms, bool forceRefresh)
     {
-        var result = new Dictionary<int, ProxmoxClusterVmInfo>();
+        var result = new Dictionary<Guid, ProxmoxClusterVmInfo>();
         if (!vms.Any()) return (result, null);
 
         var groups = vms
@@ -163,7 +163,7 @@ public class VmController : Controller
         }
     }
 
-    private async Task InvalidateVmSpecsCacheAsync(int vmId)
+    private async Task InvalidateVmSpecsCacheAsync(Guid vmId)
     {
         var node = await _db.VirtualMachines
             .Where(v => v.Id == vmId)
@@ -175,7 +175,7 @@ public class VmController : Controller
 
     [HttpGet("/Vms/Deploy")]
     [HttpGet("/Vm/Deploy")]
-    public async Task<IActionResult> Deploy(int? planId = null, int? clusterId = null, int? projectId = null)
+    public async Task<IActionResult> Deploy(Guid? planId = null, Guid? clusterId = null, Guid? projectId = null)
     {
         var clusters = await _db.ProxmoxClusters
             .Include(c => c.Nodes.Where(n => n.IsActive))
@@ -183,7 +183,7 @@ public class VmController : Controller
             .OrderBy(c => c.Id)
             .ToListAsync();
 
-        var selectedClusterId = clusterId ?? clusters.FirstOrDefault()?.Id ?? 0;
+        var selectedClusterId = clusterId ?? clusters.FirstOrDefault()?.Id ?? Guid.Empty;
         var plans = await _db.VmPlans.Where(p => p.IsActive).OrderBy(p => p.SortOrder).ToListAsync();
         var templates = await _db.OsTemplates.Where(t => t.IsActive).OrderBy(t => t.SortOrder).ToListAsync();
         var writableProjects = await GetWritableProjectsAsync();
@@ -198,8 +198,8 @@ public class VmController : Controller
         {
             ClusterId = selectedClusterId,
             ProjectId = projectId.HasValue && writableProjects.Any(p => p.Id == projectId.Value) ? projectId : null,
-            VmPlanId = planId ?? plans.FirstOrDefault(p => p.IsPopular)?.Id ?? plans.FirstOrDefault()?.Id ?? 0,
-            OsTemplateId = templates.FirstOrDefault(t => t.ProxmoxClusterId == selectedClusterId)?.Id ?? templates.FirstOrDefault()?.Id ?? 0,
+            VmPlanId = planId ?? plans.FirstOrDefault(p => p.IsPopular)?.Id ?? plans.FirstOrDefault()?.Id ?? Guid.Empty,
+            OsTemplateId = templates.FirstOrDefault(t => t.ProxmoxClusterId == selectedClusterId)?.Id ?? templates.FirstOrDefault()?.Id ?? Guid.Empty,
             Hostname = $"vm-{Random.Shared.Next(1000, 9999)}.eazyhost.local",
             UserBalance = await _wallet.GetBalanceAsync(UserId),
             Clusters = clusters,
@@ -229,7 +229,7 @@ public class VmController : Controller
             return View(model);
         }
 
-        int? validatedProjectId = null;
+        Guid? validatedProjectId = null;
         if (model.ProjectId.HasValue)
         {
             var canDeployInProject = IsAdmin || await _db.ProjectMembers.AnyAsync(m =>
@@ -292,9 +292,9 @@ public class VmController : Controller
             .OrderBy(p => p.Name)
             .ToListAsync();
 
-    [HttpGet("/Vms/{id:int}")]
-    [HttpGet("/Vm/Details/{id:int}")]
-    public async Task<IActionResult> Details(int id)
+    [HttpGet("/Vms/{id:guid}")]
+    [HttpGet("/Vm/Details/{id:guid}")]
+    public async Task<IActionResult> Details(Guid id)
     {
         var vm = await _db.VirtualMachines
             .Include(v => v.User)
@@ -395,7 +395,7 @@ public class VmController : Controller
 
     [HttpPost("/Vms/SetProject")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> SetProject(int id, int? projectId)
+    public async Task<IActionResult> SetProject(Guid id, Guid? projectId)
     {
         var vm = await _db.VirtualMachines
             .Include(v => v.Project).ThenInclude(p => p!.Members)
@@ -428,7 +428,7 @@ public class VmController : Controller
     [HttpPost("/Vms/Rename")]
     [HttpPost("/Vm/Rename")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Rename(int id, string hostname)
+    public async Task<IActionResult> Rename(Guid id, string hostname)
     {
         if (string.IsNullOrWhiteSpace(hostname))
         {
@@ -448,7 +448,7 @@ public class VmController : Controller
         return RedirectToAction(nameof(Details), new { id });
     }
 
-    private async Task<EazyHost.Core.Entities.VirtualMachine?> LoadProxmoxVmForHardwareEditAsync(int id)
+    private async Task<EazyHost.Core.Entities.VirtualMachine?> LoadProxmoxVmForHardwareEditAsync(Guid id)
     {
         var vm = await _db.VirtualMachines
             .Include(v => v.ProxmoxNode)
@@ -469,7 +469,7 @@ public class VmController : Controller
 
     [HttpPost("/Vms/Snapshots/Create")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> CreateSnapshot(int id, string name, string? description, bool includeRam = false)
+    public async Task<IActionResult> CreateSnapshot(Guid id, string name, string? description, bool includeRam = false)
     {
         var res = await _vmService.CreateSnapshotAsync(UserId, id, name, description, includeRam, IsAdmin);
         TempData[res.Success ? "Success" : "Error"] = res.Success ? $"Snapshot '{name}' created." : res.Error;
@@ -478,7 +478,7 @@ public class VmController : Controller
 
     [HttpPost("/Vms/Snapshots/Rollback")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> RollbackSnapshot(int id, string snapshotName)
+    public async Task<IActionResult> RollbackSnapshot(Guid id, string snapshotName)
     {
         var res = await _vmService.RollbackSnapshotAsync(UserId, id, snapshotName, IsAdmin);
         if (res.Success) await InvalidateVmSpecsCacheAsync(id);
@@ -488,7 +488,7 @@ public class VmController : Controller
 
     [HttpPost("/Vms/Snapshots/Delete")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> DeleteSnapshot(int id, string snapshotName)
+    public async Task<IActionResult> DeleteSnapshot(Guid id, string snapshotName)
     {
         var res = await _vmService.DeleteSnapshotAsync(UserId, id, snapshotName, IsAdmin);
         TempData[res.Success ? "Success" : "Error"] = res.Success ? $"Deleted snapshot '{snapshotName}'." : res.Error;
@@ -497,7 +497,7 @@ public class VmController : Controller
 
     [HttpPost("/Vms/Backups/Create")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> CreateBackup(int id, string storage, string mode = "snapshot", string? notes = null)
+    public async Task<IActionResult> CreateBackup(Guid id, string storage, string mode = "snapshot", string? notes = null)
     {
         var res = await _vmService.CreateBackupAsync(UserId, id, storage, mode, notes, IsAdmin);
         TempData[res.Success ? "Success" : "Error"] = res.Success ? $"Backup started to {storage} ({mode} mode)." : res.Error;
@@ -506,7 +506,7 @@ public class VmController : Controller
 
     [HttpPost("/Vms/Backups/Restore")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> RestoreBackup(int id, string backupVolId)
+    public async Task<IActionResult> RestoreBackup(Guid id, string backupVolId)
     {
         var res = await _vmService.RestoreBackupAsync(UserId, id, backupVolId, IsAdmin);
         if (res.Success) await InvalidateVmSpecsCacheAsync(id);
@@ -516,7 +516,7 @@ public class VmController : Controller
 
     [HttpPost("/Vms/Resize")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Resize(int id, int planId, bool autoReboot = true)
+    public async Task<IActionResult> Resize(Guid id, Guid planId, bool autoReboot = true)
     {
         var res = await _vmService.ResizeVmAsync(UserId, id, planId, autoReboot, IsAdmin);
         if (res.Success)
@@ -534,7 +534,7 @@ public class VmController : Controller
 
     [HttpPost("/Vms/Hardware/Compute")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> UpdateCompute(int id, ProxmoxUpdateComputeRequest request)
+    public async Task<IActionResult> UpdateCompute(Guid id, ProxmoxUpdateComputeRequest request)
     {
         var vm = await LoadProxmoxVmForHardwareEditAsync(id);
         if (vm == null) return Forbid();
@@ -576,7 +576,7 @@ public class VmController : Controller
 
     [HttpPost("/Vms/Hardware/ResizeDisk")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> ResizeDisk(int id, string diskKey, int addGb)
+    public async Task<IActionResult> ResizeDisk(Guid id, string diskKey, int addGb)
     {
         var vm = await LoadProxmoxVmForHardwareEditAsync(id);
         if (vm == null) return Forbid();
@@ -603,7 +603,7 @@ public class VmController : Controller
 
     [HttpPost("/Vms/Hardware/AddDisk")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> AddDisk(int id, ProxmoxAddDiskRequest request)
+    public async Task<IActionResult> AddDisk(Guid id, ProxmoxAddDiskRequest request)
     {
         var vm = await LoadProxmoxVmForHardwareEditAsync(id);
         if (vm == null) return Forbid();
@@ -630,7 +630,7 @@ public class VmController : Controller
 
     [HttpPost("/Vms/Hardware/Nic")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> UpdateNic(int id, ProxmoxUpdateNicRequest request)
+    public async Task<IActionResult> UpdateNic(Guid id, ProxmoxUpdateNicRequest request)
     {
         var vm = await LoadProxmoxVmForHardwareEditAsync(id);
         if (vm == null) return Forbid();
@@ -666,7 +666,7 @@ public class VmController : Controller
 
     [HttpPost("/Vms/Hardware/Options")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> UpdateOptions(int id, ProxmoxUpdateOptionsRequest request)
+    public async Task<IActionResult> UpdateOptions(Guid id, ProxmoxUpdateOptionsRequest request)
     {
         var vm = await LoadProxmoxVmForHardwareEditAsync(id);
         if (vm == null) return Forbid();
@@ -702,7 +702,7 @@ public class VmController : Controller
     [HttpPost("/Vms/Share")]
     [HttpPost("/Vm/Share")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Share(int id, string email, VmSharePermission permission)
+    public async Task<IActionResult> Share(Guid id, string email, VmSharePermission permission)
     {
         var res = await _vmService.ShareVmAsync(UserId, id, email, permission, IsAdmin);
         if (res.Success)
@@ -716,7 +716,7 @@ public class VmController : Controller
     [HttpPost("/Vms/Unshare")]
     [HttpPost("/Vm/Unshare")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Unshare(int id, string targetUserId)
+    public async Task<IActionResult> Unshare(Guid id, string targetUserId)
     {
         var res = await _vmService.UnshareVmAsync(UserId, id, targetUserId, IsAdmin);
         if (res.Success)
@@ -727,9 +727,9 @@ public class VmController : Controller
         return RedirectToAction(nameof(Details), new { id });
     }
 
-    [HttpGet("/Vms/Stats/{id:int}")]
-    [HttpGet("/Vm/Stats/{id:int}")]
-    public async Task<IActionResult> Stats(int id)
+    [HttpGet("/Vms/Stats/{id:guid}")]
+    [HttpGet("/Vm/Stats/{id:guid}")]
+    public async Task<IActionResult> Stats(Guid id)
     {
         var vm = await _db.VirtualMachines
             .Include(v => v.ProxmoxNode)
@@ -773,9 +773,9 @@ public class VmController : Controller
         });
     }
 
-    [HttpGet("/Vms/{id:int}/Rdp")]
-    [HttpGet("/Vm/DownloadRdp/{id:int}")]
-    public async Task<IActionResult> DownloadRdp(int id, string mode = "vmconnect")
+    [HttpGet("/Vms/{id:guid}/Rdp")]
+    [HttpGet("/Vm/DownloadRdp/{id:guid}")]
+    public async Task<IActionResult> DownloadRdp(Guid id, string mode = "vmconnect")
     {
         var vm = await _db.VirtualMachines
             .Include(v => v.ProxmoxNode)
@@ -811,7 +811,7 @@ public class VmController : Controller
     [HttpPost("/Vms/Power")]
     [HttpPost("/Vm/Power")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Power(int id, VmPowerAction action)
+    public async Task<IActionResult> Power(Guid id, VmPowerAction action)
     {
         var res = await _vmService.PowerActionAsync(UserId, id, action, IsAdmin);
         if (res.Success)
@@ -828,7 +828,7 @@ public class VmController : Controller
     [HttpPost("/Vms/Rebuild")]
     [HttpPost("/Vm/Rebuild")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Rebuild(int id, int osTemplateId, string rootPassword, string? sshPublicKey)
+    public async Task<IActionResult> Rebuild(Guid id, Guid osTemplateId, string rootPassword, string? sshPublicKey)
     {
         var res = await _vmService.RebuildVmAsync(UserId, id, new VmRebuildRequest
         {
@@ -848,7 +848,7 @@ public class VmController : Controller
     [HttpPost("/Vms/Delete")]
     [HttpPost("/Vm/Delete")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Delete(int id)
+    public async Task<IActionResult> Delete(Guid id)
     {
         var res = await _vmService.DeleteVmAsync(UserId, id, IsAdmin);
         if (res.Success)
@@ -859,9 +859,9 @@ public class VmController : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    [HttpGet("/Vms/{id:int}/Console")]
-    [HttpGet("/Vm/Console/{id:int}")]
-    public async Task<IActionResult> Console(int id)
+    [HttpGet("/Vms/{id:guid}/Console")]
+    [HttpGet("/Vm/Console/{id:guid}")]
+    public async Task<IActionResult> Console(Guid id)
     {
         var vm = await _db.VirtualMachines
             .Include(v => v.ProxmoxNode)
@@ -911,9 +911,9 @@ public class VmController : Controller
         }
     }
 
-    [HttpPost("/Vms/{id:int}/Console/Session")]
+    [HttpPost("/Vms/{id:guid}/Console/Session")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> CreateHyperVConsoleSession(int id, [FromForm] string mode, [FromForm] string username, [FromForm] string password, [FromForm] string? domain, [FromForm] string? targetHost, [FromForm] int? targetPort, [FromForm] int width = 1280, [FromForm] int height = 800)
+    public async Task<IActionResult> CreateHyperVConsoleSession(Guid id, [FromForm] string mode, [FromForm] string username, [FromForm] string password, [FromForm] string? domain, [FromForm] string? targetHost, [FromForm] int? targetPort, [FromForm] int width = 1280, [FromForm] int height = 800)
     {
         var vm = await _db.VirtualMachines
             .Include(v => v.ProxmoxNode)
@@ -960,8 +960,8 @@ public class VmController : Controller
         return Json(new { token });
     }
 
-    [Route("/Vm/GuacWebSocket/{id:int}")]
-    public async Task GuacWebSocket(int id, string token)
+    [Route("/Vm/GuacWebSocket/{id:guid}")]
+    public async Task GuacWebSocket(Guid id, string token)
     {
         if (!HttpContext.WebSockets.IsWebSocketRequest)
         {
@@ -1000,8 +1000,8 @@ public class VmController : Controller
             .Split(':')[0]
             .Trim();
 
-    [Route("/Vm/VncWebSocket/{id:int}")]
-    public async Task VncWebSocket(int id, string ticket, int port)
+    [Route("/Vm/VncWebSocket/{id:guid}")]
+    public async Task VncWebSocket(Guid id, string ticket, int port)
     {
         if (!HttpContext.WebSockets.IsWebSocketRequest)
         {

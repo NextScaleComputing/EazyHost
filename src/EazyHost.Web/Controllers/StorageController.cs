@@ -32,8 +32,8 @@ public class StorageController : Controller
         return View(list);
     }
 
-    [HttpGet("/Storage/{id:int}")]
-    public async Task<IActionResult> Details(int id)
+    [HttpGet("/Storage/{id:guid}")]
+    public async Task<IActionResult> Details(Guid id)
     {
         var nas = await _db.StorageNasAppliances
             .Include(s => s.ClusterLinks).ThenInclude(l => l.ProxmoxCluster)
@@ -58,8 +58,8 @@ public class StorageController : Controller
         });
     }
 
-    [HttpGet("/Storage/{id:int}/Test")]
-    public async Task<IActionResult> Test(int id)
+    [HttpGet("/Storage/{id:guid}/Test")]
+    public async Task<IActionResult> Test(Guid id)
     {
         var nas = await _db.StorageNasAppliances.FindAsync(id);
         if (nas == null) return NotFound();
@@ -103,7 +103,7 @@ public class StorageController : Controller
 
     [HttpPost("/Storage/Edit")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(int id, string name, NasVendorType vendor, string host, int port, bool useHttps, bool ignoreSslErrors, string? username, string? password, string? apiKey, string? location, string? description, string? returnUrl = null)
+    public async Task<IActionResult> Edit(Guid id, string name, NasVendorType vendor, string host, int port, bool useHttps, bool ignoreSslErrors, string? username, string? password, string? apiKey, string? location, string? description, string? returnUrl = null)
     {
         var nas = await _db.StorageNasAppliances.FindAsync(id);
         if (nas == null) return RedirectToAction(nameof(Index));
@@ -129,7 +129,7 @@ public class StorageController : Controller
 
     [HttpPost("/Storage/Toggle")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Toggle(int id)
+    public async Task<IActionResult> Toggle(Guid id)
     {
         var nas = await _db.StorageNasAppliances.FindAsync(id);
         if (nas != null)
@@ -142,7 +142,7 @@ public class StorageController : Controller
 
     [HttpPost("/Storage/Delete")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Delete(int id)
+    public async Task<IActionResult> Delete(Guid id)
     {
         var nas = await _db.StorageNasAppliances.FindAsync(id);
         if (nas != null)
@@ -156,7 +156,7 @@ public class StorageController : Controller
 
     [HttpPost("/Storage/LinkCluster")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> LinkCluster(int storageNasId, int proxmoxClusterId, string storageName, StorageProtocol protocol, string exportPath, string? contentTypes, string? shareUsername, string? sharePassword, string? notes)
+    public async Task<IActionResult> LinkCluster(Guid storageNasId, Guid proxmoxClusterId, string storageName, StorageProtocol protocol, string exportPath, string? contentTypes, string? shareUsername, string? sharePassword, string? notes)
     {
         if (string.IsNullOrWhiteSpace(storageName) || string.IsNullOrWhiteSpace(exportPath))
         {
@@ -187,10 +187,10 @@ public class StorageController : Controller
 
     [HttpPost("/Storage/UnlinkCluster")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> UnlinkCluster(int id, string? returnUrl = null)
+    public async Task<IActionResult> UnlinkCluster(Guid id, string? returnUrl = null)
     {
         var link = await _db.ClusterStorageLinks.FindAsync(id);
-        var nasId = link?.StorageNasId ?? 0;
+        var nasId = link?.StorageNasId;
         if (link != null)
         {
             _db.ClusterStorageLinks.Remove(link);
@@ -199,12 +199,12 @@ public class StorageController : Controller
         }
         if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
             return LocalRedirect(returnUrl);
-        return nasId > 0 ? RedirectToAction(nameof(Details), new { id = nasId }) : RedirectToAction(nameof(Index));
+        return nasId.HasValue ? RedirectToAction(nameof(Details), new { id = nasId.Value }) : RedirectToAction(nameof(Index));
     }
 
     [HttpPost("/Storage/AttachProxmox")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> AttachProxmox(int id, string? returnUrl = null)
+    public async Task<IActionResult> AttachProxmox(Guid id, string? returnUrl = null)
     {
         var link = await _db.ClusterStorageLinks
             .Include(l => l.StorageNas)
@@ -235,7 +235,7 @@ public class StorageController : Controller
         return RedirectBack(returnUrl, link.StorageNasId);
     }
 
-    private IActionResult RedirectBack(string? returnUrl, int nasId) =>
+    private IActionResult RedirectBack(string? returnUrl, Guid nasId) =>
         !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)
             ? LocalRedirect(returnUrl)
             : RedirectToAction(nameof(Details), new { id = nasId });

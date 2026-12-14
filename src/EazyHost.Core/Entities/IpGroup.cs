@@ -2,7 +2,7 @@ namespace EazyHost.Core.Entities;
 
 public class IpGroup
 {
-    public int Id { get; set; }
+    public Guid Id { get; set; } = Guid.CreateVersion7();
     public string Name { get; set; } = string.Empty;
     public string NetworkCidr { get; set; } = string.Empty;
     public int CidrPrefix { get; set; } = 24;
@@ -10,7 +10,7 @@ public class IpGroup
     public int? VlanId { get; set; }
     public string? DnsServers { get; set; }
 
-    public int? ProxmoxClusterId { get; set; }
+    public Guid? ProxmoxClusterId { get; set; }
     public ProxmoxCluster? ProxmoxCluster { get; set; }
 
     public string? Description { get; set; }

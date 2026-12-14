@@ -98,12 +98,12 @@ public class ProxmoxConsoleTicket
 
 public class VmDeployRequest
 {
-    public int? ClusterId { get; set; }
-    public int? ProxmoxNodeId { get; set; }
-    public int? ProjectId { get; set; }
-    public int? IpGroupId { get; set; }
-    public int VmPlanId { get; set; }
-    public int OsTemplateId { get; set; }
+    public Guid? ClusterId { get; set; }
+    public Guid? ProxmoxNodeId { get; set; }
+    public Guid? ProjectId { get; set; }
+    public Guid? IpGroupId { get; set; }
+    public Guid VmPlanId { get; set; }
+    public Guid OsTemplateId { get; set; }
     public string Hostname { get; set; } = string.Empty;
     public string RootPassword { get; set; } = string.Empty;
     public string? SshPublicKey { get; set; }
@@ -111,7 +111,7 @@ public class VmDeployRequest
 
 public class VmRebuildRequest
 {
-    public int OsTemplateId { get; set; }
+    public Guid OsTemplateId { get; set; }
     public string RootPassword { get; set; } = string.Empty;
     public string? SshPublicKey { get; set; }
 }
@@ -120,7 +120,7 @@ public class ProvisioningPayload
 {
     public string? RootPassword { get; set; }
     public string? SshPublicKey { get; set; }
-    public int? NewOsTemplateId { get; set; }
+    public Guid? NewOsTemplateId { get; set; }
 }
 
 public class ProxmoxClusterVmInfo

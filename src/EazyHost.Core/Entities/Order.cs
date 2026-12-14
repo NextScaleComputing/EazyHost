@@ -4,15 +4,15 @@ namespace EazyHost.Core.Entities;
 
 public class Order
 {
-    public int Id { get; set; }
+    public Guid Id { get; set; } = Guid.CreateVersion7();
     public string OrderNumber { get; set; } = string.Empty;
     public string UserId { get; set; } = string.Empty;
     public ApplicationUser User { get; set; } = null!;
 
-    public int VmPlanId { get; set; }
+    public Guid VmPlanId { get; set; }
     public VmPlan VmPlan { get; set; } = null!;
 
-    public int? VirtualMachineId { get; set; }
+    public Guid? VirtualMachineId { get; set; }
     public VirtualMachine? VirtualMachine { get; set; }
 
     public decimal Amount { get; set; }
