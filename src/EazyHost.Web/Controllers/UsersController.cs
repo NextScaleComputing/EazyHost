@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using EazyHost.Core.Entities;
 using EazyHost.Core.Enums;
@@ -15,11 +16,16 @@ public class UsersController : Controller
 {
     private readonly EazyHostDbContext _db;
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly SignInManager<ApplicationUser> _signInManager;
 
-    public UsersController(EazyHostDbContext db, UserManager<ApplicationUser> userManager)
+    public UsersController(
+        EazyHostDbContext db,
+        UserManager<ApplicationUser> userManager,
+        SignInManager<ApplicationUser> signInManager)
     {
         _db = db;
         _userManager = userManager;
+        _signInManager = signInManager;
     }
 
     [HttpGet("/Users/Search")]
@@ -133,10 +139,114 @@ public class UsersController : Controller
             User = user,
             Role = roleLabel,
             CanEdit = isAdmin,
+            IsSelf = string.Equals(currentUserId, id, StringComparison.Ordinal),
             OwnedVms = ownedVms,
             SharedVms = sharedVms,
             ProjectMemberships = memberships,
             RecentActivity = recentActivity
         });
+    }
+
+    [HttpPost("/Users/Profile")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdateProfile(
+        string fullName,
+        string email,
+        string? currentPassword = null,
+        string? newPassword = null,
+        string? confirmPassword = null)
+    {
+        var user = await _userManager.GetUserAsync(User);
+        if (user == null) return Challenge();
+
+        var trimmedName = (fullName ?? string.Empty).Trim();
+        var trimmedEmail = (email ?? string.Empty).Trim();
+
+        if (string.IsNullOrWhiteSpace(trimmedName) || trimmedName.Length > 150)
+        {
+            TempData["Error"] = "Full name is required (max 150 characters).";
+            return Redirect($"/Users/{user.Id}");
+        }
+
+        if (string.IsNullOrWhiteSpace(trimmedEmail) || !new EmailAddressAttribute().IsValid(trimmedEmail))
+        {
+            TempData["Error"] = "Please enter a valid email address.";
+            return Redirect($"/Users/{user.Id}");
+        }
+
+        var emailChanged = !string.Equals(trimmedEmail, user.Email, StringComparison.OrdinalIgnoreCase);
+        var passwordChanged = !string.IsNullOrWhiteSpace(newPassword);
+
+        if (passwordChanged && !string.Equals(newPassword, confirmPassword, StringComparison.Ordinal))
+        {
+            TempData["Error"] = "New password and confirmation do not match.";
+            return Redirect($"/Users/{user.Id}");
+        }
+
+        if (emailChanged || passwordChanged)
+        {
+            if (string.IsNullOrWhiteSpace(currentPassword) || !await _userManager.CheckPasswordAsync(user, currentPassword))
+            {
+                TempData["Error"] = "Current password is incorrect.";
+                return Redirect($"/Users/{user.Id}");
+            }
+        }
+
+        if (emailChanged)
+        {
+            var existing = await _userManager.FindByEmailAsync(trimmedEmail)
+                ?? await _userManager.FindByNameAsync(trimmedEmail);
+            if (existing != null && !string.Equals(existing.Id, user.Id, StringComparison.Ordinal))
+            {
+                TempData["Error"] = $"Email '{trimmedEmail}' is already in use by another account.";
+                return Redirect($"/Users/{user.Id}");
+            }
+        }
+
+        if (!string.Equals(user.FullName, trimmedName, StringComparison.Ordinal))
+        {
+            user.FullName = trimmedName;
+            var nameRes = await _userManager.UpdateAsync(user);
+            if (!nameRes.Succeeded)
+            {
+                TempData["Error"] = string.Join(" ", nameRes.Errors.Select(e => e.Description));
+                return Redirect($"/Users/{user.Id}");
+            }
+        }
+
+        if (emailChanged)
+        {
+            var emailRes = await _userManager.SetEmailAsync(user, trimmedEmail);
+            if (!emailRes.Succeeded)
+            {
+                TempData["Error"] = string.Join(" ", emailRes.Errors.Select(e => e.Description));
+                return Redirect($"/Users/{user.Id}");
+            }
+
+            var userNameRes = await _userManager.SetUserNameAsync(user, trimmedEmail);
+            if (!userNameRes.Succeeded)
+            {
+                TempData["Error"] = string.Join(" ", userNameRes.Errors.Select(e => e.Description));
+                return Redirect($"/Users/{user.Id}");
+            }
+        }
+
+        if (passwordChanged)
+        {
+            var pwdRes = await _userManager.ChangePasswordAsync(user, currentPassword!, newPassword!);
+            if (!pwdRes.Succeeded)
+            {
+                TempData["Error"] = string.Join(" ", pwdRes.Errors.Select(e => e.Description));
+                return Redirect($"/Users/{user.Id}");
+            }
+        }
+
+        await _signInManager.RefreshSignInAsync(user);
+
+        TempData["Success"] = passwordChanged
+            ? "Your profile and password have been updated."
+            : (emailChanged ? "Your profile and login email have been updated." : "Your profile has been updated.");
+
+        return Redirect($"/Users/{user.Id}");
     }
 }

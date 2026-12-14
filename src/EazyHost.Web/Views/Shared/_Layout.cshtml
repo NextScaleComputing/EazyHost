@@ -5,17 +5,25 @@
     var isSignedIn = SignInManager.IsSignedIn(User);
 }
 <!DOCTYPE html>
-<html lang="en" class="h-full bg-slate-50">
+<html lang="en" class="h-full dark bg-slate-50">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewData["Title"] - EazyHost</title>
+    <script>
+        (function () {
+            var saved = localStorage.getItem('eazyhost_theme');
+            var isDark = saved ? saved === 'dark' : true;
+            document.documentElement.classList.toggle('dark', isDark);
+        })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Fira+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
+            darkMode: 'class',
             theme: {
                 extend: {
                     fontFamily: {
@@ -45,9 +53,15 @@
       x-data="{
           mobileMenuOpen: false,
           sidebarCollapsed: localStorage.getItem('eazyhost_sidebar_collapsed') === 'true',
+          darkMode: document.documentElement.classList.contains('dark'),
           toggleSidebar() {
               this.sidebarCollapsed = !this.sidebarCollapsed;
               localStorage.setItem('eazyhost_sidebar_collapsed', this.sidebarCollapsed);
+          },
+          toggleTheme() {
+              this.darkMode = !this.darkMode;
+              document.documentElement.classList.toggle('dark', this.darkMode);
+              localStorage.setItem('eazyhost_theme', this.darkMode ? 'dark' : 'light');
           }
       }">
     <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-blue-600 focus:text-white focus:text-sm focus:font-semibold">

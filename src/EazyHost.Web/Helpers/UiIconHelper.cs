@@ -106,7 +106,7 @@ public static class UiIconHelper
 
         var html = $@"<div class=""relative inline-flex items-center justify-center shrink-0"" style=""width:{size}px;height:{size}px"">
             <svg class=""w-full h-full -rotate-90"" viewBox=""0 0 80 80"" aria-hidden=""true"">
-                <circle cx=""40"" cy=""40"" r=""32"" fill=""none"" stroke=""#e2e8f0"" stroke-width=""7"" />
+                <circle cx=""40"" cy=""40"" r=""32"" fill=""none"" stroke=""var(--ring-track, #e2e8f0)"" stroke-width=""7"" />
                 <circle{cirIdAttr} cx=""40"" cy=""40"" r=""32"" fill=""none"" stroke=""{strokeColor}"" stroke-width=""7"" stroke-linecap=""round""
                         stroke-dasharray=""{circumference:F2}"" stroke-dashoffset=""{offset:F2}""
                         style=""transition:stroke-dashoffset 0.35s ease"" />
