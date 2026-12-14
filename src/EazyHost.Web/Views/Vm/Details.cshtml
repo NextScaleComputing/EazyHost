@@ -67,26 +67,6 @@
                     <span>Host: <a href="@(vm.ProxmoxNode.ProxmoxCluster != null ? $"/Clusters/{vm.ProxmoxNode.ProxmoxCluster.Id}/Nodes/{vm.ProxmoxNodeId}" : $"/Nodes/{vm.ProxmoxNodeId}")" class="font-mono font-semibold text-blue-600 hover:underline">@vm.ProxmoxNode.NodeName</a></span>
                     <span class="text-slate-300">|</span>
                     <span>Profile: <strong class="text-slate-900 font-semibold">@vm.VmPlan.Name</strong></span>
-                    <span class="text-slate-300">|</span>
-                    @if (Model.IsOwnerOrAdmin && Model.AssignableProjects.Any())
-                    {
-                        <form action="/Vms/SetProject" method="post" class="inline-flex items-center gap-1.5">
-                            @Html.AntiForgeryToken()
-                            <input type="hidden" name="id" value="@vm.Id" />
-                            <span>Project:</span>
-                            <select name="projectId" onchange="this.form.submit()" class="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-sm font-semibold text-blue-700 cursor-pointer">
-                                <option value="">Unassigned</option>
-                                @foreach (var proj in Model.AssignableProjects)
-                                {
-                                    <option value="@proj.Id" selected="@(vm.ProjectId == proj.Id)">@proj.Name</option>
-                                }
-                            </select>
-                        </form>
-                    }
-                    else if (vm.Project != null)
-                    {
-                        <span>Project: <a href="/Projects/@vm.Project.Id" class="font-semibold text-blue-600 hover:underline">@vm.Project.Name</a></span>
-                    }
                 </div>
             </div>
         </div>
@@ -283,8 +263,95 @@
             </div>
         </div>
 
-        <!-- Connection Details -->
-        <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+        <!-- Right Column: Project Card + Connection Details -->
+        <div class="space-y-6">
+            <!-- Project Card -->
+            <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-3.5" x-data="{ editingProject: false }">
+                <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                    <div class="flex items-center gap-2">
+                        <svg class="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                        </svg>
+                        <h2 class="text-base font-semibold text-slate-900">Project</h2>
+                    </div>
+                    @if (vm.Project != null && Model.IsOwnerOrAdmin && Model.AssignableProjects.Any())
+                    {
+                        <button type="button" @@click="editingProject = !editingProject"
+                                class="text-sm font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
+                                x-text="editingProject ? 'Cancel' : 'Change'"></button>
+                    }
+                </div>
+
+                @if (vm.Project != null)
+                {
+                    <div x-show="!editingProject" class="space-y-2.5 text-sm">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <a href="/Projects/@vm.Project.Id" class="text-base font-bold text-slate-900 hover:text-blue-600 hover:underline">@vm.Project.Name</a>
+                            @if (!string.IsNullOrWhiteSpace(vm.Project.Code))
+                            {
+                                <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-xs font-mono font-semibold">@vm.Project.Code</span>
+                            }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(vm.Project.Description))
+                        {
+                            <p class="text-sm text-slate-600 line-clamp-2">@vm.Project.Description</p>
+                        }
+                        <div class="flex items-center gap-4 pt-1 text-[13px] text-slate-500 tabular-nums">
+                            <span class="inline-flex items-center gap-1.5">
+                                <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></svg>
+                                <strong class="text-slate-700">@vm.Project.VirtualMachines.Count(x => x.Status != VmStatus.Deleted)</strong> VMs
+                            </span>
+                            <span class="inline-flex items-center gap-1.5">
+                                <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg>
+                                <strong class="text-slate-700">@vm.Project.Members.Count</strong> members
+                            </span>
+                        </div>
+                    </div>
+
+                    @if (Model.IsOwnerOrAdmin && Model.AssignableProjects.Any())
+                    {
+                        <form x-show="editingProject" x-cloak action="/Vms/SetProject" method="post" class="space-y-3 text-sm">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@vm.Id" />
+                            <select name="projectId" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                <option value="">Unassigned (Remove from project)</option>
+                                @foreach (var proj in Model.AssignableProjects)
+                                {
+                                    <option value="@proj.Id" selected="@(vm.ProjectId == proj.Id)">@proj.Name@(!string.IsNullOrWhiteSpace(proj.Code) ? $" ({proj.Code})" : "")</option>
+                                }
+                            </select>
+                            <div class="flex items-center justify-end gap-2">
+                                <button type="button" @@click="editingProject = false" class="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold cursor-pointer">Cancel</button>
+                                <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Save</button>
+                            </div>
+                        </form>
+                    }
+                }
+                else
+                {
+                    <div class="space-y-3 text-sm">
+                        <p class="text-slate-500">Not assigned to a project.</p>
+                        @if (Model.IsOwnerOrAdmin && Model.AssignableProjects.Any())
+                        {
+                            <form action="/Vms/SetProject" method="post" class="flex items-center gap-2">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@vm.Id" />
+                                <select name="projectId" required class="flex-1 min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                    <option value="">Select project...</option>
+                                    @foreach (var proj in Model.AssignableProjects)
+                                    {
+                                        <option value="@proj.Id">@proj.Name@(!string.IsNullOrWhiteSpace(proj.Code) ? $" ({proj.Code})" : "")</option>
+                                    }
+                                </select>
+                                <button type="submit" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shrink-0 cursor-pointer">Assign</button>
+                            </form>
+                        }
+                    </div>
+                }
+            </div>
+
+            <!-- Connection Details -->
+            <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
             <div class="flex items-center gap-2 pb-3 border-b border-slate-100">
                 <svg class="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9" /><line x1="3.6" y1="9" x2="20.4" y2="9" /><line x1="3.6" y1="15" x2="20.4" y2="15" /></svg>
                 <h2 class="text-base font-semibold text-slate-900">Connection details</h2>
@@ -325,6 +392,7 @@
                         </button>
                     </div>
                 </div>
+            </div>
             </div>
         </div>
     </div>

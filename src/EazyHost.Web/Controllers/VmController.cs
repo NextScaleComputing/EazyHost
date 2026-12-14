@@ -51,6 +51,7 @@ public class VmController : Controller
             .Include(v => v.OsTemplate)
             .Include(v => v.AssignedIp)
             .Include(v => v.Project).ThenInclude(p => p!.Members)
+            .Include(v => v.Project).ThenInclude(p => p!.VirtualMachines)
             .Include(v => v.ProxmoxNode).ThenInclude(n => n.ProxmoxCluster)
             .Include(v => v.Shares)
             .Where(v => v.Status != VmStatus.Deleted &&
@@ -302,6 +303,7 @@ public class VmController : Controller
             .Include(v => v.OsTemplate)
             .Include(v => v.AssignedIp)
             .Include(v => v.Project).ThenInclude(p => p!.Members)
+            .Include(v => v.Project).ThenInclude(p => p!.VirtualMachines)
             .Include(v => v.ProxmoxNode).ThenInclude(n => n.ProxmoxCluster)
             .Include(v => v.Shares).ThenInclude(s => s.SharedWithUser)
             .FirstOrDefaultAsync(v => v.Id == id && (
@@ -399,6 +401,7 @@ public class VmController : Controller
     {
         var vm = await _db.VirtualMachines
             .Include(v => v.Project).ThenInclude(p => p!.Members)
+            .Include(v => v.Project).ThenInclude(p => p!.VirtualMachines)
             .FirstOrDefaultAsync(v => v.Id == id);
         if (vm == null) return NotFound();
 
@@ -453,6 +456,7 @@ public class VmController : Controller
         var vm = await _db.VirtualMachines
             .Include(v => v.ProxmoxNode)
             .Include(v => v.Project).ThenInclude(p => p!.Members)
+            .Include(v => v.Project).ThenInclude(p => p!.VirtualMachines)
             .FirstOrDefaultAsync(v => v.Id == id);
         if (vm == null || vm.ProxmoxNode.HypervisorType != HypervisorType.Proxmox || !vm.ProxmoxVmId.HasValue)
             return null;
@@ -524,6 +528,7 @@ public class VmController : Controller
             .Include(v => v.OsTemplate)
             .Include(v => v.AssignedIp)
             .Include(v => v.Project).ThenInclude(p => p!.Members)
+            .Include(v => v.Project).ThenInclude(p => p!.VirtualMachines)
             .Include(v => v.ProxmoxNode).ThenInclude(n => n.ProxmoxCluster)
             .Include(v => v.Shares).ThenInclude(s => s.SharedWithUser)
             .FirstOrDefaultAsync(v => v.Id == id);
@@ -789,6 +794,7 @@ public class VmController : Controller
             .Include(v => v.AssignedIp)
             .Include(v => v.Shares)
             .Include(v => v.Project).ThenInclude(p => p!.Members)
+            .Include(v => v.Project).ThenInclude(p => p!.VirtualMachines)
             .FirstOrDefaultAsync(v => v.Id == id && (
                 IsAdmin || v.UserId == UserId ||
                 v.Shares.Any(s => s.SharedWithUserId == UserId) ||
@@ -921,6 +927,7 @@ public class VmController : Controller
             .Include(v => v.AssignedIp)
             .Include(v => v.Shares)
             .Include(v => v.Project).ThenInclude(p => p!.Members)
+            .Include(v => v.Project).ThenInclude(p => p!.VirtualMachines)
             .FirstOrDefaultAsync(v => v.Id == id && (
                 IsAdmin || v.UserId == UserId ||
                 v.Shares.Any(s => s.SharedWithUserId == UserId && s.Permission != VmSharePermission.Viewer) ||
@@ -973,6 +980,7 @@ public class VmController : Controller
             .Include(v => v.AssignedIp)
             .Include(v => v.Shares)
             .Include(v => v.Project).ThenInclude(p => p!.Members)
+            .Include(v => v.Project).ThenInclude(p => p!.VirtualMachines)
             .FirstOrDefaultAsync(v => v.Id == id && (
                 IsAdmin || v.UserId == UserId ||
                 v.Shares.Any(s => s.SharedWithUserId == UserId && s.Permission != VmSharePermission.Viewer) ||
