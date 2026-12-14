@@ -334,7 +334,16 @@ public class ProxmoxApiService : IProxmoxService
         var resp = await client.DeleteAsync($"nodes/{node.NodeName}/qemu/{vmId}?purge=1&destroy-unreferenced-disks=1", ct);
         var body = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
+        {
+            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound ||
+                body.Contains("does not exist", StringComparison.OrdinalIgnoreCase) ||
+                body.Contains("no such VM", StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning("Proxmox VM {VmId} on {Node} already absent during delete; continuing cleanup.", vmId, node.NodeName);
+                return string.Empty;
+            }
             throw new InvalidOperationException($"Proxmox delete VM failed ({resp.StatusCode}): {body}");
+        }
 
         var doc = JsonDocument.Parse(body);
         return doc.RootElement.GetProperty("data").GetString() ?? string.Empty;

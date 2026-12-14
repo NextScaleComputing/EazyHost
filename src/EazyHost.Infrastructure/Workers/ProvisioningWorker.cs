@@ -237,7 +237,15 @@ public class ProvisioningWorker : BackgroundService
         {
             if (!string.IsNullOrWhiteSpace(vm.ExternalVmId))
             {
-                await hyperV.DeleteVmAsync(vm.ProxmoxNode, vm.ExternalVmId, ct);
+                try
+                {
+                    await hyperV.DeleteVmAsync(vm.ProxmoxNode, vm.ExternalVmId, ct);
+                }
+                catch (Exception ex) when (ex.Message.Contains("404", StringComparison.OrdinalIgnoreCase) ||
+                                           ex.Message.Contains("not found", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Already removed on Hyper-V host
+                }
                 job.ProxmoxUpid = $"hyperv:delete:{vm.ExternalVmId}";
                 await db.SaveChangesAsync(ct);
             }
@@ -251,13 +259,16 @@ public class ProvisioningWorker : BackgroundService
             }
             catch
             {
-                // Ignore if already stopped
+                // Ignore if already stopped or never created
             }
 
             var delUpid = await proxmox.DeleteVmAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value, ct);
-            job.ProxmoxUpid = delUpid;
-            await db.SaveChangesAsync(ct);
-            await proxmox.WaitForTaskAsync(vm.ProxmoxNode, delUpid, ct);
+            if (!string.IsNullOrWhiteSpace(delUpid))
+            {
+                job.ProxmoxUpid = delUpid;
+                await db.SaveChangesAsync(ct);
+                await proxmox.WaitForTaskAsync(vm.ProxmoxNode, delUpid, ct);
+            }
         }
 
         await ipam.ReleaseIpAsync(vm.Id, ct);
