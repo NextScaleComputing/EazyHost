@@ -33,6 +33,13 @@ public class ProxmoxNode
     public string? DockerBaseDomain { get; set; }
     public string? DockerProxyNetwork { get; set; } = "proxy";
 
+    // Proxmox SSH & Cross-Hypervisor Migration settings
+    public int SshPort { get; set; } = 22;
+    public string? SshUsername { get; set; }
+    public string? EncryptedSshPassword { get; set; }
+    public string? EncryptedSshPrivateKey { get; set; }
+    public string? MigrationStagingPath { get; set; }
+
     public ICollection<IpAddress> IpAddresses { get; set; } = new List<IpAddress>();
     public ICollection<VirtualMachine> VirtualMachines { get; set; } = new List<VirtualMachine>();
     public ICollection<DockerAppInstance> DockerAppInstances { get; set; } = new List<DockerAppInstance>();

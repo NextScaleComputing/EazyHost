@@ -1,4 +1,7 @@
+using System.Reflection;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using EazyHost.Core.Enums;
 using EazyHost.Core.Models;
 
 namespace EazyHost.HyperVAgent.Services;
@@ -6,6 +9,20 @@ namespace EazyHost.HyperVAgent.Services;
 public class HyperVManager
 {
     private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
+    private static readonly string CurrentAgentVersion =
+        (Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+         ?? Assembly.GetEntryAssembly()?.GetName().Version?.ToString()
+         ?? "1.1.0").Split('+')[0];
+    private static readonly Regex LinuxNamePattern = new(
+        @"(ubuntu|debian|centos|rocky|alma|rhel|fedora|linux|alpine|arch|kali|suse|opensuse|oracle|pfsense|opnsense|truenas|docker|k8s|k3s)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private readonly HyperVExportSessionStore _exportSessions;
+
+    public HyperVManager(HyperVExportSessionStore exportSessions)
+    {
+        _exportSessions = exportSessions;
+    }
 
     public async Task<ProxmoxNodeStatus> GetHostStatusAsync(CancellationToken ct = default)
     {
@@ -63,8 +80,10 @@ public class HyperVManager
             """;
 
         var json = await PowerShellRunner.RunAsync(ps, ct);
-        return JsonSerializer.Deserialize<ProxmoxNodeStatus>(json, JsonOpts)
+        var status = JsonSerializer.Deserialize<ProxmoxNodeStatus>(json, JsonOpts)
             ?? new ProxmoxNodeStatus { IsOnline = false, ErrorMessage = "Failed to parse host status." };
+        status.AgentVersion = CurrentAgentVersion;
+        return status;
     }
 
     public async Task<List<ProxmoxClusterVmInfo>> ListVmsAsync(CancellationToken ct = default)
@@ -200,6 +219,241 @@ public class HyperVManager
             }
             """;
 
+        await PowerShellRunner.RunAsync(ps, ct);
+    }
+
+    public async Task<HyperVVmInspection> InspectVmAsync(string vmGuid, CancellationToken ct = default)
+    {
+        var id = PowerShellRunner.PsEscape(vmGuid);
+        var ps = $$"""
+            $vm = Get-VM -Id '{{id}}'
+            $secureBoot = $false
+            $tpmEnabled = $false
+            if ($vm.Generation -eq 2) {
+                try {
+                    $fw = Get-VMFirmware -VM $vm
+                    $secureBoot = ($fw.SecureBoot -eq 'On')
+                } catch {}
+                try {
+                    $sec = Get-VMSecurity -VM $vm
+                    $tpmEnabled = [bool]$sec.TpmEnabled
+                } catch {}
+            }
+            $snaps = @(Get-VMSnapshot -VM $vm -ErrorAction SilentlyContinue)
+            $disks = @()
+            $idx = 0
+            $drives = @(Get-VMHardDiskDrive -VM $vm | Sort-Object ControllerType, ControllerNumber, ControllerLocation)
+            foreach ($d in $drives) {
+                if ([string]::IsNullOrWhiteSpace($d.Path)) { continue }
+                $fileSize = [int64]0
+                $virtualSize = [int64]0
+                $vhdFormat = 'VHDX'
+                $vhdType = 'Dynamic'
+                $parentPath = ''
+                if (Test-Path -LiteralPath $d.Path) {
+                    $fi = Get-Item -LiteralPath $d.Path -ErrorAction SilentlyContinue
+                    if ($fi) { $fileSize = [int64]$fi.Length }
+                    try {
+                        $vhd = Get-VHD -Path $d.Path -ErrorAction Stop
+                        $virtualSize = [int64]$vhd.Size
+                        $vhdFormat = $vhd.VhdFormat.ToString()
+                        $vhdType = $vhd.VhdType.ToString()
+                        if ($vhd.ParentPath) { $parentPath = [string]$vhd.ParentPath }
+                    } catch {
+                        $ext = [System.IO.Path]::GetExtension($d.Path).TrimStart('.').ToUpperInvariant()
+                        if ($ext) { $vhdFormat = $ext }
+                        $virtualSize = $fileSize
+                    }
+                }
+                $reqFlatten = ($vhdType -eq 'Differencing') -or (-not [string]::IsNullOrWhiteSpace($parentPath))
+                $disks += [PSCustomObject]@{
+                    diskIndex = $idx
+                    controllerType = $d.ControllerType.ToString()
+                    controllerNumber = [int]$d.ControllerNumber
+                    controllerLocation = [int]$d.ControllerLocation
+                    path = $d.Path
+                    fileName = [System.IO.Path]::GetFileName($d.Path)
+                    vhdFormat = $vhdFormat
+                    vhdType = $vhdType
+                    fileSizeBytes = $fileSize
+                    virtualSizeBytes = $virtualSize
+                    parentPath = $parentPath
+                    requiresFlatten = $reqFlatten
+                }
+                $idx++
+            }
+            $nics = @()
+            foreach ($n in @(Get-VMNetworkAdapter -VM $vm)) {
+                $vlanId = $null
+                try {
+                    $vlan = Get-VMNetworkAdapterVlan -VMNetworkAdapter $n -ErrorAction SilentlyContinue
+                    if ($vlan -and $vlan.OperationMode -eq 'Access' -and $vlan.AccessVlanId -gt 0) {
+                        $vlanId = [int]$vlan.AccessVlanId
+                    }
+                } catch {}
+                $rawMac = [string]$n.MacAddress
+                $fmtMac = if ($rawMac.Length -eq 12) { ($rawMac -replace '(.{2})(?!$)', '$1:').ToUpperInvariant() } else { $rawMac }
+                $nics += [PSCustomObject]@{
+                    name = $n.Name
+                    switchName = $n.SwitchName
+                    macAddress = $fmtMac
+                    vlanId = $vlanId
+                    ipAddresses = @($n.IPAddresses | Where-Object { $_ -and $_ -notlike 'fe80*' })
+                }
+            }
+            $memMb = [int][Math]::Max(256, [Math]::Round($vm.MemoryStartup / 1MB))
+            [PSCustomObject]@{
+                vmGuid = $vm.Id.ToString()
+                name = $vm.Name
+                hostNode = $env:COMPUTERNAME
+                state = $vm.State.ToString()
+                generation = [int]$vm.Generation
+                cpuCores = [int]$vm.ProcessorCount
+                memoryMb = $memMb
+                secureBootEnabled = $secureBoot
+                tpmEnabled = $tpmEnabled
+                checkpointCount = $snaps.Count
+                notes = $vm.Notes
+                disks = $disks
+                nics = $nics
+            } | ConvertTo-Json -Depth 5 -Compress
+            """;
+
+        var json = await PowerShellRunner.RunAsync(ps, ct);
+        var inspection = JsonSerializer.Deserialize<HyperVVmInspection>(json, JsonOpts)
+            ?? throw new InvalidOperationException("Failed to parse Hyper-V VM inspection output.");
+
+        var hintText = $"{inspection.Name} {inspection.Notes}";
+        inspection.SuggestedGuestProfile = LinuxNamePattern.IsMatch(hintText)
+            ? VmMigrationGuestProfile.LinuxVirtIo
+            : VmMigrationGuestProfile.WindowsSafe;
+
+        return inspection;
+    }
+
+    public async Task<HyperVExportSessionResponse> CreateExportSessionAsync(
+        string vmGuid,
+        HyperVExportSessionRequest request,
+        CancellationToken ct = default)
+    {
+        var info = await InspectVmAsync(vmGuid, ct);
+        if (!string.Equals(info.State, "Off", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"Hyper-V VM '{info.Name}' is currently '{info.State}'. Cold copy requires the VM to be Off.");
+
+        if (info.Disks.Count == 0)
+            throw new InvalidOperationException($"Hyper-V VM '{info.Name}' has no attached virtual hard disks.");
+
+        var sessionId = HyperVExportSessionStore.GenerateToken(16);
+        string? tempDir = null;
+        var entries = new List<HyperVExportSessionStore.ExportDiskEntry>();
+
+        try
+        {
+            foreach (var disk in info.Disks)
+            {
+                if (string.IsNullOrWhiteSpace(disk.Path) || !File.Exists(disk.Path))
+                    throw new FileNotFoundException($"Virtual disk file not found on Hyper-V host: {disk.Path}");
+
+                var servePath = disk.Path;
+                var serveName = disk.FileName;
+                var serveSize = disk.FileSizeBytes;
+                var wasFlattened = false;
+
+                if (disk.RequiresFlatten)
+                {
+                    if (!request.AllowFlattenDifferencing)
+                        throw new InvalidOperationException($"Disk '{disk.FileName}' is a differencing checkpoint (.avhdx). Merge checkpoints or enable auto-flatten.");
+
+                    tempDir ??= CreateSessionTempDirectory(request.TempFlattenDir, sessionId);
+                    EnsureSufficientTempSpace(tempDir, CalculateChainBytes(disk.Path));
+
+                    var baseName = Path.GetFileNameWithoutExtension(disk.FileName);
+                    serveName = $"{baseName}-merged.vhdx";
+                    servePath = Path.Combine(tempDir, $"disk{disk.DiskIndex}-{serveName}");
+                    await FlattenDifferencingDiskAsync(disk.Path, servePath, ct);
+
+                    serveSize = new FileInfo(servePath).Length;
+                    wasFlattened = true;
+                }
+
+                entries.Add(new HyperVExportSessionStore.ExportDiskEntry(
+                    SessionId: sessionId,
+                    Token: HyperVExportSessionStore.GenerateToken(32),
+                    DiskIndex: disk.DiskIndex,
+                    FilePath: servePath,
+                    FileName: serveName,
+                    FileSizeBytes: serveSize,
+                    VirtualSizeBytes: disk.VirtualSizeBytes,
+                    VhdFormat: wasFlattened ? "VHDX" : disk.VhdFormat,
+                    IsTemporaryFile: wasFlattened));
+            }
+        }
+        catch
+        {
+            if (!string.IsNullOrWhiteSpace(tempDir) && Directory.Exists(tempDir))
+            {
+                try { Directory.Delete(tempDir, recursive: true); } catch { }
+            }
+            throw;
+        }
+
+        var session = _exportSessions.RegisterSession(vmGuid, tempDir, entries);
+        return new HyperVExportSessionResponse
+        {
+            SessionId = session.SessionId,
+            ExpiresAtUtc = session.ExpiresAtUtc,
+            Disks = session.Disks.Select(d => new HyperVExportDiskItem
+            {
+                DiskIndex = d.DiskIndex,
+                Token = d.Token,
+                FileName = d.FileName,
+                SourcePath = d.FilePath,
+                FileSizeBytes = d.FileSizeBytes,
+                VirtualSizeBytes = d.VirtualSizeBytes,
+                VhdFormat = d.VhdFormat,
+                WasFlattened = d.IsTemporaryFile
+            }).ToList()
+        };
+    }
+
+    public bool CloseExportSession(string sessionId) => _exportSessions.CloseSession(sessionId);
+
+    private static string CreateSessionTempDirectory(string? customRoot, string sessionId)
+    {
+        var root = string.IsNullOrWhiteSpace(customRoot)
+            ? Path.Combine(Path.GetTempPath(), "eazyhost-export")
+            : customRoot.Trim();
+        var dir = Path.Combine(root, sessionId);
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    private static long CalculateChainBytes(string diskPath)
+    {
+        var fi = new FileInfo(diskPath);
+        return fi.Exists ? fi.Length * 2L : 0L;
+    }
+
+    private static void EnsureSufficientTempSpace(string tempDir, long estimatedNeededBytes)
+    {
+        var root = Path.GetPathRoot(Path.GetFullPath(tempDir));
+        if (string.IsNullOrWhiteSpace(root)) return;
+
+        var drive = new DriveInfo(root);
+        var required = estimatedNeededBytes + (2L * 1024 * 1024 * 1024);
+        if (drive.AvailableFreeSpace < required)
+        {
+            var freeGb = drive.AvailableFreeSpace / (1024.0 * 1024 * 1024);
+            var needGb = required / (1024.0 * 1024 * 1024);
+            throw new IOException($"Insufficient free space on Hyper-V temp drive '{root}' to flatten checkpoint disk (available: {freeGb:F1} GB, required: ~{needGb:F1} GB).");
+        }
+    }
+
+    private static async Task FlattenDifferencingDiskAsync(string sourcePath, string destinationPath, CancellationToken ct)
+    {
+        var src = PowerShellRunner.PsEscape(sourcePath);
+        var dst = PowerShellRunner.PsEscape(destinationPath);
+        var ps = $"Convert-VHD -Path '{src}' -DestinationPath '{dst}' -VHDType Dynamic";
         await PowerShellRunner.RunAsync(ps, ct);
     }
 }

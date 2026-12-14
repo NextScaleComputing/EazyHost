@@ -1,9 +1,13 @@
 @model EazyHost.Web.Models.AdminNodeDetailsViewModel
 @using EazyHost.Core.Enums
+@inject EazyHost.Web.Services.HyperVAgentPackageService HyperVPackages
 @{
     var node = Model.Node;
     var st = Model.LiveStatus;
     var isHv = node.HypervisorType == HypervisorType.HyperV;
+    var bundledHvAgent = isHv ? HyperVPackages.GetCurrentPackage() : null;
+    var hvAgentOutdated = isHv && st.IsOnline && bundledHvAgent != null &&
+        !string.Equals(st.AgentVersion, bundledHvAgent.Version, StringComparison.OrdinalIgnoreCase);
     var isPbs = node.HypervisorType == HypervisorType.ProxmoxBackupServer;
     var isDocker = node.HypervisorType == HypervisorType.DockerHost;
     var selfUrl = node.ProxmoxClusterId.HasValue ? $"/Clusters/{node.ProxmoxClusterId.Value}/Nodes/{node.Id}" : $"/Nodes/{node.Id}";
@@ -50,6 +54,12 @@
                         <span class="w-2 h-2 rounded-full @(st.IsOnline ? "bg-emerald-500" : "bg-rose-500")"></span>
                         @(st.IsOnline ? "Online" : "Offline")
                     </span>
+                    @if (isHv && st.IsOnline && !string.IsNullOrWhiteSpace(st.AgentVersion))
+                    {
+                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-mono font-semibold border @(hvAgentOutdated ? "bg-amber-50 text-amber-800 border-amber-200" : "bg-blue-50 text-blue-700 border-blue-200")">
+                            Agent v@st.AgentVersion
+                        </span>
+                    }
                 </div>
                 <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-mono text-slate-600">
                     <span>@node.NodeName</span>
@@ -66,6 +76,14 @@
             </div>
         </div>
         <div class="flex flex-wrap items-center gap-2.5 text-sm shrink-0">
+            @if (isHv)
+            {
+                <button type="button" @@click="$dispatch('open-hyperv-agent-drawer', { nodeId: '@node.Id' })"
+                        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 transition-colors duration-150 cursor-pointer">
+                    <svg class="w-4 h-4 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                    @(hvAgentOutdated ? "Update Agent" : "Hyper-V Agent")
+                </button>
+            }
             @if (!isPbs && !isDocker)
             {
                 <a href="/IpPool?nodeId=@node.Id"
@@ -81,6 +99,20 @@
             </a>
         </div>
     </div>
+
+    @if (hvAgentOutdated && bundledHvAgent != null)
+    {
+        <div class="rounded-xl bg-amber-50 border border-amber-200 px-5 py-3.5 text-sm text-amber-900">
+            <strong class="font-semibold">Hyper-V Agent update available:</strong>
+            host is running <code class="font-mono">@(string.IsNullOrWhiteSpace(st.AgentVersion) ? "legacy (no version reported)" : $"v{st.AgentVersion}")</code>,
+            bundled version is <code class="font-mono font-semibold">v@bundledHvAgent.Version</code>. Use <strong>Update Agent</strong> above to download or run the 1-line updater.
+        </div>
+    }
+
+    @if (isHv)
+    {
+        <partial name="_HyperVAgentDownloadDrawer" />
+    }
 
     @if (isDocker && st.IsOnline && Model.Docker != null)
     {

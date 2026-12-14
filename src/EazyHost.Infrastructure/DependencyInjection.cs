@@ -59,6 +59,8 @@ public static class DependencyInjection
         services.AddSingleton<ISshScriptRunner, SshScriptRunner>();
         services.AddScoped<IVmScriptService, VmScriptService>();
         services.AddScoped<ITemplateSyncService, TemplateSyncService>();
+        services.AddSingleton<ProxmoxSshMigrationRunner>();
+        services.AddScoped<IVmMigrationService, VmMigrationService>();
 
         var logChannel = new SystemLogChannel();
         services.AddSingleton(logChannel);
@@ -71,6 +73,7 @@ public static class DependencyInjection
             services.AddHostedService<ProvisioningWorker>();
             services.AddHostedService<VmScriptWorker>();
             services.AddHostedService<TemplateSyncWorker>();
+            services.AddHostedService<VmMigrationWorker>();
         }
 
         return services;

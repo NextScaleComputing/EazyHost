@@ -96,6 +96,14 @@
                             Guest RDP
                         </a>
                     }
+                    @if (canRebuild && Model.ProxmoxTargetNodes.Any())
+                    {
+                        <button type="button" @@click="$dispatch('open-hyperv-copy-drawer')"
+                                class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9" /><path d="M3 11V9a4 4 0 0 1 4-4h14" /><polyline points="7 23 3 19 7 15" /><path d="M21 13v2a4 4 0 0 1-4 4H3" /></svg>
+                            Copy to Proxmox
+                        </button>
+                    }
                 }
                 else
                 {
@@ -196,6 +204,11 @@
             }
         </div>
     </div>
+
+    @if (isHyperV && isProvisioned && (Model.ProxmoxTargetNodes.Any() || Model.MigrationJobs.Any()))
+    {
+        <partial name="_HyperVCopyToProxmoxDrawer" model="Model" />
+    }
 
     @if (!string.IsNullOrWhiteSpace(vm.LastError))
     {

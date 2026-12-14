@@ -4,6 +4,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <Version>1.1.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,5 +15,31 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />
   </ItemGroup>
+
+  <Target Name="PackageHyperVAgentZip" AfterTargets="Publish" Condition="'$(PackageZipOutputDir)' != ''">
+    <PropertyGroup>
+      <_AgentVer Condition="'$(AgentBuildVersion)' != ''">$(AgentBuildVersion)</_AgentVer>
+      <_AgentVer Condition="'$(_AgentVer)' == ''">$(Version)</_AgentVer>
+      <_ZipName>EazyHost.HyperVAgent-v$(_AgentVer)-win-x64.zip</_ZipName>
+      <_StageDir>$(IntermediateOutputPath)agent-bundle/</_StageDir>
+    </PropertyGroup>
+    <RemoveDir Directories="$(_StageDir)" />
+    <MakeDir Directories="$(_StageDir);$(PackageZipOutputDir)" />
+    <Copy SourceFiles="$(PublishDir)EazyHost.HyperVAgent.exe;$(PublishDir)appsettings.json;$(MSBuildProjectDirectory)/install-or-update.ps1" DestinationFolder="$(_StageDir)" />
+    <Delete Files="$(PackageZipOutputDir)$(_ZipName)" Condition="Exists('$(PackageZipOutputDir)$(_ZipName)')" />
+    <ZipDirectory SourceDirectory="$(_StageDir)" DestinationFile="$(PackageZipOutputDir)$(_ZipName)" Overwrite="true" />
+    <GetFileHash Files="$(PackageZipOutputDir)$(_ZipName)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_ZipSha256" />
+    </GetFileHash>
+    <ItemGroup>
+      <_ManifestLines Include="{" />
+      <_ManifestLines Include="  &quot;version&quot;: &quot;$(_AgentVer)&quot;," />
+      <_ManifestLines Include="  &quot;fileName&quot;: &quot;$(_ZipName)&quot;," />
+      <_ManifestLines Include="  &quot;sha256&quot;: &quot;$(_ZipSha256)&quot;," />
+      <_ManifestLines Include="  &quot;builtAtUtc&quot;: &quot;$([System.DateTime]::UtcNow.ToString('O'))&quot;" />
+      <_ManifestLines Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(PackageZipOutputDir)hyperv-agent-manifest.json" Lines="@(_ManifestLines)" Overwrite="true" Encoding="UTF-8" />
+  </Target>
 
 </Project>

@@ -11,12 +11,8 @@ public class HyperVApiService : IHyperVService
 {
     private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
 
-    private static HttpClient CreateClient(ProxmoxNode node, TimeSpan? timeout = null)
+    private static Uri BuildBaseUri(ProxmoxNode node)
     {
-        var handler = new HttpClientHandler();
-        if (node.IgnoreSslErrors)
-            handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
-
         var rawHost = (node.Host ?? string.Empty).Trim().TrimEnd('/');
         var hasScheme = rawHost.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                         rawHost.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
@@ -25,9 +21,18 @@ public class HyperVApiService : IHyperVService
         if (!rawHost.Contains($":{uriBuilder.Port}") && node.Port > 0 && uriBuilder.Uri.IsDefaultPort)
             uriBuilder.Port = node.Port;
 
+        return uriBuilder.Uri;
+    }
+
+    private static HttpClient CreateClient(ProxmoxNode node, TimeSpan? timeout = null)
+    {
+        var handler = new HttpClientHandler();
+        if (node.IgnoreSslErrors)
+            handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+
         var client = new HttpClient(handler)
         {
-            BaseAddress = uriBuilder.Uri,
+            BaseAddress = BuildBaseUri(node),
             Timeout = timeout ?? TimeSpan.FromSeconds(60)
         };
 
@@ -109,5 +114,51 @@ public class HyperVApiService : IHyperVService
         var resp = await client.GetAsync("/api/v1/vms", ct);
         resp.EnsureSuccessStatusCode();
         return await resp.Content.ReadFromJsonAsync<List<ProxmoxClusterVmInfo>>(JsonOpts, ct) ?? new List<ProxmoxClusterVmInfo>();
+    }
+
+    public async Task<HyperVVmInspection> InspectVmAsync(ProxmoxNode node, string externalVmId, CancellationToken ct = default)
+    {
+        using var client = CreateClient(node, TimeSpan.FromSeconds(60));
+        var resp = await client.GetAsync($"/api/v1/vms/{Uri.EscapeDataString(externalVmId)}/inspect", ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            throw new InvalidOperationException($"Hyper-V VM inspection failed ({(int)resp.StatusCode}): {body}");
+        }
+
+        return await resp.Content.ReadFromJsonAsync<HyperVVmInspection>(JsonOpts, ct)
+            ?? throw new InvalidOperationException("Empty response from Hyper-V inspect endpoint.");
+    }
+
+    public async Task<HyperVExportSessionResponse> CreateExportSessionAsync(
+        ProxmoxNode node,
+        string externalVmId,
+        HyperVExportSessionRequest request,
+        CancellationToken ct = default)
+    {
+        // Flattening large .avhdx checkpoint chains via Convert-VHD can take many minutes
+        using var client = CreateClient(node, TimeSpan.FromHours(4));
+        var resp = await client.PostAsJsonAsync($"/api/v1/vms/{Uri.EscapeDataString(externalVmId)}/export-session", request, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            throw new InvalidOperationException($"Hyper-V export session failed ({(int)resp.StatusCode}): {body}");
+        }
+
+        return await resp.Content.ReadFromJsonAsync<HyperVExportSessionResponse>(JsonOpts, ct)
+            ?? throw new InvalidOperationException("Empty response from Hyper-V export-session endpoint.");
+    }
+
+    public async Task CloseExportSessionAsync(ProxmoxNode node, string sessionId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId)) return;
+        using var client = CreateClient(node, TimeSpan.FromSeconds(30));
+        await client.DeleteAsync($"/api/v1/export/{Uri.EscapeDataString(sessionId)}", ct);
+    }
+
+    public string BuildExportDiskUrl(ProxmoxNode node, string token)
+    {
+        var baseUri = BuildBaseUri(node).ToString().TrimEnd('/');
+        return $"{baseUri}/api/v1/export/{Uri.EscapeDataString(token)}";
     }
 }

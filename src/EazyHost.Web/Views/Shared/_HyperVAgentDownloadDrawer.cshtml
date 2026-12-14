@@ -1,0 +1,175 @@
+<div x-data="hypervAgentDrawer()"
+     @@open-hyperv-agent-drawer.window="openDrawer($event.detail?.nodeId || '')"
+     @@keydown.escape.window="open = false">
+
+    <div x-show="open" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="hv-agent-drawer-title">
+        <div x-show="open" x-transition.opacity @@click="open = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+            <div x-show="open" x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+                 class="w-screen max-w-xl bg-white border-l border-slate-200 shadow-xl flex flex-col">
+
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <div>
+                        <h2 id="hv-agent-drawer-title" class="text-base font-bold text-slate-900">EazyHost Hyper-V Agent</h2>
+                        <div class="text-xs text-slate-500 mt-0.5">Windows x64 self-contained service bundle</div>
+                    </div>
+                    <button type="button" @@click="open = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                </div>
+
+                <div class="flex-1 overflow-y-auto p-6 space-y-5 text-sm">
+                    <div x-show="loading" class="rounded-xl border border-slate-200 bg-slate-50 p-4 text-slate-600">
+                        Loading bundled agent manifest...
+                    </div>
+
+                    <div x-show="error" x-cloak class="rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-800" x-text="error"></div>
+
+                    <template x-if="!loading && info && !info.available">
+                        <div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900 space-y-2">
+                            <div class="font-semibold">Bundled agent not found in this local environment</div>
+                            <p class="text-xs" x-text="info.message"></p>
+                        </div>
+                    </template>
+
+                    <template x-if="!loading && info && info.available">
+                        <div class="space-y-5">
+                            <!-- Version & File Summary -->
+                            <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div class="flex items-center gap-2">
+                                        <span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-mono text-xs font-semibold" x-text="'v' + info.version"></span>
+                                        <span class="text-xs font-mono text-slate-500" x-text="fmtBytes(info.sizeBytes)"></span>
+                                    </div>
+                                    <span class="text-xs text-slate-500 font-mono" x-text="formatDate(info.builtAtUtc)"></span>
+                                </div>
+                                <div class="font-mono text-xs text-slate-800 break-all" x-text="info.fileName"></div>
+                                <div class="flex flex-wrap items-center gap-2.5 pt-1">
+                                    <a :href="info.downloadUrl" :download="info.fileName"
+                                       class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors cursor-pointer">
+                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                                        Download Bundle (.zip)
+                                    </a>
+                                    <button type="button" @@click="loadInfo()" class="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs cursor-pointer">
+                                        Refresh Link
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Target Host Auto-Sync API Key -->
+                            <div class="space-y-1.5" x-show="info.nodes && info.nodes.length > 0">
+                                <label class="block text-xs font-semibold text-slate-600">Auto-sync API Key for Hyper-V Host</label>
+                                <select x-model="selectedNodeId" @@change="loadInfo()"
+                                        class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                    <option value="">Standalone / New host (auto-generate random ApiKey on host)</option>
+                                    <template x-for="n in info.nodes" :key="n.id">
+                                        <option :value="n.id" x-text="n.name + ' (' + n.host + ')'"></option>
+                                    </template>
+                                </select>
+                                <div x-show="info.syncedNodeName" class="text-xs text-emerald-700 font-medium">
+                                    API key for <strong x-text="info.syncedNodeName"></strong> will be synced automatically into <code class="font-mono">appsettings.json</code> (zero manual editing).
+                                </div>
+                            </div>
+
+                            <!-- 1-Line PowerShell Updater -->
+                            <div class="space-y-2">
+                                <div class="flex items-center justify-between">
+                                    <label class="font-semibold text-slate-800">PowerShell 1-Line Install / Update (Administrator)</label>
+                                    <button type="button" @@click="copyText(info.psOneLiner, 'ps')"
+                                            class="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                                            x-text="copiedKey === 'ps' ? 'Copied!' : 'Copy command'"></button>
+                                </div>
+                                <pre class="rounded-xl bg-slate-950 text-slate-100 p-3.5 font-mono text-xs overflow-x-auto whitespace-pre-wrap break-all select-all" x-text="info.psOneLiner"></pre>
+                                <p class="text-xs text-slate-500">
+                                    Downloads the versioned bundle, verifies SHA-256, stops <code class="font-mono text-slate-700">EazyHostHyperVAgent</code>, updates <code class="font-mono text-slate-700">EazyHost.HyperVAgent.exe</code> while preserving existing <code class="font-mono text-slate-700">appsettings.json</code>, and restarts the service. Signed link valid for 24 hours.
+                                </p>
+                            </div>
+
+                            <!-- SHA-256 -->
+                            <div class="space-y-1.5">
+                                <div class="flex items-center justify-between">
+                                    <label class="text-xs font-semibold text-slate-600">SHA-256 Checksum</label>
+                                    <button type="button" @@click="copyText(info.sha256, 'sha')"
+                                            class="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                                            x-text="copiedKey === 'sha' ? 'Copied!' : 'Copy'"></button>
+                                </div>
+                                <div class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 font-mono text-xs text-slate-700 break-all select-all" x-text="info.sha256"></div>
+                            </div>
+
+                            <!-- Bundle Contents -->
+                            <div class="rounded-xl border border-slate-200 p-3.5 text-xs text-slate-600 space-y-1">
+                                <div class="font-semibold text-slate-800">Included inside the .zip bundle</div>
+                                <ul class="list-disc pl-5 space-y-0.5 font-mono">
+                                    <li>EazyHost.HyperVAgent.exe</li>
+                                    <li>install-or-update.ps1</li>
+                                    <li>appsettings.json (copied only on fresh install)</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+
+                <div class="px-6 py-4 border-t border-slate-200 flex items-center justify-end">
+                    <button type="button" @@click="open = false" class="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function hypervAgentDrawer() {
+    return {
+        open: false,
+        loading: false,
+        error: '',
+        info: null,
+        selectedNodeId: '',
+        copiedKey: '',
+        async openDrawer(nodeId = '') {
+            this.selectedNodeId = nodeId || '';
+            this.open = true;
+            await this.loadInfo();
+        },
+        async loadInfo() {
+            this.loading = true;
+            this.error = '';
+            try {
+                const qs = this.selectedNodeId ? ('?nodeId=' + encodeURIComponent(this.selectedNodeId)) : '';
+                const res = await fetch('/Agents/HyperV/Info' + qs, { cache: 'no-store' });
+                if (!res.ok) throw new Error('Failed to load Hyper-V Agent metadata (HTTP ' + res.status + ').');
+                const data = await res.json();
+                if (data.available && data.scriptPath) {
+                    const origin = window.location.origin;
+                    const proto = window.location.protocol === 'https:' ? 'https' : 'http';
+                    data.scriptUrl = `${origin}${data.scriptPath}&proto=${proto}`;
+                    data.psOneLiner = `irm '${data.scriptUrl}' | iex`;
+                }
+                this.info = data;
+            } catch (e) {
+                this.error = e.message;
+            } finally {
+                this.loading = false;
+            }
+        },
+        async copyText(val, key) {
+            try {
+                await navigator.clipboard.writeText(val || '');
+                this.copiedKey = key;
+                setTimeout(() => { if (this.copiedKey === key) this.copiedKey = ''; }, 2000);
+            } catch {}
+        },
+        fmtBytes(bytes) {
+            if (!bytes || bytes <= 0) return '0 B';
+            const u = ['B', 'KB', 'MB', 'GB'];
+            let v = bytes, i = 0;
+            while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+            return v.toFixed(1) + ' ' + u[i];
+        },
+        formatDate(iso) {
+            if (!iso) return '';
+            try { return new Date(iso).toLocaleString(); } catch { return iso; }
+        }
+    };
+}
+</script>

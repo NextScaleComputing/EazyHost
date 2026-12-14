@@ -16,6 +16,7 @@ public class ProxmoxNodeStatus
 {
     public bool IsOnline { get; set; }
     public string? Version { get; set; }
+    public string? AgentVersion { get; set; }
     public double CpuUsagePercent { get; set; }
     public int CpuCores { get; set; }
     public string? CpuModel { get; set; }

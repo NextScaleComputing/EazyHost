@@ -36,6 +36,7 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<VmProvisioningScript> VmProvisioningScripts => Set<VmProvisioningScript>();
     public DbSet<VmProvisioningScriptVariant> VmProvisioningScriptVariants => Set<VmProvisioningScriptVariant>();
     public DbSet<VmScriptExecution> VmScriptExecutions => Set<VmScriptExecution>();
+    public DbSet<VmMigrationJob> VmMigrationJobs => Set<VmMigrationJob>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -86,6 +87,8 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
             e.Property(n => n.DockerStacksPath).HasMaxLength(255);
             e.Property(n => n.DockerBaseDomain).HasMaxLength(255);
             e.Property(n => n.DockerProxyNetwork).HasMaxLength(100);
+            e.Property(n => n.SshUsername).HasMaxLength(128);
+            e.Property(n => n.MigrationStagingPath).HasMaxLength(500);
 
             e.HasOne(n => n.ProxmoxCluster)
                 .WithMany(c => c.Nodes)
@@ -490,6 +493,48 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
             e.HasOne(x => x.Script)
                 .WithMany(s => s.Executions)
                 .HasForeignKey(x => x.ScriptId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<VmMigrationJob>(e =>
+        {
+            e.ToTable("VmMigrationJobs");
+            e.Property(j => j.SourceExternalVmId).HasMaxLength(100).IsRequired();
+            e.Property(j => j.SourceVmName).HasMaxLength(150).IsRequired();
+            e.Property(j => j.TargetVmName).HasMaxLength(150).IsRequired();
+            e.Property(j => j.TargetStorage).HasMaxLength(100).IsRequired();
+            e.Property(j => j.TargetBridge).HasMaxLength(64).IsRequired();
+            e.Property(j => j.StagingPath).HasMaxLength(500).IsRequired();
+            e.Property(j => j.StatusMessage).HasMaxLength(500);
+            e.Property(j => j.ExportSessionId).HasMaxLength(100);
+            e.Property(j => j.TriggeredByUserId).HasMaxLength(255);
+            e.Property(j => j.ErrorMessage).HasMaxLength(2000);
+            e.HasIndex(j => new { j.Status, j.CreatedAt });
+            e.HasIndex(j => new { j.SourceVirtualMachineId, j.CreatedAt });
+
+            e.HasOne(j => j.SourceNode)
+                .WithMany()
+                .HasForeignKey(j => j.SourceNodeId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(j => j.TargetNode)
+                .WithMany()
+                .HasForeignKey(j => j.TargetNodeId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            e.HasOne(j => j.SourceVirtualMachine)
+                .WithMany()
+                .HasForeignKey(j => j.SourceVirtualMachineId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            e.HasOne(j => j.TargetVirtualMachine)
+                .WithMany()
+                .HasForeignKey(j => j.TargetVirtualMachineId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            e.HasOne(j => j.TriggeredByUser)
+                .WithMany()
+                .HasForeignKey(j => j.TriggeredByUserId)
                 .OnDelete(DeleteBehavior.SetNull);
         });
     }

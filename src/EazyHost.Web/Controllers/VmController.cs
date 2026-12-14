@@ -401,7 +401,17 @@ public class VmController : Controller
             BackupStorages = backupStorages,
             SnapshotBackupError = snapshotBackupError,
             ProvisioningScripts = await _vmScripts.GetScriptsAsync(activeOnly: true),
-            ScriptExecutions = await _vmScripts.GetExecutionsAsync(vm.Id)
+            ScriptExecutions = await _vmScripts.GetExecutionsAsync(vm.Id),
+            ProxmoxTargetNodes = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV
+                ? await _db.ProxmoxNodes
+                    .Include(n => n.ProxmoxCluster)
+                    .Where(n => n.IsActive && n.HypervisorType == HypervisorType.Proxmox)
+                    .OrderBy(n => n.Name)
+                    .ToListAsync()
+                : new List<EazyHost.Core.Entities.ProxmoxNode>(),
+            MigrationJobs = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV
+                ? await LoadVmMigrationJobsSafeAsync(vm.Id)
+                : new List<EazyHost.Core.Entities.VmMigrationJob>()
         };
 
         ViewData["Breadcrumbs"] = vm.Project != null
@@ -656,7 +666,17 @@ public class VmController : Controller
                                 n.Id != vm.ProxmoxNodeId)
                     .OrderBy(n => n.NodeName)
                     .ToListAsync()
-                : new List<EazyHost.Core.Entities.ProxmoxNode>()
+                : new List<EazyHost.Core.Entities.ProxmoxNode>(),
+            ProxmoxTargetNodes = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV
+                ? await _db.ProxmoxNodes
+                    .Include(n => n.ProxmoxCluster)
+                    .Where(n => n.IsActive && n.HypervisorType == HypervisorType.Proxmox)
+                    .OrderBy(n => n.Name)
+                    .ToListAsync()
+                : new List<EazyHost.Core.Entities.ProxmoxNode>(),
+            MigrationJobs = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV
+                ? await LoadVmMigrationJobsSafeAsync(vm.Id)
+                : new List<EazyHost.Core.Entities.VmMigrationJob>()
         };
 
         ViewData["Breadcrumbs"] = new List<BreadcrumbItem>
@@ -667,6 +687,24 @@ public class VmController : Controller
         };
 
         return View(model);
+    }
+
+    private async Task<List<EazyHost.Core.Entities.VmMigrationJob>> LoadVmMigrationJobsSafeAsync(Guid vmId)
+    {
+        try
+        {
+            return await _db.VmMigrationJobs
+                .Include(j => j.TargetNode)
+                .Include(j => j.TargetVirtualMachine)
+                .Where(j => j.SourceVirtualMachineId == vmId)
+                .OrderByDescending(j => j.CreatedAt)
+                .Take(10)
+                .ToListAsync();
+        }
+        catch
+        {
+            return new List<EazyHost.Core.Entities.VmMigrationJob>();
+        }
     }
 
     private IActionResult RedirectAfterVmAction(Guid id, string? returnUrl) =>

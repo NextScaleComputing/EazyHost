@@ -76,4 +76,6 @@ public class VmDetailsViewModel
     public List<VmProvisioningScript> ProvisioningScripts { get; set; } = new();
     public List<VmScriptExecution> ScriptExecutions { get; set; } = new();
     public List<ProxmoxNode> MigrationTargetNodes { get; set; } = new();
+    public List<ProxmoxNode> ProxmoxTargetNodes { get; set; } = new();
+    public List<VmMigrationJob> MigrationJobs { get; set; } = new();
 }

@@ -23,6 +23,7 @@ public class AdminController : Controller
     private readonly IIpamService _ipam;
     private readonly IVmService _vmService;
     private readonly ITemplateSyncService _templateSync;
+    private readonly ISecretProtector _protector;
     private readonly UserManager<ApplicationUser> _userManager;
 
     public AdminController(
@@ -34,6 +35,7 @@ public class AdminController : Controller
         IIpamService ipam,
         IVmService vmService,
         ITemplateSyncService templateSync,
+        ISecretProtector protector,
         UserManager<ApplicationUser> userManager)
     {
         _db = db;
@@ -44,6 +46,7 @@ public class AdminController : Controller
         _ipam = ipam;
         _vmService = vmService;
         _templateSync = templateSync;
+        _protector = protector;
         _userManager = userManager;
     }
 
@@ -495,7 +498,7 @@ public class AdminController : Controller
     [HttpPost("/Nodes/Add")]
     [HttpPost("/Admin/AddNode")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> AddNode(ProxmoxNode node, string? returnUrl = null)
+    public async Task<IActionResult> AddNode(ProxmoxNode node, string? sshPassword = null, string? sshPrivateKey = null, string? returnUrl = null)
     {
         var cluster = node.ProxmoxClusterId.HasValue
             ? await _db.ProxmoxClusters.FindAsync(node.ProxmoxClusterId.Value)
@@ -518,10 +521,21 @@ public class AdminController : Controller
             node.HypervisorType = cluster.HypervisorType;
         if (node.HypervisorType == HypervisorType.HyperV && node.Port == 8006)
             node.Port = 8443;
+        if (node.HypervisorType == HypervisorType.HyperV &&
+            (string.IsNullOrWhiteSpace(node.ApiTokenSecret) || node.ApiTokenSecret.StartsWith("CHANGE-ME", StringComparison.OrdinalIgnoreCase)))
+        {
+            var keyBytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+            node.ApiTokenSecret = Convert.ToBase64String(keyBytes).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+        }
         else if (node.HypervisorType == HypervisorType.ProxmoxBackupServer && (node.Port == 8006 || node.Port <= 0))
             node.Port = 8007;
         else if (node.HypervisorType == HypervisorType.DockerHost && (node.Port == 8006 || node.Port <= 0))
             node.Port = string.IsNullOrWhiteSpace(node.ApiTokenSecret) ? 2375 : 9443;
+        if (node.SshPort <= 0) node.SshPort = 22;
+        if (!string.IsNullOrWhiteSpace(node.SshUsername)) node.SshUsername = node.SshUsername.Trim();
+        if (!string.IsNullOrWhiteSpace(node.MigrationStagingPath)) node.MigrationStagingPath = node.MigrationStagingPath.Trim();
+        if (!string.IsNullOrWhiteSpace(sshPassword)) node.EncryptedSshPassword = _protector.Protect(sshPassword);
+        if (!string.IsNullOrWhiteSpace(sshPrivateKey)) node.EncryptedSshPrivateKey = _protector.Protect(sshPrivateKey.Trim());
         node.CreatedAt = DateTime.UtcNow;
         node.IsActive = true;
         _db.ProxmoxNodes.Add(node);
@@ -541,6 +555,7 @@ public class AdminController : Controller
         string storagePool, string bridgeName, string? username, string? password, string? apiTokenId, string? apiTokenSecret,
         string? dockerAgentUrl = null, string? dockerStacksPath = null, int? dockerPortRangeStart = null, int? dockerPortRangeEnd = null,
         DockerReverseProxyType? dockerReverseProxy = null, string? dockerBaseDomain = null, string? dockerProxyNetwork = null,
+        int? sshPort = null, string? sshUsername = null, string? sshPassword = null, string? sshPrivateKey = null, string? migrationStagingPath = null,
         string? returnUrl = null)
     {
         var node = await _db.ProxmoxNodes.FindAsync(id);
@@ -575,6 +590,11 @@ public class AdminController : Controller
         if (dockerReverseProxy.HasValue) node.DockerReverseProxy = dockerReverseProxy.Value;
         if (dockerBaseDomain != null) node.DockerBaseDomain = string.IsNullOrWhiteSpace(dockerBaseDomain) ? null : dockerBaseDomain.Trim();
         if (dockerProxyNetwork != null) node.DockerProxyNetwork = string.IsNullOrWhiteSpace(dockerProxyNetwork) ? null : dockerProxyNetwork.Trim();
+        if (sshPort is > 0 and <= 65535) node.SshPort = sshPort.Value;
+        if (sshUsername != null) node.SshUsername = string.IsNullOrWhiteSpace(sshUsername) ? null : sshUsername.Trim();
+        if (!string.IsNullOrWhiteSpace(sshPassword)) node.EncryptedSshPassword = _protector.Protect(sshPassword);
+        if (!string.IsNullOrWhiteSpace(sshPrivateKey)) node.EncryptedSshPrivateKey = _protector.Protect(sshPrivateKey.Trim());
+        if (migrationStagingPath != null) node.MigrationStagingPath = string.IsNullOrWhiteSpace(migrationStagingPath) ? null : migrationStagingPath.Trim();
 
         await _db.SaveChangesAsync();
         TempData["Success"] = $"Updated node '{node.Name}'.";

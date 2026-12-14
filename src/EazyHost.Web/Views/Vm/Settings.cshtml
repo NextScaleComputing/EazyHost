@@ -176,6 +176,30 @@
         </section>
     }
 
+    <!-- 2b. Copy Hyper-V VM to Proxmox VE -->
+    @if (isHyperV && isProvisioned && canRebuild && Model.ProxmoxTargetNodes.Any())
+    {
+        <section id="copy-proxmox" class="bg-white rounded-xl border border-slate-200 p-5 space-y-4 scroll-mt-20">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2">
+                    <svg class="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="17 1 21 5 17 9" />
+                        <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                        <polyline points="7 23 3 19 7 15" />
+                        <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+                    </svg>
+                    <h2 class="text-base font-semibold text-slate-900">Copy to Proxmox VE</h2>
+                    <span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[13px] font-semibold">Cold Copy</span>
+                </div>
+                <button type="button" @@click="$dispatch('open-hyperv-copy-drawer')"
+                        class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                    Configure &amp; Copy to Proxmox
+                </button>
+            </div>
+            <partial name="_HyperVCopyToProxmoxDrawer" model="Model" />
+        </section>
+    }
+
     <!-- 2. Shared Access -->
     @if (Model.IsOwnerOrAdmin)
     {

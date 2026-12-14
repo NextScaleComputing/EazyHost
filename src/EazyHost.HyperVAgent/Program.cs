@@ -1,8 +1,18 @@
 using EazyHost.Core.Models;
 using EazyHost.HyperVAgent.Services;
 
-var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = AppContext.BaseDirectory
+});
+builder.Configuration
+    .SetBasePath(AppContext.BaseDirectory)
+    .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true)
+    .AddJsonFile($"appsettings.{builder.Environment.EnvironmentName}.json", optional: true, reloadOnChange: true)
+    .AddEnvironmentVariables();
 builder.Host.UseWindowsService();
+builder.Services.AddSingleton<HyperVExportSessionStore>();
 builder.Services.AddSingleton<HyperVManager>();
 
 var app = builder.Build();
@@ -66,6 +76,30 @@ app.MapPost("/api/v1/vms/{id}/power", async (string id, PowerCommandRequest body
 app.MapDelete("/api/v1/vms/{id}", async (string id, HyperVManager hv, CancellationToken ct) =>
 {
     await hv.DeleteVmAsync(id, ct);
+    return Results.Ok(new { ok = true });
+});
+
+app.MapGet("/api/v1/vms/{id}/inspect", async (string id, HyperVManager hv, CancellationToken ct) =>
+    Results.Ok(await hv.InspectVmAsync(id, ct)));
+
+app.MapPost("/api/v1/vms/{id}/export-session", async (string id, HyperVExportSessionRequest? req, HyperVManager hv, CancellationToken ct) =>
+    Results.Ok(await hv.CreateExportSessionAsync(id, req ?? new HyperVExportSessionRequest(), ct)));
+
+app.MapGet("/api/v1/export/{token}", (string token, HyperVExportSessionStore store) =>
+{
+    if (!store.TryResolveToken(token, out var entry) || entry == null)
+        return Results.NotFound("Export token is invalid, expired, or file is missing.");
+
+    return Results.File(
+        entry.FilePath,
+        contentType: "application/octet-stream",
+        fileDownloadName: entry.FileName,
+        enableRangeProcessing: true);
+});
+
+app.MapDelete("/api/v1/export/{sessionId}", (string sessionId, HyperVManager hv) =>
+{
+    hv.CloseExportSession(sessionId);
     return Results.Ok(new { ok = true });
 });
 

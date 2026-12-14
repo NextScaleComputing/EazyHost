@@ -16,7 +16,7 @@
              const t = Number(this.addType);
              this.addPort = t === 3 ? 8543 : (t === 2 ? 8007 : (t === 1 ? 8443 : 8006));
          },
-         editNode: { id: 0, clusterId: 0, hypervisorType: 0, name: '', host: '', port: 8006, nodeName: '', storagePool: '', bridgeName: '', dockerAgentUrl: '', dockerStacksPath: '/opt/eazyhost/stacks', dockerPortRangeStart: 10000, dockerPortRangeEnd: 19999, dockerReverseProxy: 0, dockerBaseDomain: '', dockerProxyNetwork: 'proxy' },
+         editNode: { id: 0, clusterId: 0, hypervisorType: 0, name: '', host: '', port: 8006, nodeName: '', storagePool: '', bridgeName: '', dockerAgentUrl: '', dockerStacksPath: '/opt/eazyhost/stacks', dockerPortRangeStart: 10000, dockerPortRangeEnd: 19999, dockerReverseProxy: 0, dockerBaseDomain: '', dockerProxyNetwork: 'proxy', sshPort: 22, sshUsername: 'root', migrationStagingPath: '/var/lib/vz/import', hasSshKey: false, hasSshPassword: false },
          openEdit(el) { this.editNode = JSON.parse(el.dataset.item); this.editOpen = true; }
      }"
      @@keydown.escape.window="drawerOpen = false; editOpen = false">
@@ -35,6 +35,11 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5">
+            <button type="button" @@click="$dispatch('open-hyperv-agent-drawer')"
+                    class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                <svg class="w-4 h-4 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                Hyper-V Agent
+            </button>
             <form action="/Clusters/SyncVms" method="post" class="inline">
                 @Html.AntiForgeryToken()
                 @if (scopedCluster != null)
@@ -110,7 +115,7 @@
                         var typeLabel = isDocker ? "Docker Host" : (isPbs ? "Proxmox PBS" : (isHv ? "Hyper-V" : "Proxmox VE"));
                         var nodeUrl = node.ProxmoxClusterId.HasValue ? $"/Clusters/{node.ProxmoxClusterId.Value}/Nodes/{node.Id}" : $"/Nodes/{node.Id}";
                         var searchText = $"{node.Name} {node.NodeName} {node.Host} {node.StoragePool} {node.BridgeName} {node.ProxmoxCluster?.Name} {typeLabel}".ToLowerInvariant();
-                        var editJson = System.Text.Json.JsonSerializer.Serialize(new { id = node.Id, clusterId = node.ProxmoxClusterId?.ToString() ?? "", hypervisorType = (int)node.HypervisorType, name = node.Name, host = node.Host, port = node.Port, nodeName = node.NodeName, storagePool = node.StoragePool, bridgeName = node.BridgeName, dockerAgentUrl = node.DockerAgentUrl ?? "", dockerStacksPath = node.DockerStacksPath, dockerPortRangeStart = node.DockerPortRangeStart, dockerPortRangeEnd = node.DockerPortRangeEnd, dockerReverseProxy = (int)node.DockerReverseProxy, dockerBaseDomain = node.DockerBaseDomain ?? "", dockerProxyNetwork = node.DockerProxyNetwork ?? "proxy" });
+                        var editJson = System.Text.Json.JsonSerializer.Serialize(new { id = node.Id, clusterId = node.ProxmoxClusterId?.ToString() ?? "", hypervisorType = (int)node.HypervisorType, name = node.Name, host = node.Host, port = node.Port, nodeName = node.NodeName, storagePool = node.StoragePool, bridgeName = node.BridgeName, dockerAgentUrl = node.DockerAgentUrl ?? "", dockerStacksPath = node.DockerStacksPath, dockerPortRangeStart = node.DockerPortRangeStart, dockerPortRangeEnd = node.DockerPortRangeEnd, dockerReverseProxy = (int)node.DockerReverseProxy, dockerBaseDomain = node.DockerBaseDomain ?? "", dockerProxyNetwork = node.DockerProxyNetwork ?? "proxy", sshPort = node.SshPort > 0 ? node.SshPort : 22, sshUsername = node.SshUsername ?? "", migrationStagingPath = node.MigrationStagingPath ?? "/var/lib/vz/import", hasSshKey = !string.IsNullOrWhiteSpace(node.EncryptedSshPrivateKey), hasSshPassword = !string.IsNullOrWhiteSpace(node.EncryptedSshPassword) });
                         <tr class="node-row hover:bg-slate-50/80 transition-colors duration-150" data-cluster="@(node.ProxmoxClusterId?.ToString() ?? "")" data-search="@searchText">
                             <td class="px-5 py-3.5 whitespace-nowrap">
                                 <div class="flex items-center gap-3">
@@ -262,6 +267,31 @@
                             <input name="ApiTokenSecret" type="password" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                         </div>
                     </div>
+                    <div x-show="Number(addType) === 0" x-cloak class="space-y-3 pt-2 border-t border-slate-100">
+                        <div class="text-xs font-semibold uppercase tracking-wide text-blue-600">Proxmox SSH &amp; Migration Staging (Optional)</div>
+                        <div class="grid grid-cols-3 gap-3">
+                            <div class="col-span-2">
+                                <label class="block font-semibold text-slate-700 mb-1.5">SSH Username</label>
+                                <input name="SshUsername" placeholder="root (default)" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            </div>
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">SSH Port</label>
+                                <input name="SshPort" type="number" value="22" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">SSH Password (optional; falls back to Proxmox Password)</label>
+                            <input name="sshPassword" type="password" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">SSH Private Key (optional PEM)</label>
+                            <textarea name="sshPrivateKey" rows="2" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono text-xs focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"></textarea>
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Migration Staging Path</label>
+                            <input name="MigrationStagingPath" value="/var/lib/vz/import" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
                     <div x-show="Number(addType) === 3" x-cloak class="space-y-3 pt-2 border-t border-slate-100">
                         <div class="text-xs font-semibold uppercase tracking-wide text-blue-600">DockerApp Agent &amp; Routing</div>
                         <div>
@@ -377,6 +407,31 @@
                         <label class="block font-semibold text-slate-700 mb-1.5">New API Secret / Hyper-V / DockerAgent Key (optional)</label>
                         <input name="apiTokenSecret" type="password" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Leave blank to keep current key" />
                     </div>
+                    <div x-show="Number(editNode.hypervisorType) === 0" x-cloak class="space-y-3 pt-2 border-t border-slate-100">
+                        <div class="text-xs font-semibold uppercase tracking-wide text-blue-600">Proxmox SSH &amp; Migration Staging</div>
+                        <div class="grid grid-cols-3 gap-3">
+                            <div class="col-span-2">
+                                <label class="block font-semibold text-slate-700 mb-1.5">SSH Username</label>
+                                <input name="sshUsername" :value="editNode.sshUsername" placeholder="root" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            </div>
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">SSH Port</label>
+                                <input name="sshPort" type="number" :value="editNode.sshPort" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">New SSH Password (optional)</label>
+                            <input name="sshPassword" type="password" :placeholder="editNode.hasSshPassword ? 'Saved (leave blank to keep)' : 'Falls back to Proxmox Password'" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">New SSH Private Key (optional PEM)</label>
+                            <textarea name="sshPrivateKey" rows="2" :placeholder="editNode.hasSshKey ? 'Saved (leave blank to keep)' : '-----BEGIN OPENSSH PRIVATE KEY-----'" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono text-xs focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"></textarea>
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Migration Staging Path</label>
+                            <input name="migrationStagingPath" :value="editNode.migrationStagingPath" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
                     <div x-show="Number(editNode.hypervisorType) === 3" x-cloak class="space-y-3 pt-2 border-t border-slate-100">
                         <div class="text-xs font-semibold uppercase tracking-wide text-blue-600">DockerApp Agent &amp; Routing</div>
                         <div>
@@ -425,6 +480,8 @@
             </div>
         </div>
     </div>
+
+    <partial name="_HyperVAgentDownloadDrawer" />
 </div>
 
 @section Scripts {

@@ -942,6 +942,12 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("varchar(255)");
 
+                    b.Property<string>("EncryptedSshPassword")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("EncryptedSshPrivateKey")
+                        .HasColumnType("longtext");
+
                     b.Property<string>("Host")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -955,6 +961,10 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("MigrationStagingPath")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -975,6 +985,13 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
                     b.Property<Guid?>("ProxmoxClusterId")
                         .HasColumnType("char(36)");
+
+                    b.Property<int>("SshPort")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SshUsername")
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
 
                     b.Property<string>("StoragePool")
                         .IsRequired()
@@ -1241,6 +1258,168 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("VirtualMachineShares");
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.VmMigrationJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<bool>("AutoStartTarget")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<long>("BytesTransferred")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("CancelRequested")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("CurrentDiskIndex")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)");
+
+                    b.Property<string>("ExportSessionId")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<int>("GuestProfile")
+                        .HasColumnType("int");
+
+                    b.Property<string>("LogOutput")
+                        .HasColumnType("longtext");
+
+                    b.Property<int?>("OverrideCpuCores")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("OverrideMemoryMb")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("PreserveMacAddress")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<int>("ProgressPercent")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int>("ResolvedCpuCores")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ResolvedMemoryMb")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SourceExternalVmId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<int>("SourceGeneration")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("SourceNodeId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<bool>("SourceSecureBoot")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("SourceTpmEnabled")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<Guid?>("SourceVirtualMachineId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("SourceVmName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
+                    b.Property<int>("Stage")
+                        .HasColumnType("int");
+
+                    b.Property<string>("StagingPath")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<string>("StatusMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<string>("TargetBridge")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<Guid>("TargetNodeId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int?>("TargetProxmoxVmId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TargetStorage")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<Guid?>("TargetVirtualMachineId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int?>("TargetVlanTag")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TargetVmName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
+                    b.Property<long>("TotalBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("TotalDiskCount")
+                        .HasColumnType("int");
+
+                    b.Property<double>("TransferRateMbps")
+                        .HasColumnType("double");
+
+                    b.Property<string>("TriggeredByUserId")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceNodeId");
+
+                    b.HasIndex("TargetNodeId");
+
+                    b.HasIndex("TargetVirtualMachineId");
+
+                    b.HasIndex("TriggeredByUserId");
+
+                    b.HasIndex("SourceVirtualMachineId", "CreatedAt");
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.ToTable("VmMigrationJobs", (string)null);
                 });
 
             modelBuilder.Entity("EazyHost.Core.Entities.VmPlan", b =>
@@ -1954,6 +2133,46 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Navigation("SharedWithUser");
 
                     b.Navigation("VirtualMachine");
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.VmMigrationJob", b =>
+                {
+                    b.HasOne("EazyHost.Core.Entities.ProxmoxNode", "SourceNode")
+                        .WithMany()
+                        .HasForeignKey("SourceNodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EazyHost.Core.Entities.VirtualMachine", "SourceVirtualMachine")
+                        .WithMany()
+                        .HasForeignKey("SourceVirtualMachineId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("EazyHost.Core.Entities.ProxmoxNode", "TargetNode")
+                        .WithMany()
+                        .HasForeignKey("TargetNodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EazyHost.Core.Entities.VirtualMachine", "TargetVirtualMachine")
+                        .WithMany()
+                        .HasForeignKey("TargetVirtualMachineId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("EazyHost.Core.Entities.ApplicationUser", "TriggeredByUser")
+                        .WithMany()
+                        .HasForeignKey("TriggeredByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("SourceNode");
+
+                    b.Navigation("SourceVirtualMachine");
+
+                    b.Navigation("TargetNode");
+
+                    b.Navigation("TargetVirtualMachine");
+
+                    b.Navigation("TriggeredByUser");
                 });
 
             modelBuilder.Entity("EazyHost.Core.Entities.VmProvisioningScriptVariant", b =>

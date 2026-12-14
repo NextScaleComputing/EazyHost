@@ -1,0 +1,677 @@
+@model EazyHost.Web.Controllers.MigrationsDashboardViewModel
+@using EazyHost.Core.Enums
+@{
+    ViewData["Title"] = "VM Migrations";
+    var initialJobsJson = System.Text.Json.JsonSerializer.Serialize(Model.Jobs.Select(j => new
+    {
+        id = j.Id,
+        sourceNodeName = j.SourceNode?.Name ?? "Hyper-V",
+        sourceVmId = j.SourceVirtualMachineId,
+        sourceVmName = j.SourceVmName,
+        sourceGeneration = j.SourceGeneration,
+        targetNodeName = j.TargetNode?.Name ?? "Proxmox",
+        targetNodeHost = j.TargetNode?.NodeName ?? "",
+        targetVmId = j.TargetVirtualMachineId,
+        targetProxmoxVmId = j.TargetProxmoxVmId,
+        targetVmName = j.TargetVmName,
+        targetStorage = j.TargetStorage,
+        targetBridge = j.TargetBridge,
+        targetVlanTag = j.TargetVlanTag,
+        guestProfile = j.GuestProfile.ToString(),
+        status = j.Status.ToString(),
+        stage = j.Stage.ToString(),
+        statusMessage = j.StatusMessage ?? string.Empty,
+        progressPercent = j.ProgressPercent,
+        currentDiskIndex = j.CurrentDiskIndex,
+        totalDiskCount = j.TotalDiskCount,
+        bytesTransferred = j.BytesTransferred,
+        totalBytes = j.TotalBytes,
+        transferRateMbps = j.TransferRateMbps,
+        cancelRequested = j.CancelRequested,
+        errorMessage = j.ErrorMessage,
+        triggeredBy = j.TriggeredByUser?.FullName ?? "System",
+        createdAt = j.CreatedAt,
+        startedAt = j.StartedAt,
+        completedAt = j.CompletedAt
+    }));
+
+    var proxmoxNodesJson = System.Text.Json.JsonSerializer.Serialize(Model.ProxmoxNodes.Select(n => new
+    {
+        id = n.Id,
+        name = n.Name,
+        nodeName = n.NodeName,
+        storage = n.StoragePool,
+        bridge = n.BridgeName,
+        stagingPath = string.IsNullOrWhiteSpace(n.MigrationStagingPath) ? "/var/lib/vz/import" : n.MigrationStagingPath
+    }));
+}
+
+<div class="w-full px-5 sm:px-7 py-6 space-y-6"
+     x-data="migrationsApp()"
+     x-init="init()"
+     @@keydown.escape.window="batchOpen = false; logOpen = false">
+
+    @Html.AntiForgeryToken()
+
+    <!-- Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="17 1 21 5 17 9" />
+                    <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                    <polyline points="7 23 3 19 7 15" />
+                    <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+                </svg>
+            </div>
+            <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Hyper-V → Proxmox Migrations</h1>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button type="button" @@click="$dispatch('open-hyperv-agent-drawer')"
+                    class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                <svg class="w-4 h-4 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                Hyper-V Agent
+            </button>
+            <button type="button" @@click="openBatchDrawer()"
+                    class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                Copy VMs from Hyper-V
+            </button>
+        </div>
+    </div>
+
+    <!-- Compact Summary Strip -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between">
+            <div>
+                <div class="text-xs font-medium text-slate-500">Running</div>
+                <div class="text-2xl font-bold text-blue-600 mt-0.5 tabular-nums" x-text="countBy('Running')">0</div>
+            </div>
+            <span class="w-9 h-9 rounded-lg bg-blue-50 border border-blue-100 text-blue-600 inline-flex items-center justify-center">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3" /></svg>
+            </span>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between">
+            <div>
+                <div class="text-xs font-medium text-slate-500">Queued</div>
+                <div class="text-2xl font-bold text-slate-900 mt-0.5 tabular-nums" x-text="countBy('Queued')">0</div>
+            </div>
+            <span class="w-9 h-9 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 inline-flex items-center justify-center">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
+            </span>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between">
+            <div>
+                <div class="text-xs font-medium text-slate-500">Completed</div>
+                <div class="text-2xl font-bold text-emerald-700 mt-0.5 tabular-nums" x-text="countBy('Completed')">0</div>
+            </div>
+            <span class="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-600 inline-flex items-center justify-center">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12" /></svg>
+            </span>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between">
+            <div>
+                <div class="text-xs font-medium text-slate-500">Failed / Cancelled</div>
+                <div class="text-2xl font-bold text-rose-700 mt-0.5 tabular-nums" x-text="countBy('Failed') + countBy('Cancelled')">0</div>
+            </div>
+            <span class="w-9 h-9 rounded-lg bg-rose-50 border border-rose-200 text-rose-600 inline-flex items-center justify-center">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+            </span>
+        </div>
+    </div>
+
+    <!-- Toast banner for async actions -->
+    <div x-show="bannerMsg" x-cloak class="rounded-xl px-4 py-3 text-sm font-medium border flex items-center justify-between gap-3"
+         :class="bannerError ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'">
+        <span x-text="bannerMsg"></span>
+        <button type="button" @@click="bannerMsg = ''" class="text-xs font-semibold hover:underline cursor-pointer">Dismiss</button>
+    </div>
+
+    <!-- Single Primary Migration Jobs Table -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 class="text-base font-semibold text-slate-900">Migration queue &amp; history <span class="text-slate-400 font-normal tabular-nums" x-text="'(' + filteredJobs().length + ')'"></span></h2>
+            <div class="flex flex-wrap items-center gap-2.5">
+                <input type="search" x-model="search" placeholder="Filter VM or host..."
+                       class="w-full sm:w-56 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                <select x-model="statusFilter" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                    <option value="">All statuses</option>
+                    <option value="Running">Running</option>
+                    <option value="Queued">Queued</option>
+                    <option value="Completed">Completed</option>
+                    <option value="Failed">Failed</option>
+                    <option value="Cancelled">Cancelled</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left">Source (Hyper-V)</th>
+                        <th class="px-5 py-3 text-left">Target (Proxmox VE)</th>
+                        <th class="px-5 py-3 text-left">Profile</th>
+                        <th class="px-5 py-3 text-left">Progress &amp; Stage</th>
+                        <th class="px-5 py-3 text-left">Status</th>
+                        <th class="px-5 py-3 text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    <template x-if="filteredJobs().length === 0">
+                        <tr>
+                            <td colspan="6" class="px-5 py-12 text-center text-slate-500">
+                                <div class="text-base font-semibold text-slate-800">No migration jobs yet</div>
+                                <div class="mt-1 text-sm">Click <strong>Copy VMs from Hyper-V</strong> to copy one or more Hyper-V VMs to a Proxmox VE node.</div>
+                            </td>
+                        </tr>
+                    </template>
+
+                    <template x-for="j in filteredJobs()" :key="j.id">
+                        <tr class="hover:bg-slate-50/70 transition-colors">
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <div class="font-semibold text-slate-900">
+                                    <template x-if="j.sourceVmId">
+                                        <a :href="'/Vms/' + j.sourceVmId" class="hover:text-blue-600 hover:underline" x-text="j.sourceVmName"></a>
+                                    </template>
+                                    <template x-if="!j.sourceVmId">
+                                        <span x-text="j.sourceVmName"></span>
+                                    </template>
+                                </div>
+                                <div class="text-xs font-mono text-slate-500" x-text="j.sourceNodeName + ' · Gen ' + (j.sourceGeneration || 2)"></div>
+                            </td>
+
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <div class="font-semibold text-slate-900 flex items-center gap-1.5">
+                                    <template x-if="j.targetVmId">
+                                        <a :href="'/Vms/' + j.targetVmId" class="text-blue-600 hover:underline" x-text="j.targetVmName"></a>
+                                    </template>
+                                    <template x-if="!j.targetVmId">
+                                        <span x-text="j.targetVmName"></span>
+                                    </template>
+                                    <template x-if="j.targetProxmoxVmId">
+                                        <span class="text-xs font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600" x-text="'#' + j.targetProxmoxVmId"></span>
+                                    </template>
+                                </div>
+                                <div class="text-xs font-mono text-slate-500" x-text="j.targetNodeName + ' · ' + j.targetStorage + ' · ' + j.targetBridge + (j.targetVlanTag ? (' VLAN ' + j.targetVlanTag) : '')"></div>
+                            </td>
+
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold border"
+                                      :class="j.guestProfile === 'WindowsSafe' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-indigo-50 text-indigo-700 border-indigo-200'"
+                                      x-text="j.guestProfile === 'WindowsSafe' ? 'Windows (SATA/E1000)' : 'Linux (VirtIO)'"></span>
+                            </td>
+
+                            <td class="px-5 py-3.5 min-w-[260px]">
+                                <div class="flex items-center justify-between text-xs mb-1">
+                                    <span class="font-medium text-slate-700 truncate max-w-[230px]" :title="j.statusMessage" x-text="j.statusMessage || j.stage"></span>
+                                    <span class="font-mono font-semibold text-slate-700 tabular-nums ml-2" x-text="j.progressPercent + '%'"></span>
+                                </div>
+                                <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                                    <div class="h-full rounded-full transition-all duration-300"
+                                         :class="j.status === 'Failed' ? 'bg-rose-500' : (j.status === 'Completed' ? 'bg-emerald-500' : (j.status === 'Cancelled' ? 'bg-slate-400' : 'bg-blue-600'))"
+                                         :style="'width:' + j.progressPercent + '%'"></div>
+                                </div>
+                                <div class="mt-1 flex items-center justify-between text-[11px] font-mono text-slate-500 tabular-nums">
+                                    <span x-text="j.totalDiskCount > 0 ? ('Disk ' + Math.max(1, j.currentDiskIndex) + '/' + j.totalDiskCount + (j.totalBytes > 0 ? ' · ' + fmtBytes(j.bytesTransferred) + ' / ' + fmtBytes(j.totalBytes) : '')) : 'Pending inspection'"></span>
+                                    <span x-show="j.transferRateMbps > 0" x-text="j.transferRateMbps.toFixed(1) + ' MB/s'"></span>
+                                </div>
+                                <div x-show="j.errorMessage" class="mt-1 text-xs text-rose-600 truncate max-w-[300px]" :title="j.errorMessage" x-text="j.errorMessage"></div>
+                            </td>
+
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-semibold border"
+                                      :class="badgeClass(j.status)">
+                                    <span class="w-1.5 h-1.5 rounded-full" :class="dotClass(j.status)"></span>
+                                    <span x-text="j.status"></span>
+                                </span>
+                            </td>
+
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                <div class="inline-flex items-center gap-1.5">
+                                    <button type="button" @@click="openLogs(j.id)"
+                                            class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer">
+                                        Logs
+                                    </button>
+                                    <template x-if="j.targetVmId">
+                                        <a :href="'/Vms/' + j.targetVmId"
+                                           class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer">
+                                            Open VM
+                                        </a>
+                                    </template>
+                                    <template x-if="j.status === 'Queued' || j.status === 'Running'">
+                                        <button type="button" @@click="cancelJob(j.id)" :disabled="j.cancelRequested"
+                                                class="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer disabled:opacity-50">
+                                            <span x-text="j.cancelRequested ? 'Stopping...' : 'Cancel'"></span>
+                                        </button>
+                                    </template>
+                                    <template x-if="j.status === 'Failed' || j.status === 'Cancelled'">
+                                        <button type="button" @@click="retryJob(j.id)"
+                                                class="px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer">
+                                            Retry
+                                        </button>
+                                    </template>
+                                </div>
+                            </td>
+                        </tr>
+                    </template>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Batch Copy Drawer -->
+    <div x-show="batchOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="batch-copy-title">
+        <div x-show="batchOpen" x-transition.opacity @@click="batchOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+            <div x-show="batchOpen" x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+                 class="w-screen max-w-2xl bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <h2 id="batch-copy-title" class="text-base font-bold text-slate-900">Copy Hyper-V VMs to Proxmox VE</h2>
+                    <button type="button" @@click="batchOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                </div>
+
+                <div class="flex-1 overflow-y-auto p-6 space-y-5 text-sm">
+                    @if (!Model.HyperVNodes.Any() || !Model.ProxmoxNodes.Any())
+                    {
+                        <div class="rounded-xl bg-amber-50 border border-amber-200 p-4 text-amber-900">
+                            At least one active <strong>Hyper-V host</strong> and one active <strong>Proxmox VE node</strong> must be configured under <a href="/Nodes" class="underline font-semibold">Nodes &amp; Hosts</a>.
+                        </div>
+                    }
+                    else
+                    {
+                        <!-- 1. Source Hyper-V Host & VM Selection -->
+                        <div class="space-y-3">
+                            <div class="flex items-center justify-between">
+                                <label class="font-semibold text-slate-800">1. Source Hyper-V Host</label>
+                                <button type="button" @@click="loadHyperVVms()" class="text-xs font-semibold text-blue-600 hover:underline cursor-pointer">Refresh VM list</button>
+                            </div>
+                            <select x-model="batch.sourceNodeId" @@change="loadHyperVVms()"
+                                    class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                @foreach (var hv in Model.HyperVNodes)
+                                {
+                                    <option value="@hv.Id">@hv.Name (@hv.Host:@hv.Port)</option>
+                                }
+                            </select>
+
+                            <div class="rounded-xl border border-slate-200 overflow-hidden">
+                                <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs font-semibold text-slate-600">
+                                    <span>Select VMs to cold-copy (<span x-text="selectedVmIds.length"></span> selected)</span>
+                                    <span x-show="loadingHvVms" class="text-blue-600">Loading from Hyper-V Agent...</span>
+                                </div>
+                                <div x-show="hvVmsError" class="p-3 text-xs text-rose-700 bg-rose-50" x-text="hvVmsError"></div>
+                                <div class="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                                    <template x-for="vm in hvVms" :key="vm.externalVmId">
+                                        <label class="flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-slate-50 cursor-pointer">
+                                            <div class="flex items-center gap-3 min-w-0">
+                                                <input type="checkbox" :value="vm.externalVmId" x-model="selectedVmIds" :disabled="vm.hasActiveJob"
+                                                       class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+                                                <div class="min-w-0">
+                                                    <div class="font-semibold text-slate-900 truncate" x-text="vm.name"></div>
+                                                    <div class="text-xs font-mono text-slate-500" x-text="vm.cpuCores + ' vCPU · ' + Math.round(vm.memoryMb / 1024 * 10) / 10 + ' GB RAM'"></div>
+                                                </div>
+                                            </div>
+                                            <div class="flex items-center gap-1.5 shrink-0">
+                                                <span class="px-2 py-0.5 rounded text-[11px] font-semibold border"
+                                                      :class="vm.status === 'running' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'"
+                                                      x-text="vm.status"></span>
+                                                <span x-show="vm.hasActiveJob" class="px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">In queue</span>
+                                            </div>
+                                        </label>
+                                    </template>
+                                    <div x-show="!loadingHvVms && hvVms.length === 0 && !hvVmsError" class="p-4 text-center text-xs text-slate-500">
+                                        No VMs reported by this Hyper-V host.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 2. Target Proxmox Node & Storage -->
+                        <div class="space-y-3 pt-3 border-t border-slate-200">
+                            <div class="flex items-center justify-between">
+                                <label class="font-semibold text-slate-800">2. Target Proxmox VE Node</label>
+                                <button type="button" @@click="testSsh()" :disabled="testingSsh"
+                                        class="text-xs font-semibold text-blue-600 hover:underline cursor-pointer disabled:opacity-50">
+                                    <span x-text="testingSsh ? 'Testing SSH...' : 'Test SSH & Free Space'"></span>
+                                </button>
+                            </div>
+                            <select x-model="batch.targetNodeId" @@change="onTargetNodeChange()"
+                                    class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                @foreach (var pve in Model.ProxmoxNodes)
+                                {
+                                    <option value="@pve.Id">@pve.Name (@pve.NodeName · @pve.StoragePool)</option>
+                                }
+                            </select>
+
+                            <div x-show="sshTestResult" x-cloak class="rounded-xl px-3.5 py-2.5 text-xs border"
+                                 :class="sshTestResult?.connected ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-800'">
+                                <template x-if="sshTestResult?.connected">
+                                    <div>
+                                        <strong>SSH Connected</strong> · <span x-text="sshTestResult.proxmoxVersion"></span> ·
+                                        Staging <code class="font-mono" x-text="sshTestResult.stagingPath"></code>:
+                                        <strong x-text="fmtBytes(sshTestResult.stagingFreeBytes) + ' free'"></strong>
+                                    </div>
+                                </template>
+                                <template x-if="sshTestResult && !sshTestResult.connected">
+                                    <div x-text="'SSH check failed: ' + (sshTestResult.errorMessage || 'Unable to connect')"></div>
+                                </template>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Target Storage Pool</label>
+                                    <input x-model="batch.targetStorage" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Network Bridge</label>
+                                    <input x-model="batch.targetBridge" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">VLAN Tag (optional)</label>
+                                    <input x-model="batch.targetVlanTag" type="number" min="1" max="4094" placeholder="Auto / None"
+                                           class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Proxmox Staging Path</label>
+                                    <input x-model="batch.stagingPath" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Assign to Project (optional)</label>
+                                    <select x-model="batch.projectId" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                        <option value="">Keep source / None</option>
+                                        @foreach (var proj in Model.Projects)
+                                        {
+                                            <option value="@proj.Id">@proj.Name</option>
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 3. Guest Hardware & Post-Copy Behavior -->
+                        <div class="space-y-3 pt-3 border-t border-slate-200">
+                            <label class="block font-semibold text-slate-800">3. Guest Hardware Profile</label>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer"
+                                       :class="batch.guestProfile === 0 ? 'border-blue-600 bg-blue-50/60' : 'border-slate-200 bg-white'">
+                                    <input type="radio" :value="0" x-model.number="batch.guestProfile" class="mt-0.5 text-blue-600 focus:ring-blue-500" />
+                                    <div>
+                                        <div class="font-semibold text-slate-900">Windows Safe Mode</div>
+                                        <div class="text-xs text-slate-600">SATA (AHCI) + Intel E1000 NIC — boots without VirtIO BSOD</div>
+                                    </div>
+                                </label>
+                                <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer"
+                                       :class="batch.guestProfile === 1 ? 'border-blue-600 bg-blue-50/60' : 'border-slate-200 bg-white'">
+                                    <input type="radio" :value="1" x-model.number="batch.guestProfile" class="mt-0.5 text-blue-600 focus:ring-blue-500" />
+                                    <div>
+                                        <div class="font-semibold text-slate-900">Linux / VirtIO Ready</div>
+                                        <div class="text-xs text-slate-600">VirtIO-SCSI (discard) + VirtIO NIC — max performance</div>
+                                    </div>
+                                </label>
+                            </div>
+
+                            <div class="flex flex-wrap gap-5 pt-1">
+                                <label class="inline-flex items-center gap-2 text-slate-700 cursor-pointer">
+                                    <input type="checkbox" x-model="batch.preserveMacAddress" class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                                    <span>Preserve Hyper-V MAC address</span>
+                                </label>
+                                <label class="inline-flex items-center gap-2 text-slate-700 cursor-pointer">
+                                    <input type="checkbox" x-model="batch.autoStartTarget" class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                                    <span>Auto-start Proxmox VM after copy</span>
+                                </label>
+                            </div>
+
+                            <div class="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-600">
+                                <strong>Cold Copy:</strong> Running Hyper-V VMs will be gracefully shut down before transfer. Original Hyper-V VMs remain intact. Checkpoints (.avhdx) are automatically flattened into a temporary copy.
+                            </div>
+                        </div>
+
+                        <div x-show="batchError" x-cloak class="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-800" x-text="batchError"></div>
+                    }
+                </div>
+
+                <div class="px-6 py-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                    <button type="button" @@click="batchOpen = false" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                    <button type="button" @@click="submitBatch()" :disabled="submittingBatch || selectedVmIds.length === 0"
+                            class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer disabled:opacity-50">
+                        <span x-text="submittingBatch ? 'Queueing...' : ('Queue Copy (' + selectedVmIds.length + ')')"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Live Logs Drawer -->
+    <div x-show="logOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="log-drawer-title">
+        <div x-show="logOpen" x-transition.opacity @@click="logOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+            <div x-show="logOpen" x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+                 class="w-screen max-w-2xl bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <div>
+                        <h2 id="log-drawer-title" class="text-base font-bold text-slate-900">Migration Job Log</h2>
+                        <div class="text-xs font-mono text-slate-500 mt-0.5" x-text="activeLogJob ? (activeLogJob.status + ' · ' + activeLogJob.progressPercent + '%') : ''"></div>
+                    </div>
+                    <button type="button" @@click="logOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close drawer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                    </button>
+                </div>
+                <div class="flex-1 overflow-y-auto p-5 bg-slate-950 text-slate-100 font-mono text-xs leading-relaxed whitespace-pre-wrap"
+                     x-text="activeLogJob?.logOutput || 'Loading...'"></div>
+            </div>
+        </div>
+    </div>
+
+    <partial name="_HyperVAgentDownloadDrawer" />
+</div>
+
+@section Scripts {
+<script>
+function migrationsApp() {
+    const proxmoxNodes = @Html.Raw(proxmoxNodesJson);
+    const firstPve = proxmoxNodes[0] || { id: '', storage: 'local-lvm', bridge: 'vmbr0', stagingPath: '/var/lib/vz/import' };
+
+    return {
+        jobs: @Html.Raw(initialJobsJson),
+        search: '',
+        statusFilter: '',
+        bannerMsg: '',
+        bannerError: false,
+        batchOpen: false,
+        logOpen: false,
+        activeLogId: null,
+        activeLogJob: null,
+        loadingHvVms: false,
+        hvVmsError: '',
+        hvVms: [],
+        selectedVmIds: [],
+        testingSsh: false,
+        sshTestResult: null,
+        submittingBatch: false,
+        batchError: '',
+        batch: {
+            sourceNodeId: '@(Model.HyperVNodes.FirstOrDefault()?.Id.ToString() ?? "")',
+            targetNodeId: firstPve.id,
+            targetStorage: firstPve.storage,
+            targetBridge: firstPve.bridge,
+            targetVlanTag: '',
+            stagingPath: firstPve.stagingPath,
+            projectId: '',
+            guestProfile: 0,
+            preserveMacAddress: false,
+            autoStartTarget: false
+        },
+        init() {
+            setInterval(() => this.pollJobs(), 3000);
+            setInterval(() => { if (this.logOpen && this.activeLogId) this.fetchLog(this.activeLogId); }, 2500);
+        },
+        csrfToken() {
+            return document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+        },
+        countBy(status) {
+            return this.jobs.filter(j => j.status === status).length;
+        },
+        filteredJobs() {
+            const q = this.search.trim().toLowerCase();
+            return this.jobs.filter(j => {
+                if (this.statusFilter && j.status !== this.statusFilter) return false;
+                if (!q) return true;
+                return `${j.sourceVmName} ${j.targetVmName} ${j.sourceNodeName} ${j.targetNodeName} ${j.targetStorage}`.toLowerCase().includes(q);
+            });
+        },
+        badgeClass(s) {
+            if (s === 'Completed') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+            if (s === 'Running') return 'bg-blue-50 text-blue-700 border-blue-200';
+            if (s === 'Failed') return 'bg-rose-50 text-rose-700 border-rose-200';
+            return 'bg-slate-100 text-slate-600 border-slate-200';
+        },
+        dotClass(s) {
+            if (s === 'Completed') return 'bg-emerald-500';
+            if (s === 'Running') return 'bg-blue-600';
+            if (s === 'Failed') return 'bg-rose-500';
+            return 'bg-slate-400';
+        },
+        fmtBytes(bytes) {
+            if (!bytes || bytes <= 0) return '0 B';
+            const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+            let v = bytes, i = 0;
+            while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+            return v.toFixed(1) + ' ' + units[i];
+        },
+        async pollJobs() {
+            try {
+                const res = await fetch('/Migrations/Api/Jobs');
+                if (res.ok) this.jobs = await res.json();
+            } catch {}
+        },
+        async openBatchDrawer() {
+            this.batchOpen = true;
+            this.batchError = '';
+            this.sshTestResult = null;
+            if (this.batch.sourceNodeId && this.hvVms.length === 0) {
+                await this.loadHyperVVms();
+            }
+        },
+        onTargetNodeChange() {
+            const n = proxmoxNodes.find(x => x.id === this.batch.targetNodeId);
+            if (n) {
+                this.batch.targetStorage = n.storage;
+                this.batch.targetBridge = n.bridge;
+                this.batch.stagingPath = n.stagingPath;
+            }
+            this.sshTestResult = null;
+        },
+        async loadHyperVVms() {
+            if (!this.batch.sourceNodeId) return;
+            this.loadingHvVms = true;
+            this.hvVmsError = '';
+            this.selectedVmIds = [];
+            try {
+                const res = await fetch(`/Migrations/Api/HyperV/${this.batch.sourceNodeId}/Vms`);
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Failed to load Hyper-V VMs');
+                this.hvVms = data;
+            } catch (e) {
+                this.hvVmsError = e.message;
+                this.hvVms = [];
+            } finally {
+                this.loadingHvVms = false;
+            }
+        },
+        async testSsh() {
+            if (!this.batch.targetNodeId) return;
+            this.testingSsh = true;
+            this.sshTestResult = null;
+            try {
+                const qs = new URLSearchParams({ targetNodeId: this.batch.targetNodeId, stagingPath: this.batch.stagingPath || '' });
+                const res = await fetch(`/Migrations/Api/TestProxmoxSsh?${qs}`);
+                this.sshTestResult = await res.json();
+            } catch (e) {
+                this.sshTestResult = { connected: false, errorMessage: e.message };
+            } finally {
+                this.testingSsh = false;
+            }
+        },
+        async submitBatch() {
+            this.batchError = '';
+            const chosen = this.hvVms.filter(v => this.selectedVmIds.includes(v.externalVmId));
+            if (chosen.length === 0) return;
+            this.submittingBatch = true;
+            try {
+                const payload = {
+                    sourceNodeId: this.batch.sourceNodeId,
+                    targetNodeId: this.batch.targetNodeId,
+                    targetStorage: this.batch.targetStorage,
+                    targetBridge: this.batch.targetBridge,
+                    targetVlanTag: this.batch.targetVlanTag ? parseInt(this.batch.targetVlanTag, 10) : null,
+                    stagingPath: this.batch.stagingPath,
+                    guestProfile: Number(this.batch.guestProfile),
+                    preserveMacAddress: this.batch.preserveMacAddress,
+                    autoStartTarget: this.batch.autoStartTarget,
+                    projectId: this.batch.projectId || null,
+                    vms: chosen.map(v => ({
+                        externalVmId: v.externalVmId,
+                        name: v.name,
+                        existingVirtualMachineId: v.existingVmId
+                    }))
+                };
+                const res = await fetch('/Migrations/QueueBatch', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': this.csrfToken() },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) throw new Error(data.error || 'Failed to queue batch migration.');
+                this.batchOpen = false;
+                this.selectedVmIds = [];
+                this.bannerError = false;
+                this.bannerMsg = data.message;
+                await this.pollJobs();
+            } catch (e) {
+                this.batchError = e.message;
+            } finally {
+                this.submittingBatch = false;
+            }
+        },
+        async openLogs(id) {
+            this.activeLogId = id;
+            this.logOpen = true;
+            await this.fetchLog(id);
+        },
+        async fetchLog(id) {
+            try {
+                const res = await fetch(`/Migrations/Api/Jobs/${id}`);
+                if (res.ok) this.activeLogJob = await res.json();
+            } catch {}
+        },
+        async cancelJob(id) {
+            if (!confirm('Cancel this migration job? Partial target resources will be cleaned up.')) return;
+            const res = await fetch(`/Migrations/${id}/Cancel`, {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'fetch', 'RequestVerificationToken': this.csrfToken() }
+            });
+            const data = await res.json();
+            this.bannerError = !res.ok;
+            this.bannerMsg = res.ok ? 'Cancellation requested.' : (data.error || 'Cancel failed.');
+            await this.pollJobs();
+        },
+        async retryJob(id) {
+            const res = await fetch(`/Migrations/${id}/Retry`, {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'fetch', 'RequestVerificationToken': this.csrfToken() }
+            });
+            const data = await res.json();
+            this.bannerError = !res.ok;
+            this.bannerMsg = res.ok ? 'Migration job re-queued.' : (data.error || 'Retry failed.');
+            await this.pollJobs();
+        }
+    };
+}
+</script>
+}
