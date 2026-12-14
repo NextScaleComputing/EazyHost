@@ -1,0 +1,400 @@
+@model EazyHost.Core.Entities.VirtualMachine
+@{
+    Layout = null;
+    var hyperVHost = ViewBag.HyperVHost as string ?? string.Empty;
+    var guestIp = Model.AssignedIp?.Address ?? string.Empty;
+}
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-slate-950">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hyper-V Console: @Model.Hostname - EazyHost</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Fira+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/guacamole-common-js@1.5.0/dist/guacamole-common.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Fira Sans"', 'system-ui', 'sans-serif'],
+                        mono: ['"Fira Code"', 'ui-monospace', 'monospace']
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="h-full flex flex-col font-sans text-white overflow-hidden bg-slate-950">
+    <!-- Top Console Bar -->
+    <header class="h-12 bg-slate-900 border-b border-slate-800 px-4 flex items-center justify-between gap-3 text-xs shrink-0">
+        <div class="flex items-center gap-3 min-w-0">
+            <div class="flex items-center gap-2 shrink-0">
+                <span class="w-6 h-6 rounded bg-blue-600 text-white flex items-center justify-center">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="2" y="3" width="20" height="14" rx="2" />
+                        <line x1="8" y1="21" x2="16" y2="21" />
+                        <line x1="12" y1="17" x2="12" y2="21" />
+                    </svg>
+                </span>
+                <span class="font-semibold text-sm text-slate-100">EazyHost Console</span>
+            </div>
+            <span class="text-slate-600">|</span>
+            <span class="text-slate-200 font-mono text-sm truncate">@Model.Hostname</span>
+            <span class="px-2 py-0.5 rounded-md bg-blue-500/15 border border-blue-500/30 text-blue-300 font-semibold shrink-0">Hyper-V</span>
+            <span id="console-status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-slate-300 font-medium shrink-0">
+                Ready
+            </span>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+            <button id="btn-cad" type="button" disabled
+                    class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-slate-200 font-medium transition-colors cursor-pointer disabled:cursor-not-allowed">
+                Ctrl+Alt+Del
+            </button>
+            <button id="btn-clipboard" type="button" disabled
+                    class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-slate-200 font-medium transition-colors cursor-pointer disabled:cursor-not-allowed">
+                Clipboard
+            </button>
+            <button id="btn-reconnect" type="button" class="hidden px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium transition-colors cursor-pointer">
+                Reconnect
+            </button>
+            <button id="btn-fullscreen" type="button"
+                    class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium transition-colors cursor-pointer">
+                Fullscreen
+            </button>
+            <a asp-action="Details" asp-route-id="@Model.Id"
+               class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors cursor-pointer">
+                Back to VM
+            </a>
+        </div>
+    </header>
+
+    <!-- Main Stage -->
+    <div id="stage" class="relative flex-1 w-full bg-black flex items-center justify-center overflow-hidden">
+        <!-- Guacamole Display Target -->
+        <div id="display" class="w-full h-full flex items-center justify-center"></div>
+
+        <!-- Connect Overlay -->
+        <div id="connect-overlay" class="absolute inset-0 bg-slate-950/95 flex items-center justify-center p-4 z-20">
+            <div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-5">
+                <div>
+                    <h1 class="text-lg font-bold text-white">Connect to @Model.Hostname</h1>
+                    <p class="text-sm text-slate-400 mt-1">Credentials are used for this session only and are never stored.</p>
+                </div>
+
+                <!-- Mode Switcher -->
+                <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950 border border-slate-800 text-sm">
+                    <button type="button" id="tab-vmconnect"
+                            class="py-2 px-3 rounded-lg font-semibold bg-blue-600 text-white transition-colors cursor-pointer">
+                        VMConnect (:2179)
+                    </button>
+                    <button type="button" id="tab-rdp"
+                            class="py-2 px-3 rounded-lg font-semibold text-slate-400 hover:text-white transition-colors cursor-pointer">
+                        Guest RDP (:3389)
+                    </button>
+                </div>
+
+                <div id="connect-error" class="hidden rounded-xl bg-rose-500/15 border border-rose-500/30 px-3.5 py-2.5 text-sm text-rose-200"></div>
+
+                <form id="connect-form" class="space-y-4 text-sm">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="mode" id="input-mode" value="vmconnect" />
+
+                    <!-- VMConnect Info -->
+                    <div id="vmconnect-info" class="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 space-y-1 text-xs">
+                        <div class="flex justify-between gap-2">
+                            <span class="text-slate-400">Hyper-V Host</span>
+                            <span class="font-mono text-slate-200">@hyperVHost:2179</span>
+                        </div>
+                        <div class="flex justify-between gap-2">
+                            <span class="text-slate-400">VM GUID</span>
+                            <span class="font-mono text-slate-300 truncate">@Model.ExternalVmId</span>
+                        </div>
+                    </div>
+
+                    <!-- Guest RDP Target -->
+                    <div id="rdp-target-fields" class="hidden grid grid-cols-3 gap-2.5">
+                        <div class="col-span-2">
+                            <label class="block text-slate-300 font-medium mb-1">Guest IP / Hostname</label>
+                            <input type="text" name="targetHost" id="input-target-host" value="@guestIp" placeholder="172.19.x.x"
+                                   class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 font-mono text-white placeholder:text-slate-500 focus:border-blue-500 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block text-slate-300 font-medium mb-1">Port</label>
+                            <input type="number" name="targetPort" value="3389" min="1" max="65535"
+                                   class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 font-mono text-white focus:border-blue-500 outline-none" />
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2.5">
+                        <div class="col-span-2">
+                            <label class="block text-slate-300 font-medium mb-1" id="label-username">Hyper-V Host Username</label>
+                            <input type="text" name="username" id="input-username" value="Administrator" required
+                                   class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 font-mono text-white focus:border-blue-500 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block text-slate-300 font-medium mb-1">Domain</label>
+                            <input type="text" name="domain" placeholder="Optional"
+                                   class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 font-mono text-white placeholder:text-slate-500 focus:border-blue-500 outline-none" />
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-slate-300 font-medium mb-1">Password</label>
+                        <input type="password" name="password" id="input-password" required autofocus
+                               class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-white placeholder:text-slate-500 focus:border-blue-500 outline-none"
+                               placeholder="Enter Windows password" />
+                    </div>
+
+                    <button type="submit" id="btn-connect"
+                            class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors cursor-pointer">
+                        Connect Web Console
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Clipboard Modal -->
+        <div id="clipboard-modal" class="hidden absolute top-4 right-4 w-96 max-w-[92vw] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-4 z-30 space-y-3 text-sm">
+            <div class="flex items-center justify-between">
+                <span class="font-semibold text-white">Remote Clipboard</span>
+                <button type="button" id="btn-clipboard-close" class="text-slate-400 hover:text-white cursor-pointer">&times;</button>
+            </div>
+            <textarea id="clipboard-text" rows="4" placeholder="Paste text here to send to VM clipboard..."
+                      class="w-full rounded-lg bg-slate-950 border border-slate-700 p-2.5 font-mono text-xs text-slate-100 focus:border-blue-500 outline-none"></textarea>
+            <div class="flex justify-end gap-2">
+                <button type="button" id="btn-clipboard-copy" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium cursor-pointer">Copy Local</button>
+                <button type="button" id="btn-clipboard-send" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer">Send to VM</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const vmId = @Model.Id;
+        const statusEl = document.getElementById('console-status');
+        const displayEl = document.getElementById('display');
+        const overlayEl = document.getElementById('connect-overlay');
+        const errorEl = document.getElementById('connect-error');
+        const formEl = document.getElementById('connect-form');
+        const btnConnect = document.getElementById('btn-connect');
+        const btnCad = document.getElementById('btn-cad');
+        const btnClipboard = document.getElementById('btn-clipboard');
+        const btnReconnect = document.getElementById('btn-reconnect');
+        const clipboardModal = document.getElementById('clipboard-modal');
+        const clipboardText = document.getElementById('clipboard-text');
+
+        let guacClient = null;
+        let guacKeyboard = null;
+        let resizeTimer = null;
+
+        function setStatus(text, tone) {
+            statusEl.textContent = text;
+            const styles = {
+                idle: 'bg-slate-800 border-slate-700 text-slate-300',
+                connecting: 'bg-amber-500/15 border-amber-500/30 text-amber-300',
+                connected: 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300',
+                error: 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+            };
+            statusEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border font-medium shrink-0 ' + (styles[tone] || styles.idle);
+        }
+
+        function setMode(mode) {
+            document.getElementById('input-mode').value = mode;
+            const isVm = mode === 'vmconnect';
+            document.getElementById('tab-vmconnect').className = isVm
+                ? 'py-2 px-3 rounded-lg font-semibold bg-blue-600 text-white transition-colors cursor-pointer'
+                : 'py-2 px-3 rounded-lg font-semibold text-slate-400 hover:text-white transition-colors cursor-pointer';
+            document.getElementById('tab-rdp').className = !isVm
+                ? 'py-2 px-3 rounded-lg font-semibold bg-blue-600 text-white transition-colors cursor-pointer'
+                : 'py-2 px-3 rounded-lg font-semibold text-slate-400 hover:text-white transition-colors cursor-pointer';
+            document.getElementById('vmconnect-info').classList.toggle('hidden', !isVm);
+            document.getElementById('rdp-target-fields').classList.toggle('hidden', isVm);
+            document.getElementById('label-username').textContent = isVm ? 'Hyper-V Host Username' : 'Guest Username';
+        }
+
+        document.getElementById('tab-vmconnect').addEventListener('click', () => setMode('vmconnect'));
+        document.getElementById('tab-rdp').addEventListener('click', () => setMode('rdp'));
+
+        function fitDisplay() {
+            if (!guacClient) return;
+            const disp = guacClient.getDisplay();
+            const w = disp.getWidth();
+            const h = disp.getHeight();
+            if (!w || !h) return;
+            const stage = document.getElementById('stage');
+            const scale = Math.min(stage.clientWidth / w, stage.clientHeight / h);
+            disp.scale(scale);
+        }
+
+        function cleanupClient() {
+            if (guacKeyboard) {
+                guacKeyboard.onkeydown = null;
+                guacKeyboard.onkeyup = null;
+                guacKeyboard = null;
+            }
+            if (guacClient) {
+                try { guacClient.disconnect(); } catch {}
+                guacClient = null;
+            }
+            displayEl.innerHTML = '';
+            btnCad.disabled = true;
+            btnClipboard.disabled = true;
+        }
+
+        function showError(msg) {
+            errorEl.textContent = msg;
+            errorEl.classList.remove('hidden');
+        }
+
+        formEl.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            errorEl.classList.add('hidden');
+            btnConnect.disabled = true;
+            btnConnect.textContent = 'Connecting...';
+            setStatus('Connecting...', 'connecting');
+
+            try {
+                const stage = document.getElementById('stage');
+                const fd = new FormData(formEl);
+                fd.set('width', Math.max(800, Math.floor(stage.clientWidth)));
+                fd.set('height', Math.max(600, Math.floor(stage.clientHeight)));
+
+                const res = await fetch(`/Vms/${vmId}/Console/Session`, {
+                    method: 'POST',
+                    body: fd
+                });
+                const data = await res.json();
+                if (!res.ok || !data.token) {
+                    throw new Error(data.error || 'Failed to create console session.');
+                }
+
+                startGuacamole(data.token);
+            } catch (err) {
+                setStatus('Error', 'error');
+                showError(err.message || 'Connection failed.');
+            } finally {
+                btnConnect.disabled = false;
+                btnConnect.textContent = 'Connect Web Console';
+            }
+        });
+
+        function startGuacamole(token) {
+            cleanupClient();
+            const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = `${proto}//${window.location.host}/Vm/GuacWebSocket/${vmId}?token=${encodeURIComponent(token)}`;
+
+            const tunnel = new Guacamole.WebSocketTunnel(wsUrl);
+            guacClient = new Guacamole.Client(tunnel);
+
+            const disp = guacClient.getDisplay();
+            const el = disp.getElement();
+            el.style.cursor = 'none';
+            displayEl.appendChild(el);
+
+            disp.onresize = () => fitDisplay();
+
+            guacClient.onstatechange = (state) => {
+                if (state === 3) { // CONNECTED
+                    overlayEl.classList.add('hidden');
+                    btnCad.disabled = false;
+                    btnClipboard.disabled = false;
+                    btnReconnect.classList.remove('hidden');
+                    setStatus('Connected', 'connected');
+                    fitDisplay();
+                } else if (state === 5) { // DISCONNECTED
+                    setStatus('Disconnected', 'error');
+                    btnCad.disabled = true;
+                    btnClipboard.disabled = true;
+                    btnReconnect.classList.remove('hidden');
+                }
+            };
+
+            guacClient.onerror = (status) => {
+                setStatus('Connection Error', 'error');
+                overlayEl.classList.remove('hidden');
+                showError(status.message || `Guacamole error code ${status.code}. Check credentials and Hyper-V host port 2179.`);
+            };
+
+            guacClient.onclipboard = (stream, mimetype) => {
+                if (!mimetype.startsWith('text/')) return;
+                const reader = new Guacamole.StringReader(stream);
+                let data = '';
+                reader.ontext = (chunk) => { data += chunk; };
+                reader.onend = () => { clipboardText.value = data; };
+            };
+
+            const mouse = new Guacamole.Mouse(el);
+            mouse.onmousedown = mouse.onmouseup = mouse.onmousemove = (ms) => {
+                const scale = disp.getScale() || 1;
+                guacClient.sendMouseState(new Guacamole.Mouse.State(
+                    ms.x / scale, ms.y / scale, ms.left, ms.middle, ms.right, ms.up, ms.down
+                ));
+            };
+
+            guacKeyboard = new Guacamole.Keyboard(document);
+            guacKeyboard.onkeydown = (keysym) => {
+                if (!clipboardModal.classList.contains('hidden') || !overlayEl.classList.contains('hidden')) return true;
+                guacClient.sendKeyEvent(1, keysym);
+                return false;
+            };
+            guacKeyboard.onkeyup = (keysym) => {
+                if (!clipboardModal.classList.contains('hidden') || !overlayEl.classList.contains('hidden')) return;
+                guacClient.sendKeyEvent(0, keysym);
+            };
+
+            guacClient.connect('');
+        }
+
+        window.addEventListener('resize', () => {
+            fitDisplay();
+            if (!guacClient) return;
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+                const stage = document.getElementById('stage');
+                guacClient?.sendSize(Math.max(800, Math.floor(stage.clientWidth)), Math.max(600, Math.floor(stage.clientHeight)));
+            }, 300);
+        });
+
+        btnCad.addEventListener('click', () => {
+            if (!guacClient) return;
+            guacClient.sendKeyEvent(1, 0xFFE3); // Ctrl
+            guacClient.sendKeyEvent(1, 0xFFE9); // Alt
+            guacClient.sendKeyEvent(1, 0xFFFF); // Del
+            guacClient.sendKeyEvent(0, 0xFFFF);
+            guacClient.sendKeyEvent(0, 0xFFE9);
+            guacClient.sendKeyEvent(0, 0xFFE3);
+        });
+
+        btnClipboard.addEventListener('click', () => clipboardModal.classList.toggle('hidden'));
+        document.getElementById('btn-clipboard-close').addEventListener('click', () => clipboardModal.classList.add('hidden'));
+        document.getElementById('btn-clipboard-copy').addEventListener('click', async () => {
+            try { await navigator.clipboard.writeText(clipboardText.value); } catch {}
+        });
+        document.getElementById('btn-clipboard-send').addEventListener('click', () => {
+            if (!guacClient) return;
+            const stream = guacClient.createClipboardStream('text/plain');
+            const writer = new Guacamole.StringWriter(stream);
+            writer.sendText(clipboardText.value);
+            writer.sendEnd();
+            clipboardModal.classList.add('hidden');
+        });
+
+        btnReconnect.addEventListener('click', () => {
+            cleanupClient();
+            setStatus('Ready', 'idle');
+            overlayEl.classList.remove('hidden');
+            document.getElementById('input-password').focus();
+        });
+
+        document.getElementById('btn-fullscreen').addEventListener('click', () => {
+            const stage = document.getElementById('stage');
+            if (!document.fullscreenElement) stage.requestFullscreen?.();
+            else document.exitFullscreen?.();
+        });
+    </script>
+</body>
+</html>

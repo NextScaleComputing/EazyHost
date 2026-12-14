@@ -5,6 +5,7 @@ using EazyHost.Core.Interfaces;
 using EazyHost.Core.Models;
 using EazyHost.Infrastructure.Data;
 using EazyHost.Web.Models;
+using EazyHost.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -18,14 +19,16 @@ public class VmController : Controller
     private readonly IVmService _vmService;
     private readonly IWalletService _wallet;
     private readonly IProxmoxService _proxmox;
+    private readonly GuacamoleProxyService _guac;
     private readonly ILogger<VmController> _logger;
 
-    public VmController(EazyHostDbContext db, IVmService vmService, IWalletService wallet, IProxmoxService proxmox, ILogger<VmController> logger)
+    public VmController(EazyHostDbContext db, IVmService vmService, IWalletService wallet, IProxmoxService proxmox, GuacamoleProxyService guac, ILogger<VmController> logger)
     {
         _db = db;
         _vmService = vmService;
         _wallet = wallet;
         _proxmox = proxmox;
+        _guac = guac;
         _logger = logger;
     }
 
@@ -700,14 +703,33 @@ public class VmController : Controller
             .Include(v => v.ProxmoxNode)
             .Include(v => v.AssignedIp)
             .Include(v => v.Shares)
+            .Include(v => v.Project).ThenInclude(p => p!.Members)
             .FirstOrDefaultAsync(v => v.Id == id && (
                 IsAdmin || v.UserId == UserId ||
                 v.Shares.Any(s => s.SharedWithUserId == UserId && s.Permission != VmSharePermission.Viewer) ||
                 (v.ProjectId != null && v.Project!.Members.Any(m => m.UserId == UserId && m.Role >= ProjectRole.Operator))));
 
-        if (vm == null || vm.ProxmoxVmId == null)
+        if (vm == null)
         {
             TempData["Error"] = "Console is unavailable or requires Operator/CoAdmin access.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        if (vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV)
+        {
+            if (string.IsNullOrWhiteSpace(vm.ExternalVmId))
+            {
+                TempData["Error"] = "Hyper-V VM GUID is not available yet.";
+                return RedirectToAction(nameof(Details), new { id });
+            }
+
+            ViewBag.HyperVHost = ExtractCleanHost(vm.ProxmoxNode.Host);
+            return View("HyperVConsole", vm);
+        }
+
+        if (vm.ProxmoxVmId == null)
+        {
+            TempData["Error"] = "Console is unavailable for this VM.";
             return RedirectToAction(nameof(Details), new { id });
         }
 
@@ -724,6 +746,95 @@ public class VmController : Controller
             return RedirectToAction(nameof(Details), new { id });
         }
     }
+
+    [HttpPost("/Vms/{id:int}/Console/Session")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateHyperVConsoleSession(int id, [FromForm] string mode, [FromForm] string username, [FromForm] string password, [FromForm] string? domain, [FromForm] string? targetHost, [FromForm] int? targetPort, [FromForm] int width = 1280, [FromForm] int height = 800)
+    {
+        var vm = await _db.VirtualMachines
+            .Include(v => v.ProxmoxNode)
+            .Include(v => v.AssignedIp)
+            .Include(v => v.Shares)
+            .Include(v => v.Project).ThenInclude(p => p!.Members)
+            .FirstOrDefaultAsync(v => v.Id == id && (
+                IsAdmin || v.UserId == UserId ||
+                v.Shares.Any(s => s.SharedWithUserId == UserId && s.Permission != VmSharePermission.Viewer) ||
+                (v.ProjectId != null && v.Project!.Members.Any(m => m.UserId == UserId && m.Role >= ProjectRole.Operator))));
+
+        if (vm == null || vm.ProxmoxNode.HypervisorType != HypervisorType.HyperV)
+            return Forbid();
+
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
+            return BadRequest(new { error = "Username and password are required." });
+
+        var isVmConnect = !string.Equals(mode, "rdp", StringComparison.OrdinalIgnoreCase);
+        var host = isVmConnect
+            ? ExtractCleanHost(vm.ProxmoxNode.Host)
+            : (!string.IsNullOrWhiteSpace(targetHost) ? targetHost.Trim() : vm.AssignedIp?.Address ?? string.Empty);
+
+        if (string.IsNullOrWhiteSpace(host))
+            return BadRequest(new { error = "Target host or IP address is required for Guest RDP." });
+
+        var port = isVmConnect ? 2179 : (targetPort is > 0 and <= 65535 ? targetPort.Value : 3389);
+        var clampedW = Math.Clamp(width, 640, 3840);
+        var clampedH = Math.Clamp(height, 480, 2160);
+
+        var token = _guac.IssueTicket(new GuacSessionTicket(
+            VmId: vm.Id,
+            UserId: UserId,
+            IsVmConnect: isVmConnect,
+            Hostname: host,
+            Port: port,
+            Username: username.Trim(),
+            Password: password,
+            Domain: string.IsNullOrWhiteSpace(domain) ? null : domain.Trim(),
+            VmGuid: vm.ExternalVmId,
+            Width: clampedW,
+            Height: clampedH,
+            ExpiresAt: DateTime.UtcNow.AddSeconds(60)));
+
+        return Json(new { token });
+    }
+
+    [Route("/Vm/GuacWebSocket/{id:int}")]
+    public async Task GuacWebSocket(int id, string token)
+    {
+        if (!HttpContext.WebSockets.IsWebSocketRequest)
+        {
+            HttpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
+        var ticket = _guac.ConsumeTicket(token, id, UserId);
+        if (ticket == null)
+        {
+            HttpContext.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
+        try
+        {
+            var requestedProtocol = HttpContext.WebSockets.WebSocketRequestedProtocols.FirstOrDefault();
+            using var browserWs = requestedProtocol != null
+                ? await HttpContext.WebSockets.AcceptWebSocketAsync(requestedProtocol)
+                : await HttpContext.WebSockets.AcceptWebSocketAsync();
+
+            await _guac.ProxyAsync(browserWs, ticket, HttpContext.RequestAborted);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Guacamole WebSocket proxy failed for Hyper-V VM {VmId} ({Host}:{Port})", id, ticket.Hostname, ticket.Port);
+            if (!HttpContext.Response.HasStarted)
+                HttpContext.Response.StatusCode = StatusCodes.Status502BadGateway;
+        }
+    }
+
+    private static string ExtractCleanHost(string rawHost) =>
+        rawHost.Replace("https://", "", StringComparison.OrdinalIgnoreCase)
+            .Replace("http://", "", StringComparison.OrdinalIgnoreCase)
+            .Split('/')[0]
+            .Split(':')[0]
+            .Trim();
 
     [Route("/Vm/VncWebSocket/{id:int}")]
     public async Task VncWebSocket(int id, string ticket, int port)
