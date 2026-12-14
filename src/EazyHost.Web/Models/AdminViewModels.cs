@@ -48,6 +48,28 @@ public class AdminTemplatesViewModel
     public List<ProxmoxCluster> Clusters { get; set; } = new();
 }
 
+public class AdminIpGroupsViewModel
+{
+    public List<IpGroup> Groups { get; set; } = new();
+    public List<ProxmoxCluster> Clusters { get; set; } = new();
+    public int? SelectedClusterId { get; set; }
+    public int TotalIps { get; set; }
+    public int AssignedIps { get; set; }
+    public int FreeIps { get; set; }
+    public int ReservedIps { get; set; }
+    public int UngroupedCount { get; set; }
+}
+
+public class AdminIpGroupDetailsViewModel
+{
+    public IpGroup? Group { get; set; }
+    public List<IpAddress> IpAddresses { get; set; } = new();
+    public List<VirtualMachine> AssignableVms { get; set; } = new();
+    public List<ProxmoxCluster> Clusters { get; set; } = new();
+    public int? SelectedClusterId { get; set; }
+    public int? SelectedNodeId { get; set; }
+}
+
 public class AdminIpPoolViewModel
 {
     public List<ProxmoxCluster> Clusters { get; set; } = new();

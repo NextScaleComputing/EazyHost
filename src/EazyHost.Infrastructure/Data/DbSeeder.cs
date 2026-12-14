@@ -257,7 +257,10 @@ public static class DbSeeder
             await db.SaveChangesAsync();
         }
 
-        // 6. Auto-import existing Proxmox VMs under Admin account on first live startup
+        // 6. Auto-group any existing flat IP addresses into subnet IpGroups
+        await BackfillIpGroupsAsync(db);
+
+        // 7. Auto-import existing Proxmox VMs under Admin account on first live startup
         if (!proxmoxOptions.UseMockProxmox && adminUser != null && !await db.VirtualMachines.AnyAsync())
         {
             try
@@ -270,5 +273,61 @@ public static class DbSeeder
                 // Proxmox may be temporarily unreachable during startup; Admin can also trigger import manually
             }
         }
+    }
+
+    private static async Task BackfillIpGroupsAsync(EazyHostDbContext db)
+    {
+        var ungrouped = await db.IpAddresses.Where(ip => ip.IpGroupId == null).ToListAsync();
+        if (!ungrouped.Any()) return;
+
+        var existingGroups = await db.IpGroups.ToListAsync();
+        foreach (var ip in ungrouped)
+        {
+            var cidr = ComputeNetworkCidr(ip.Address, ip.CidrPrefix);
+            var group = existingGroups.FirstOrDefault(g =>
+                g.NetworkCidr.Equals(cidr, StringComparison.OrdinalIgnoreCase) &&
+                g.ProxmoxClusterId == ip.ProxmoxClusterId);
+
+            if (group == null)
+            {
+                group = new IpGroup
+                {
+                    Name = $"Subnet {cidr}",
+                    NetworkCidr = cidr,
+                    CidrPrefix = ip.CidrPrefix,
+                    Gateway = ip.Gateway,
+                    ProxmoxClusterId = ip.ProxmoxClusterId,
+                    IsActive = true,
+                    CreatedAt = DateTime.UtcNow
+                };
+                db.IpGroups.Add(group);
+                await db.SaveChangesAsync();
+                existingGroups.Add(group);
+            }
+
+            ip.IpGroupId = group.Id;
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    private static string ComputeNetworkCidr(string ipText, int prefix)
+    {
+        if (!System.Net.IPAddress.TryParse(ipText, out var parsed)) return $"{ipText}/{prefix}";
+        var bytes = parsed.GetAddressBytes();
+        if (bytes.Length != 4) return $"{ipText}/{prefix}";
+
+        var p = Math.Clamp(prefix, 0, 32);
+        uint mask = p == 0 ? 0u : uint.MaxValue << (32 - p);
+        uint addr = ((uint)bytes[0] << 24) | ((uint)bytes[1] << 16) | ((uint)bytes[2] << 8) | bytes[3];
+        uint net = addr & mask;
+        var netIp = new System.Net.IPAddress(new[]
+        {
+            (byte)(net >> 24),
+            (byte)(net >> 16),
+            (byte)(net >> 8),
+            (byte)net
+        });
+        return $"{netIp}/{p}";
     }
 }

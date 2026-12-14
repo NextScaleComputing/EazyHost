@@ -15,6 +15,7 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<ProxmoxNode> ProxmoxNodes => Set<ProxmoxNode>();
     public DbSet<OsTemplate> OsTemplates => Set<OsTemplate>();
     public DbSet<VmPlan> VmPlans => Set<VmPlan>();
+    public DbSet<IpGroup> IpGroups => Set<IpGroup>();
     public DbSet<IpAddress> IpAddresses => Set<IpAddress>();
     public DbSet<VirtualMachine> VirtualMachines => Set<VirtualMachine>();
     public DbSet<VirtualMachineShare> VirtualMachineShares => Set<VirtualMachineShare>();
@@ -101,11 +102,31 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
             e.Property(p => p.MonthlyPrice).HasPrecision(18, 2);
         });
 
+        builder.Entity<IpGroup>(e =>
+        {
+            e.ToTable("IpGroups");
+            e.Property(g => g.Name).HasMaxLength(120).IsRequired();
+            e.Property(g => g.NetworkCidr).HasMaxLength(64).IsRequired();
+            e.Property(g => g.Gateway).HasMaxLength(45).IsRequired();
+            e.Property(g => g.DnsServers).HasMaxLength(200);
+            e.Property(g => g.Description).HasMaxLength(500);
+
+            e.HasOne(g => g.ProxmoxCluster)
+                .WithMany()
+                .HasForeignKey(g => g.ProxmoxClusterId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
         builder.Entity<IpAddress>(e =>
         {
             e.Property(ip => ip.Address).HasMaxLength(45).IsRequired();
             e.Property(ip => ip.Gateway).HasMaxLength(45).IsRequired();
             e.HasIndex(ip => ip.Address).IsUnique();
+
+            e.HasOne(ip => ip.IpGroup)
+                .WithMany(g => g.IpAddresses)
+                .HasForeignKey(ip => ip.IpGroupId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             e.HasOne(ip => ip.ProxmoxCluster)
                 .WithMany()

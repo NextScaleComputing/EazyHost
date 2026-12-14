@@ -16,31 +16,42 @@ public class IpamService : IIpamService
         _db = db;
     }
 
-    public async Task<IpAddress?> AllocateIpAsync(int proxmoxNodeId, int virtualMachineId, CancellationToken ct = default)
+    public async Task<IpAddress?> AllocateIpAsync(int proxmoxNodeId, int virtualMachineId, int? ipGroupId = null, CancellationToken ct = default)
     {
-        var clusterId = await _db.ProxmoxNodes
-            .Where(n => n.Id == proxmoxNodeId)
-            .Select(n => n.ProxmoxClusterId)
-            .FirstOrDefaultAsync(ct);
+        IpAddress? ip = null;
 
-        // Priority: 1. Node-specific IP -> 2. Cluster-tagged IP -> 3. Global unified pool IP
-        var ip = await _db.IpAddresses
-            .Where(x => x.VirtualMachineId == null && !x.IsReserved && x.ProxmoxNodeId == proxmoxNodeId)
-            .OrderBy(x => x.Id)
-            .FirstOrDefaultAsync(ct);
-
-        if (ip == null && clusterId.HasValue)
+        if (ipGroupId.HasValue)
         {
             ip = await _db.IpAddresses
-                .Where(x => x.VirtualMachineId == null && !x.IsReserved && x.ProxmoxNodeId == null && x.ProxmoxClusterId == clusterId.Value)
+                .Where(x => x.VirtualMachineId == null && !x.IsReserved && x.IpGroupId == ipGroupId.Value)
                 .OrderBy(x => x.Id)
                 .FirstOrDefaultAsync(ct);
         }
+        else
+        {
+            var clusterId = await _db.ProxmoxNodes
+                .Where(n => n.Id == proxmoxNodeId)
+                .Select(n => n.ProxmoxClusterId)
+                .FirstOrDefaultAsync(ct);
 
-        ip ??= await _db.IpAddresses
-            .Where(x => x.VirtualMachineId == null && !x.IsReserved && x.ProxmoxNodeId == null && x.ProxmoxClusterId == null)
-            .OrderBy(x => x.Id)
-            .FirstOrDefaultAsync(ct);
+            ip = await _db.IpAddresses
+                .Where(x => x.VirtualMachineId == null && !x.IsReserved && x.ProxmoxNodeId == proxmoxNodeId)
+                .OrderBy(x => x.Id)
+                .FirstOrDefaultAsync(ct);
+
+            if (ip == null && clusterId.HasValue)
+            {
+                ip = await _db.IpAddresses
+                    .Where(x => x.VirtualMachineId == null && !x.IsReserved && x.ProxmoxNodeId == null && x.ProxmoxClusterId == clusterId.Value)
+                    .OrderBy(x => x.Id)
+                    .FirstOrDefaultAsync(ct);
+            }
+
+            ip ??= await _db.IpAddresses
+                .Where(x => x.VirtualMachineId == null && !x.IsReserved && x.ProxmoxNodeId == null && x.ProxmoxClusterId == null)
+                .OrderBy(x => x.Id)
+                .FirstOrDefaultAsync(ct);
+        }
 
         if (ip == null) return null;
 
@@ -59,7 +70,6 @@ public class IpamService : IIpamService
         var vm = await _db.VirtualMachines.FirstOrDefaultAsync(v => v.Id == virtualMachineId, ct);
         if (vm == null) return ServiceResult.Fail("Target virtual machine not found.");
 
-        // Release any previous IP bound to this VM
         var previous = await _db.IpAddresses.FirstOrDefaultAsync(x => x.VirtualMachineId == virtualMachineId && x.Id != ipAddressId, ct);
         if (previous != null) previous.VirtualMachineId = null;
 
@@ -89,6 +99,44 @@ public class IpamService : IIpamService
         }
     }
 
+    public async Task<ServiceResult> ToggleReserveAsync(int ipAddressId, CancellationToken ct = default)
+    {
+        var ip = await _db.IpAddresses.FirstOrDefaultAsync(x => x.Id == ipAddressId, ct);
+        if (ip == null) return ServiceResult.Fail("IP address not found.");
+        if (ip.VirtualMachineId != null) return ServiceResult.Fail("Cannot reserve an IP that is currently assigned to a VM.");
+
+        ip.IsReserved = !ip.IsReserved;
+        await _db.SaveChangesAsync(ct);
+        return ServiceResult.Ok();
+    }
+
+    public async Task<ServiceResult<IpAddress>> AddSingleIpAsync(int ipGroupId, string address, bool isReserved = false, string? notes = null, CancellationToken ct = default)
+    {
+        var group = await _db.IpGroups.FindAsync(new object[] { ipGroupId }, ct);
+        if (group == null) return ServiceResult<IpAddress>.Fail("IP group not found.");
+
+        if (!IPAddress.TryParse(address.Trim(), out var parsed))
+            return ServiceResult<IpAddress>.Fail("Invalid IPv4 address.");
+
+        var normalized = parsed.ToString();
+        if (await _db.IpAddresses.AnyAsync(x => x.Address == normalized, ct))
+            return ServiceResult<IpAddress>.Fail($"IP {normalized} already exists in IPAM.");
+
+        var entity = new IpAddress
+        {
+            Address = normalized,
+            CidrPrefix = group.CidrPrefix,
+            Gateway = group.Gateway,
+            IpGroupId = group.Id,
+            ProxmoxClusterId = group.ProxmoxClusterId,
+            IsReserved = isReserved,
+            Notes = notes?.Trim()
+        };
+        _db.IpAddresses.Add(entity);
+        await _db.SaveChangesAsync(ct);
+        return ServiceResult<IpAddress>.Ok(entity);
+    }
+
     public async Task<int> BulkAddIpRangeAsync(
         int? proxmoxNodeId,
         string startIp,
@@ -97,6 +145,7 @@ public class IpamService : IIpamService
         string gateway,
         int? proxmoxClusterId = null,
         string? notes = null,
+        int? ipGroupId = null,
         CancellationToken ct = default)
     {
         if (!IPAddress.TryParse(startIp.Trim(), out var start) || !IPAddress.TryParse(endIp.Trim(), out var end))
@@ -113,7 +162,17 @@ public class IpamService : IIpamService
         if (endVal < startVal || (endVal - startVal) > 1024)
             throw new ArgumentException("IP range must be valid and at most 1024 addresses per import.");
 
-        if (proxmoxNodeId.HasValue && !proxmoxClusterId.HasValue)
+        if (ipGroupId.HasValue)
+        {
+            var group = await _db.IpGroups.FindAsync(new object[] { ipGroupId.Value }, ct);
+            if (group != null)
+            {
+                cidrPrefix = group.CidrPrefix;
+                gateway = group.Gateway;
+                proxmoxClusterId ??= group.ProxmoxClusterId;
+            }
+        }
+        else if (proxmoxNodeId.HasValue && !proxmoxClusterId.HasValue)
         {
             proxmoxClusterId = await _db.ProxmoxNodes
                 .Where(n => n.Id == proxmoxNodeId.Value)
@@ -141,6 +200,7 @@ public class IpamService : IIpamService
                 Address = addr,
                 CidrPrefix = cidrPrefix,
                 Gateway = gateway.Trim(),
+                IpGroupId = ipGroupId,
                 ProxmoxClusterId = proxmoxClusterId,
                 ProxmoxNodeId = proxmoxNodeId,
                 Notes = notes?.Trim()

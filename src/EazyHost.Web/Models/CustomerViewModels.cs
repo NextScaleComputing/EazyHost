@@ -26,6 +26,7 @@ public class VmDeployViewModel
 
     public int? ProxmoxNodeId { get; set; }
     public int? ProjectId { get; set; }
+    public int? IpGroupId { get; set; }
 
     [Required]
     public int VmPlanId { get; set; }
@@ -46,6 +47,7 @@ public class VmDeployViewModel
     public decimal UserBalance { get; set; }
     public List<ProxmoxCluster> Clusters { get; set; } = new();
     public List<Project> Projects { get; set; } = new();
+    public List<IpGroup> IpGroups { get; set; } = new();
     public List<VmPlan> Plans { get; set; } = new();
     public List<OsTemplate> Templates { get; set; } = new();
 }

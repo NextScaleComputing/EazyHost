@@ -96,7 +96,7 @@
                 }
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
                 <div>
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">Target host / node <span class="text-slate-400 font-normal">(optional)</span></label>
                     <select name="ProxmoxNodeId" x-model="selectedNode"
@@ -105,6 +105,18 @@
                         <template x-for="n in clusterNodes" :key="n.id">
                             <option :value="n.id" x-text="n.name"></option>
                         </template>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">IP Group / Subnet <span class="text-slate-400 font-normal">(optional)</span></label>
+                    <select name="IpGroupId"
+                            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                        <option value="">Auto-select best IP group</option>
+                        @foreach (var grp in Model.IpGroups)
+                        {
+                            var freeCnt = grp.IpAddresses.Count(ip => ip.VirtualMachineId == null && !ip.IsReserved);
+                            <option value="@grp.Id" selected="@(Model.IpGroupId == grp.Id)">@grp.Name — @grp.NetworkCidr (@freeCnt free)</option>
+                        }
                     </select>
                 </div>
                 <div>

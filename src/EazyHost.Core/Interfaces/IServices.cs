@@ -14,11 +14,13 @@ public interface IWalletService
 
 public interface IIpamService
 {
-    Task<IpAddress?> AllocateIpAsync(int proxmoxNodeId, int virtualMachineId, CancellationToken ct = default);
+    Task<IpAddress?> AllocateIpAsync(int proxmoxNodeId, int virtualMachineId, int? ipGroupId = null, CancellationToken ct = default);
     Task<ServiceResult> AssignIpToVmAsync(int ipAddressId, int virtualMachineId, CancellationToken ct = default);
     Task ReleaseIpAsync(int virtualMachineId, CancellationToken ct = default);
     Task ReleaseIpByIdAsync(int ipAddressId, CancellationToken ct = default);
-    Task<int> BulkAddIpRangeAsync(int? proxmoxNodeId, string startIp, string endIp, int cidrPrefix, string gateway, int? proxmoxClusterId = null, string? notes = null, CancellationToken ct = default);
+    Task<ServiceResult> ToggleReserveAsync(int ipAddressId, CancellationToken ct = default);
+    Task<ServiceResult<IpAddress>> AddSingleIpAsync(int ipGroupId, string address, bool isReserved = false, string? notes = null, CancellationToken ct = default);
+    Task<int> BulkAddIpRangeAsync(int? proxmoxNodeId, string startIp, string endIp, int cidrPrefix, string gateway, int? proxmoxClusterId = null, string? notes = null, int? ipGroupId = null, CancellationToken ct = default);
 }
 
 public interface IVmService

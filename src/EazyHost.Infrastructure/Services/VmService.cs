@@ -79,13 +79,16 @@ public class VmService : IVmService
             if (node == null) return ServiceResult<VirtualMachine>.Fail("No active host/node is configured in this cluster.");
         }
 
-        var hasFreeIp = await _db.IpAddresses.AnyAsync(ip =>
-            ip.VirtualMachineId == null && !ip.IsReserved &&
-            (ip.ProxmoxNodeId == node.Id ||
-             (node.ProxmoxClusterId != null && ip.ProxmoxNodeId == null && ip.ProxmoxClusterId == node.ProxmoxClusterId) ||
-             (ip.ProxmoxNodeId == null && ip.ProxmoxClusterId == null)), ct);
+        var hasFreeIp = request.IpGroupId.HasValue
+            ? await _db.IpAddresses.AnyAsync(ip =>
+                ip.VirtualMachineId == null && !ip.IsReserved && ip.IpGroupId == request.IpGroupId.Value, ct)
+            : await _db.IpAddresses.AnyAsync(ip =>
+                ip.VirtualMachineId == null && !ip.IsReserved &&
+                (ip.ProxmoxNodeId == node.Id ||
+                 (node.ProxmoxClusterId != null && ip.ProxmoxNodeId == null && ip.ProxmoxClusterId == node.ProxmoxClusterId) ||
+                 (ip.ProxmoxNodeId == null && ip.ProxmoxClusterId == null)), ct);
         if (!hasFreeIp)
-            return ServiceResult<VirtualMachine>.Fail("No available IP addresses left in the IPAM pool for this cluster.");
+            return ServiceResult<VirtualMachine>.Fail("No available IP addresses left in the selected IP group / IPAM pool.");
 
         var vm = new VirtualMachine
         {
@@ -105,7 +108,7 @@ public class VmService : IVmService
         _db.VirtualMachines.Add(vm);
         await _db.SaveChangesAsync(ct);
 
-        var assignedIp = await _ipam.AllocateIpAsync(node.Id, vm.Id, ct);
+        var assignedIp = await _ipam.AllocateIpAsync(node.Id, vm.Id, request.IpGroupId, ct);
         if (assignedIp == null)
         {
             _db.VirtualMachines.Remove(vm);

@@ -97,6 +97,12 @@ public class VmController : Controller
         var plans = await _db.VmPlans.Where(p => p.IsActive).OrderBy(p => p.SortOrder).ToListAsync();
         var templates = await _db.OsTemplates.Where(t => t.IsActive).OrderBy(t => t.SortOrder).ToListAsync();
         var writableProjects = await GetWritableProjectsAsync();
+        var ipGroups = await _db.IpGroups
+            .Include(g => g.IpAddresses)
+            .Include(g => g.ProxmoxCluster)
+            .Where(g => g.IsActive)
+            .OrderBy(g => g.Name)
+            .ToListAsync();
 
         var model = new VmDeployViewModel
         {
@@ -108,6 +114,7 @@ public class VmController : Controller
             UserBalance = await _wallet.GetBalanceAsync(UserId),
             Clusters = clusters,
             Projects = writableProjects,
+            IpGroups = ipGroups,
             Plans = plans,
             Templates = templates
         };
@@ -151,6 +158,7 @@ public class VmController : Controller
             ClusterId = model.ClusterId,
             ProxmoxNodeId = model.ProxmoxNodeId,
             ProjectId = validatedProjectId,
+            IpGroupId = model.IpGroupId,
             VmPlanId = model.VmPlanId,
             OsTemplateId = model.OsTemplateId,
             Hostname = model.Hostname,
@@ -179,6 +187,12 @@ public class VmController : Controller
         model.Plans = await _db.VmPlans.Where(p => p.IsActive).OrderBy(p => p.SortOrder).ToListAsync();
         model.Templates = await _db.OsTemplates.Where(t => t.IsActive).OrderBy(t => t.SortOrder).ToListAsync();
         model.Projects = await GetWritableProjectsAsync();
+        model.IpGroups = await _db.IpGroups
+            .Include(g => g.IpAddresses)
+            .Include(g => g.ProxmoxCluster)
+            .Where(g => g.IsActive)
+            .OrderBy(g => g.Name)
+            .ToListAsync();
         model.UserBalance = await _wallet.GetBalanceAsync(UserId);
     }
 

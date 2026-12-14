@@ -9,6 +9,9 @@ public class IpAddress
     public int? ProxmoxClusterId { get; set; }
     public ProxmoxCluster? ProxmoxCluster { get; set; }
 
+    public int? IpGroupId { get; set; }
+    public IpGroup? IpGroup { get; set; }
+
     public int? ProxmoxNodeId { get; set; }
     public ProxmoxNode? ProxmoxNode { get; set; }
 

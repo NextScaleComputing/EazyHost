@@ -209,6 +209,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .HasMaxLength(45)
                         .HasColumnType("varchar(45)");
 
+                    b.Property<int?>("IpGroupId")
+                        .HasColumnType("int");
+
                     b.Property<bool>("IsReserved")
                         .HasColumnType("tinyint(1)");
 
@@ -229,6 +232,8 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.HasIndex("Address")
                         .IsUnique();
 
+                    b.HasIndex("IpGroupId");
+
                     b.HasIndex("ProxmoxClusterId");
 
                     b.HasIndex("ProxmoxNodeId");
@@ -237,6 +242,59 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("IpAddresses");
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.IpGroup", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CidrPrefix")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<string>("DnsServers")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<string>("Gateway")
+                        .IsRequired()
+                        .HasMaxLength(45)
+                        .HasColumnType("varchar(45)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<string>("NetworkCidr")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<int?>("ProxmoxClusterId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("VlanId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProxmoxClusterId");
+
+                    b.ToTable("IpGroups", (string)null);
                 });
 
             modelBuilder.Entity("EazyHost.Core.Entities.Order", b =>
@@ -1021,6 +1079,11 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("EazyHost.Core.Entities.IpAddress", b =>
                 {
+                    b.HasOne("EazyHost.Core.Entities.IpGroup", "IpGroup")
+                        .WithMany("IpAddresses")
+                        .HasForeignKey("IpGroupId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("EazyHost.Core.Entities.ProxmoxCluster", "ProxmoxCluster")
                         .WithMany()
                         .HasForeignKey("ProxmoxClusterId")
@@ -1036,11 +1099,23 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .HasForeignKey("EazyHost.Core.Entities.IpAddress", "VirtualMachineId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.Navigation("IpGroup");
+
                     b.Navigation("ProxmoxCluster");
 
                     b.Navigation("ProxmoxNode");
 
                     b.Navigation("VirtualMachine");
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.IpGroup", b =>
+                {
+                    b.HasOne("EazyHost.Core.Entities.ProxmoxCluster", "ProxmoxCluster")
+                        .WithMany()
+                        .HasForeignKey("ProxmoxClusterId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("ProxmoxCluster");
                 });
 
             modelBuilder.Entity("EazyHost.Core.Entities.Order", b =>
@@ -1260,6 +1335,11 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Navigation("VirtualMachines");
 
                     b.Navigation("WalletTransactions");
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.IpGroup", b =>
+                {
+                    b.Navigation("IpAddresses");
                 });
 
             modelBuilder.Entity("EazyHost.Core.Entities.Project", b =>
