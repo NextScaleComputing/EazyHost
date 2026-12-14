@@ -73,6 +73,7 @@ public class AdminNodeDetailsViewModel
     public ProxmoxNode Node { get; set; } = null!;
     public ProxmoxNodeStatus LiveStatus { get; set; } = new();
     public List<VirtualMachine> Vms { get; set; } = new();
+    public List<PbsBackupSnapshot> Backups { get; set; } = new();
     public int FreeIpCount { get; set; }
     public int TotalIpCount { get; set; }
 }

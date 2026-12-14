@@ -10,7 +10,13 @@
      x-data="{
          drawerOpen: false,
          editOpen: false,
-         editNode: { id: 0, clusterId: 0, name: '', host: '', port: 8006, nodeName: '', storagePool: '', bridgeName: '' },
+         addType: 0,
+         addPort: 8006,
+         onAddTypeChange() {
+             const t = Number(this.addType);
+             this.addPort = t === 2 ? 8007 : (t === 1 ? 8443 : 8006);
+         },
+         editNode: { id: 0, clusterId: 0, hypervisorType: 0, name: '', host: '', port: 8006, nodeName: '', storagePool: '', bridgeName: '' },
          openEdit(el) { this.editNode = JSON.parse(el.dataset.item); this.editOpen = true; }
      }"
      @@keydown.escape.window="drawerOpen = false; editOpen = false">
@@ -98,18 +104,21 @@
                     @foreach (var node in Model.Nodes)
                     {
                         var isHv = node.HypervisorType == HypervisorType.HyperV;
+                        var isPbs = node.HypervisorType == HypervisorType.ProxmoxBackupServer;
+                        var tileCls = isPbs ? "bg-emerald-50 border-emerald-200" : (isHv ? "bg-sky-50 border-sky-200" : "bg-orange-50 border-orange-200");
+                        var typeLabel = isPbs ? "Proxmox PBS" : (isHv ? "Hyper-V" : "Proxmox VE");
                         var nodeUrl = node.ProxmoxClusterId.HasValue ? $"/Clusters/{node.ProxmoxClusterId.Value}/Nodes/{node.Id}" : $"/Nodes/{node.Id}";
-                        var searchText = $"{node.Name} {node.NodeName} {node.Host} {node.StoragePool} {node.BridgeName} {node.ProxmoxCluster?.Name}".ToLowerInvariant();
-                        var editJson = System.Text.Json.JsonSerializer.Serialize(new { id = node.Id, clusterId = node.ProxmoxClusterId ?? 0, name = node.Name, host = node.Host, port = node.Port, nodeName = node.NodeName, storagePool = node.StoragePool, bridgeName = node.BridgeName });
+                        var searchText = $"{node.Name} {node.NodeName} {node.Host} {node.StoragePool} {node.BridgeName} {node.ProxmoxCluster?.Name} {typeLabel}".ToLowerInvariant();
+                        var editJson = System.Text.Json.JsonSerializer.Serialize(new { id = node.Id, clusterId = node.ProxmoxClusterId ?? 0, hypervisorType = (int)node.HypervisorType, name = node.Name, host = node.Host, port = node.Port, nodeName = node.NodeName, storagePool = node.StoragePool, bridgeName = node.BridgeName });
                         <tr class="node-row hover:bg-slate-50/80 transition-colors duration-150" data-cluster="@(node.ProxmoxClusterId ?? 0)" data-search="@searchText">
                             <td class="px-5 py-3.5 whitespace-nowrap">
                                 <div class="flex items-center gap-3">
-                                    <span class="w-9 h-9 rounded-lg border @(isHv ? "bg-sky-50 border-sky-200" : "bg-orange-50 border-orange-200") inline-flex items-center justify-center shrink-0">
+                                    <span class="w-9 h-9 rounded-lg border @tileCls inline-flex items-center justify-center shrink-0">
                                         @UiIconHelper.HypervisorIcon(node.HypervisorType, "w-5 h-5")
                                     </span>
                                     <div>
                                         <a href="@nodeUrl" class="font-semibold text-slate-900 hover:text-blue-600 hover:underline cursor-pointer block">@node.Name</a>
-                                        <span class="text-[13px] font-mono text-slate-500">@node.StoragePool / @node.BridgeName</span>
+                                        <span class="text-[13px] font-mono text-slate-500">@(isPbs ? $"Datastore: {node.StoragePool}" : $"{node.StoragePool} / {node.BridgeName}")</span>
                                     </div>
                                 </div>
                             </td>
@@ -117,7 +126,7 @@
                                 @if (node.ProxmoxCluster != null)
                                 {
                                     <a href="/Clusters/@node.ProxmoxCluster.Id" class="font-medium text-blue-600 hover:underline cursor-pointer block">@node.ProxmoxCluster.Name</a>
-                                    <span class="text-[13px] text-slate-500">@(isHv ? "Hyper-V" : "Proxmox VE")</span>
+                                    <span class="text-[13px] @(isPbs ? "text-emerald-700 font-semibold" : "text-slate-500")">@typeLabel</span>
                                 }
                                 else
                                 {
@@ -128,7 +137,7 @@
                                 <div class="font-semibold text-slate-900">@node.NodeName</div>
                                 <div class="text-slate-500">@node.Host:@node.Port</div>
                             </td>
-                            <td class="px-5 py-3.5 text-center font-semibold text-slate-800 tabular-nums">@node.VirtualMachines.Count(v => v.Status != VmStatus.Deleted)</td>
+                            <td class="px-5 py-3.5 text-center font-semibold text-slate-800 tabular-nums">@(isPbs ? "—" : node.VirtualMachines.Count(v => v.Status != VmStatus.Deleted).ToString())</td>
                             <td class="px-5 py-3.5 whitespace-nowrap">
                                 <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(node.IsActive ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200")">
                                     <span class="w-1.5 h-1.5 rounded-full @(node.IsActive ? "bg-emerald-500" : "bg-slate-400")"></span>
@@ -196,17 +205,25 @@
                         </select>
                     </div>
                     <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Node Type</label>
+                        <select name="HypervisorType" x-model="addType" @@change="onAddTypeChange()" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                            <option value="0">Proxmox VE (Compute Node)</option>
+                            <option value="1">Microsoft Hyper-V (Host)</option>
+                            <option value="2">Proxmox Backup Server (PBS)</option>
+                        </select>
+                    </div>
+                    <div>
                         <label class="block font-semibold text-slate-700 mb-1.5">Display name</label>
-                        <input name="Name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="pve-04 or HV-NODE-1" />
+                        <input name="Name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="pve-04, HV-NODE-1, or PBS01" />
                     </div>
                     <div class="grid grid-cols-3 gap-3">
                         <div class="col-span-2">
                             <label class="block font-semibold text-slate-700 mb-1.5">Host / IP / Agent URL</label>
-                            <input name="Host" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="172.18.101.4 or http://172.19.0.2:8443" />
+                            <input name="Host" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="172.18.101.4 or 172.31.31.1" />
                         </div>
                         <div>
                             <label class="block font-semibold text-slate-700 mb-1.5">Port</label>
-                            <input name="Port" type="number" value="8006" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            <input name="Port" type="number" x-model="addPort" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                         </div>
                     </div>
                     <div>
@@ -278,6 +295,14 @@
                         </select>
                     </div>
                     <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Node Type</label>
+                        <select name="hypervisorType" :value="editNode.hypervisorType" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                            <option value="0">Proxmox VE (Compute Node)</option>
+                            <option value="1">Microsoft Hyper-V (Host)</option>
+                            <option value="2">Proxmox Backup Server (PBS)</option>
+                        </select>
+                    </div>
+                    <div>
                         <label class="block font-semibold text-slate-700 mb-1.5">Display name</label>
                         <input name="name" :value="editNode.name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                     </div>
@@ -342,7 +367,7 @@ async function testNode(id) {
         if (data.isOnline) {
             const usedGb = (data.memoryUsedBytes / (1024 ** 3)).toFixed(1);
             const totalGb = (data.memoryTotalBytes / (1024 ** 3)).toFixed(1);
-            const ver = (data.version || '').startsWith('Hyper-V') ? data.version : `PVE ${data.version}`;
+            const ver = (data.version || '').startsWith('Hyper-V') || (data.version || '').startsWith('PBS') ? data.version : `PVE ${data.version}`;
             el.className = 'px-5 py-3.5 text-[13px] font-mono text-emerald-700 font-semibold whitespace-nowrap';
             el.textContent = `${ver} · CPU ${data.cpuUsagePercent}% · RAM ${usedGb}/${totalGb} GB`;
         } else {

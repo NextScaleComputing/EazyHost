@@ -4,8 +4,9 @@
     var node = Model.Node;
     var st = Model.LiveStatus;
     var isHv = node.HypervisorType == HypervisorType.HyperV;
+    var isPbs = node.HypervisorType == HypervisorType.ProxmoxBackupServer;
     var selfUrl = node.ProxmoxClusterId.HasValue ? $"/Clusters/{node.ProxmoxClusterId.Value}/Nodes/{node.Id}" : $"/Nodes/{node.Id}";
-    ViewData["Title"] = $"Node: {node.Name}";
+    ViewData["Title"] = isPbs ? $"PBS: {node.Name}" : $"Node: {node.Name}";
 
     string FmtGb(long bytes) => bytes <= 0 ? "0 GB" : $"{bytes / (1024.0 * 1024 * 1024):F1} GB";
     string FmtUptime(long sec)
@@ -24,7 +25,7 @@
     <!-- Node Header -->
     <div class="bg-white rounded-xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div class="flex items-start gap-4 min-w-0">
-            <div class="w-12 h-12 rounded-xl border @(isHv ? "bg-sky-50 border-sky-200" : "bg-orange-50 border-orange-200") flex items-center justify-center shrink-0">
+            <div class="w-12 h-12 rounded-xl border @(isPbs ? "bg-emerald-50 border-emerald-200" : (isHv ? "bg-sky-50 border-sky-200" : "bg-orange-50 border-orange-200")) flex items-center justify-center shrink-0">
                 @UiIconHelper.HypervisorIcon(node.HypervisorType, "w-6 h-6")
             </div>
             <div class="min-w-0">
@@ -41,18 +42,24 @@
                     <span class="text-slate-300">|</span>
                     <span>@(node.Host.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? node.Host : $"https://{node.Host}:{node.Port}")</span>
                     <span class="text-slate-300">|</span>
-                    <span>Storage: <strong class="text-slate-800 font-semibold">@node.StoragePool</strong></span>
-                    <span class="text-slate-300">|</span>
-                    <span>@(isHv ? "Switch:" : "Bridge:") <strong class="text-slate-800 font-semibold">@node.BridgeName</strong></span>
+                    <span>@(isPbs ? "Datastore:" : "Storage:") <strong class="text-slate-800 font-semibold">@node.StoragePool</strong></span>
+                    @if (!isPbs)
+                    {
+                        <span class="text-slate-300">|</span>
+                        <span>@(isHv ? "Switch:" : "Bridge:") <strong class="text-slate-800 font-semibold">@node.BridgeName</strong></span>
+                    }
                 </div>
             </div>
         </div>
         <div class="flex flex-wrap items-center gap-2.5 text-sm shrink-0">
-            <a href="/IpPool?nodeId=@node.Id"
-               class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 transition-colors duration-150 cursor-pointer tabular-nums">
-                <svg class="w-4 h-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9" /><line x1="3.6" y1="9" x2="20.4" y2="9" /><line x1="3.6" y1="15" x2="20.4" y2="15" /></svg>
-                IP Pool (@Model.FreeIpCount / @Model.TotalIpCount)
-            </a>
+            @if (!isPbs)
+            {
+                <a href="/IpPool?nodeId=@node.Id"
+                   class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 transition-colors duration-150 cursor-pointer tabular-nums">
+                    <svg class="w-4 h-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9" /><line x1="3.6" y1="9" x2="20.4" y2="9" /><line x1="3.6" y1="15" x2="20.4" y2="15" /></svg>
+                    IP Pool (@Model.FreeIpCount / @Model.TotalIpCount)
+                </a>
+            }
             <a href="@selfUrl"
                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
@@ -117,7 +124,7 @@
                     <svg class="w-4 h-4 text-slate-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>
                     <span>System info</span>
                 </div>
-                <div class="text-lg font-bold text-slate-900 mt-1.5 font-mono truncate" title="@st.Version">@(isHv ? st.Version : $"PVE {st.Version}")</div>
+                <div class="text-lg font-bold text-slate-900 mt-1.5 font-mono truncate" title="@st.Version">@(isHv || isPbs ? st.Version : $"PVE {st.Version}")</div>
                 <div class="mt-2 space-y-0.5 text-[13px]">
                     <div class="text-slate-600 tabular-nums">Uptime: <strong class="font-semibold text-slate-900">@FmtUptime(st.UptimeSeconds)</strong></div>
                     <div class="font-mono text-slate-500 truncate" title="@st.KernelVersion">@(st.KernelVersion ?? "—")</div>
@@ -126,29 +133,52 @@
         </div>
     }
 
-    <!-- Tabbed VMs / Storage Pools -->
-    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden" x-data="{ tab: 'vms' }">
+    <!-- Tabbed VMs / Storage Pools / PBS Backups -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden" x-data="{ tab: '@(isPbs ? "storage" : "vms")' }">
         <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div class="inline-flex items-center rounded-xl bg-slate-100 p-1 text-sm font-medium">
-                <button type="button" @@click="tab = 'vms'"
-                        :class="tab === 'vms' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
-                        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg transition-colors duration-150 cursor-pointer">
-                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /></svg>
-                    Virtual Machines <span class="text-[13px] text-slate-400 tabular-nums">@Model.Vms.Count</span>
-                </button>
+                @if (!isPbs)
+                {
+                    <button type="button" @@click="tab = 'vms'"
+                            :class="tab === 'vms' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                            class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg transition-colors duration-150 cursor-pointer">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /></svg>
+                        Virtual Machines <span class="text-[13px] text-slate-400 tabular-nums">@Model.Vms.Count</span>
+                    </button>
+                }
                 @if (st.IsOnline)
                 {
                     <button type="button" @@click="tab = 'storage'"
                             :class="tab === 'storage' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
                             class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg transition-colors duration-150 cursor-pointer">
                         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" /></svg>
-                        Storage Pools <span class="text-[13px] text-slate-400 tabular-nums">@st.Storages.Count</span>
+                        @(isPbs ? "Datastores" : "Storage Pools") <span class="text-[13px] text-slate-400 tabular-nums">@st.Storages.Count</span>
+                    </button>
+                }
+                @if (isPbs)
+                {
+                    <button type="button" @@click="tab = 'backups'"
+                            :class="tab === 'backups' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                            class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg transition-colors duration-150 cursor-pointer">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></svg>
+                        Backup Snapshots <span class="text-[13px] text-slate-400 tabular-nums">@Model.Backups.Count</span>
                     </button>
                 }
             </div>
-            <span x-show="tab === 'vms'" class="text-sm text-slate-600 tabular-nums">
-                <strong class="text-emerald-700 font-semibold">@Model.Vms.Count(v => v.Status == VmStatus.Running)</strong> running on <span class="font-mono">@node.NodeName</span>
-            </span>
+            @if (!isPbs)
+            {
+                <span x-show="tab === 'vms'" class="text-sm text-slate-600 tabular-nums">
+                    <strong class="text-emerald-700 font-semibold">@Model.Vms.Count(v => v.Status == VmStatus.Running)</strong> running on <span class="font-mono">@node.NodeName</span>
+                </span>
+            }
+            else
+            {
+                <div x-show="tab === 'backups'" x-cloak class="relative w-full sm:w-64">
+                    <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+                    <input id="pbs-backup-search" type="search" placeholder="Filter VMID, comment, datastore..."
+                           class="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                </div>
+            }
         </div>
 
         <div x-show="tab === 'vms'" class="overflow-x-auto">
@@ -276,5 +306,56 @@
                 </table>
             </div>
         }
+
+        @if (isPbs)
+        {
+            <div x-show="tab === 'backups'" x-cloak class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                    <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                        <tr>
+                            <th class="px-5 py-3 text-left">Datastore</th>
+                            <th class="px-5 py-3 text-left">Backup ID</th>
+                            <th class="px-5 py-3 text-left">Comment / VM Name</th>
+                            <th class="px-5 py-3 text-left">Size</th>
+                            <th class="px-5 py-3 text-left">Backup Time (UTC)</th>
+                            <th class="px-5 py-3 text-left">Protection</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 bg-white">
+                        @if (!Model.Backups.Any())
+                        {
+                            <tr><td colspan="6" class="px-5 py-10 text-center text-sm text-slate-500">No backup snapshots found.</td></tr>
+                        }
+                        @foreach (var b in Model.Backups)
+                        {
+                            var searchText = $"{b.Datastore} {b.BackupType}/{b.BackupId} {b.Comment} {b.Owner}".ToLowerInvariant();
+                            <tr class="pbs-backup-row hover:bg-slate-50/80" data-search="@searchText">
+                                <td class="px-5 py-3 font-mono font-semibold text-blue-700 whitespace-nowrap">@b.Datastore</td>
+                                <td class="px-5 py-3 font-mono font-semibold text-slate-900 whitespace-nowrap">@b.BackupType/@b.BackupId</td>
+                                <td class="px-5 py-3 text-slate-800 font-medium">@(b.Comment ?? "—")</td>
+                                <td class="px-5 py-3 font-mono text-slate-700 tabular-nums whitespace-nowrap">@FmtGb(b.SizeBytes)</td>
+                                <td class="px-5 py-3 font-mono text-[13px] text-slate-600 tabular-nums whitespace-nowrap">@b.BackupTimeUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                <td class="px-5 py-3 whitespace-nowrap">
+                                    <span class="px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(b.Protected ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-200")">
+                                        @(b.Protected ? "Protected" : "Standard")
+                                    </span>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
     </div>
 </div>
+
+@if (isPbs)
+{
+    @section Scripts {
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        window.eazyFilterTable('pbs-backup-search', '.pbs-backup-row');
+    });
+    </script>
+    }
+}

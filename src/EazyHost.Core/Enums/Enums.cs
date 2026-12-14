@@ -61,5 +61,6 @@ public enum VmSharePermission
 public enum HypervisorType
 {
     Proxmox = 0,
-    HyperV = 1
+    HyperV = 1,
+    ProxmoxBackupServer = 2
 }

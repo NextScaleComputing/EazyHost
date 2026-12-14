@@ -2,6 +2,7 @@ using System.Security.Claims;
 using EazyHost.Core.Entities;
 using EazyHost.Core.Enums;
 using EazyHost.Core.Interfaces;
+using EazyHost.Core.Models;
 using EazyHost.Infrastructure.Data;
 using EazyHost.Web.Models;
 using Microsoft.AspNetCore.Authorization;
@@ -17,6 +18,7 @@ public class AdminController : Controller
     private readonly EazyHostDbContext _db;
     private readonly IProxmoxService _proxmox;
     private readonly IHyperVService _hyperV;
+    private readonly IProxmoxBackupService _pbs;
     private readonly IIpamService _ipam;
     private readonly IVmService _vmService;
     private readonly UserManager<ApplicationUser> _userManager;
@@ -25,6 +27,7 @@ public class AdminController : Controller
         EazyHostDbContext db,
         IProxmoxService proxmox,
         IHyperVService hyperV,
+        IProxmoxBackupService pbs,
         IIpamService ipam,
         IVmService vmService,
         UserManager<ApplicationUser> userManager)
@@ -32,6 +35,7 @@ public class AdminController : Controller
         _db = db;
         _proxmox = proxmox;
         _hyperV = hyperV;
+        _pbs = pbs;
         _ipam = ipam;
         _vmService = vmService;
         _userManager = userManager;
@@ -325,25 +329,35 @@ public class AdminController : Controller
             };
         }
 
-        var liveStatus = node.HypervisorType == HypervisorType.HyperV
-            ? await _hyperV.TestConnectionAsync(node)
-            : await _proxmox.TestConnectionAsync(node);
+        var liveStatus = node.HypervisorType switch
+        {
+            HypervisorType.HyperV => await _hyperV.TestConnectionAsync(node),
+            HypervisorType.ProxmoxBackupServer => await _pbs.TestConnectionAsync(node),
+            _ => await _proxmox.TestConnectionAsync(node)
+        };
 
-        var vms = await _db.VirtualMachines
-            .Include(v => v.User)
-            .Include(v => v.VmPlan)
-            .Include(v => v.OsTemplate)
-            .Include(v => v.AssignedIp)
-            .Include(v => v.Shares)
-            .Where(v => v.ProxmoxNodeId == id && v.Status != VmStatus.Deleted)
-            .OrderBy(v => v.ProxmoxVmId)
-            .ToListAsync();
+        var backups = node.HypervisorType == HypervisorType.ProxmoxBackupServer && liveStatus.IsOnline
+            ? await _pbs.GetBackupsAsync(node)
+            : new List<PbsBackupSnapshot>();
+
+        var vms = node.HypervisorType == HypervisorType.ProxmoxBackupServer
+            ? new List<VirtualMachine>()
+            : await _db.VirtualMachines
+                .Include(v => v.User)
+                .Include(v => v.VmPlan)
+                .Include(v => v.OsTemplate)
+                .Include(v => v.AssignedIp)
+                .Include(v => v.Shares)
+                .Where(v => v.ProxmoxNodeId == id && v.Status != VmStatus.Deleted)
+                .OrderBy(v => v.ProxmoxVmId)
+                .ToListAsync();
 
         return View("NodeDetails", new AdminNodeDetailsViewModel
         {
             Node = node,
             LiveStatus = liveStatus,
             Vms = vms,
+            Backups = backups,
             TotalIpCount = node.IpAddresses.Count,
             FreeIpCount = node.IpAddresses.Count(ip => ip.VirtualMachineId == null && !ip.IsReserved)
         });
@@ -371,9 +385,12 @@ public class AdminController : Controller
         }
 
         node.ProxmoxClusterId = cluster.Id;
-        node.HypervisorType = cluster.HypervisorType;
+        if (node.HypervisorType != HypervisorType.ProxmoxBackupServer)
+            node.HypervisorType = cluster.HypervisorType;
         if (node.HypervisorType == HypervisorType.HyperV && node.Port == 8006)
             node.Port = 8443;
+        else if (node.HypervisorType == HypervisorType.ProxmoxBackupServer && (node.Port == 8006 || node.Port <= 0))
+            node.Port = 8007;
         node.CreatedAt = DateTime.UtcNow;
         node.IsActive = true;
         _db.ProxmoxNodes.Add(node);
@@ -388,7 +405,7 @@ public class AdminController : Controller
     [HttpPost("/Nodes/Edit")]
     [HttpPost("/Admin/EditNode")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> EditNode(int id, int? proxmoxClusterId, string name, string host, int port, string nodeName, string storagePool, string bridgeName, string? username, string? password, string? apiTokenId, string? apiTokenSecret, string? returnUrl = null)
+    public async Task<IActionResult> EditNode(int id, int? proxmoxClusterId, HypervisorType? hypervisorType, string name, string host, int port, string nodeName, string storagePool, string bridgeName, string? username, string? password, string? apiTokenId, string? apiTokenSecret, string? returnUrl = null)
     {
         var node = await _db.ProxmoxNodes.FindAsync(id);
         if (node == null) return RedirectToAction(nameof(Nodes));
@@ -399,9 +416,12 @@ public class AdminController : Controller
             if (targetCluster != null)
             {
                 node.ProxmoxClusterId = targetCluster.Id;
-                node.HypervisorType = targetCluster.HypervisorType;
+                if (!hypervisorType.HasValue && node.HypervisorType != HypervisorType.ProxmoxBackupServer)
+                    node.HypervisorType = targetCluster.HypervisorType;
             }
         }
+        if (hypervisorType.HasValue)
+            node.HypervisorType = hypervisorType.Value;
         if (!string.IsNullOrWhiteSpace(name)) node.Name = name.Trim();
         if (!string.IsNullOrWhiteSpace(host)) node.Host = host.Trim();
         if (port > 0) node.Port = port;
@@ -443,9 +463,12 @@ public class AdminController : Controller
         var node = await _db.ProxmoxNodes.FindAsync(id);
         if (node == null) return NotFound(new { isOnline = false, errorMessage = "Node not found." });
 
-        var status = node.HypervisorType == HypervisorType.HyperV
-            ? await _hyperV.TestConnectionAsync(node)
-            : await _proxmox.TestConnectionAsync(node);
+        var status = node.HypervisorType switch
+        {
+            HypervisorType.HyperV => await _hyperV.TestConnectionAsync(node),
+            HypervisorType.ProxmoxBackupServer => await _pbs.TestConnectionAsync(node),
+            _ => await _proxmox.TestConnectionAsync(node)
+        };
         return Json(status);
     }
 

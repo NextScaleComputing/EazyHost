@@ -5,21 +5,21 @@ namespace EazyHost.Web.Helpers;
 
 public static class UiIconHelper
 {
-    public static IHtmlContent HypervisorIcon(HypervisorType type, string sizeClass = "w-4 h-4")
+    public static IHtmlContent HypervisorIcon(HypervisorType type, string sizeClass = "w-4 h-4") => type switch
     {
-        return type == HypervisorType.HyperV
-            ? new HtmlString(HyperVSvg(sizeClass))
-            : new HtmlString(ProxmoxSvg(sizeClass));
-    }
+        HypervisorType.HyperV => new HtmlString(HyperVSvg(sizeClass)),
+        HypervisorType.ProxmoxBackupServer => new HtmlString(PbsSvg(sizeClass)),
+        _ => new HtmlString(ProxmoxSvg(sizeClass))
+    };
 
     public static IHtmlContent HypervisorBadge(HypervisorType type)
     {
-        var isHv = type == HypervisorType.HyperV;
-        var cls = isHv
-            ? "bg-sky-50 text-sky-700 border-sky-200"
-            : "bg-orange-50 text-orange-700 border-orange-200";
-        var icon = isHv ? HyperVSvg("w-3.5 h-3.5") : ProxmoxSvg("w-3.5 h-3.5");
-        var label = isHv ? "Hyper-V" : "Proxmox VE";
+        var (cls, icon, label) = type switch
+        {
+            HypervisorType.HyperV => ("bg-sky-50 text-sky-700 border-sky-200", HyperVSvg("w-3.5 h-3.5"), "Hyper-V"),
+            HypervisorType.ProxmoxBackupServer => ("bg-emerald-50 text-emerald-700 border-emerald-200", PbsSvg("w-3.5 h-3.5"), "Proxmox PBS"),
+            _ => ("bg-orange-50 text-orange-700 border-orange-200", ProxmoxSvg("w-3.5 h-3.5"), "Proxmox VE")
+        };
         return new HtmlString($"<span class=\"inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border {cls}\">{icon}<span>{label}</span></span>");
     }
 
@@ -117,6 +117,12 @@ public static class UiIconHelper
     private static string ProxmoxSvg(string cls) =>
         $@"<svg class=""{cls} shrink-0 text-orange-600"" viewBox=""0 0 24 24"" fill=""none"" stroke=""currentColor"" stroke-width=""2.1"" stroke-linecap=""round"" stroke-linejoin=""round"" aria-hidden=""true"">
             <path d=""M4 6l6 6-6 6"" /><path d=""M20 6l-6 6 6 6"" /><path d=""M8 4l4 4 4-4"" /><path d=""M8 20l4-4 4 4"" />
+        </svg>";
+
+    private static string PbsSvg(string cls) =>
+        $@"<svg class=""{cls} shrink-0 text-emerald-600"" viewBox=""0 0 24 24"" fill=""none"" stroke=""currentColor"" stroke-width=""2"" stroke-linecap=""round"" stroke-linejoin=""round"" aria-hidden=""true"">
+            <path d=""M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"" />
+            <polyline points=""9 12 11 14 15 10"" />
         </svg>";
 
     private static string HyperVSvg(string cls) =>

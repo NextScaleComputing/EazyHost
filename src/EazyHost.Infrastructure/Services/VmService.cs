@@ -62,7 +62,7 @@ public class VmService : IVmService
         if (template == null) return ServiceResult<VirtualMachine>.Fail("Selected OS template is not available in this cluster.");
 
         var nodeQuery = _db.ProxmoxNodes
-            .Where(n => n.IsActive && (!request.ClusterId.HasValue || n.ProxmoxClusterId == request.ClusterId.Value));
+            .Where(n => n.IsActive && n.HypervisorType != HypervisorType.ProxmoxBackupServer && (!request.ClusterId.HasValue || n.ProxmoxClusterId == request.ClusterId.Value));
 
         ProxmoxNode? node;
         if (request.ProxmoxNodeId.HasValue)
@@ -296,7 +296,7 @@ public class VmService : IVmService
 
     public async Task<ServiceResult<int>> ImportExistingVmsFromProxmoxAsync(string adminUserId, int? clusterId = null, CancellationToken ct = default)
     {
-        var nodesQuery = _db.ProxmoxNodes.Where(n => n.IsActive);
+        var nodesQuery = _db.ProxmoxNodes.Where(n => n.IsActive && n.HypervisorType != HypervisorType.ProxmoxBackupServer);
         if (clusterId.HasValue)
             nodesQuery = nodesQuery.Where(n => n.ProxmoxClusterId == clusterId.Value);
 
