@@ -287,7 +287,7 @@ public class StorageNasService : IStorageNasService
         }
     }
 
-    // --- QNAP QTS / QuTS hero (CGI XML API) ---
+    // --- QNAP QTS / QuTS hero (CGI XML & JSON API) ---
     private async Task<NasTelemetryStatus> FetchQnapAsync(StorageNas nas, CancellationToken ct)
     {
         using var client = CreateHttpClient(BuildBaseUrl(nas.Host, nas.Port, nas.UseHttps), nas.IgnoreSslErrors);
@@ -296,6 +296,7 @@ public class StorageNasService : IStorageNasService
         var status = new NasTelemetryStatus { IsOnline = true, Hostname = nas.Name, Model = "QNAP NAS" };
         await PopulateQnapSysInfoAsync(client, sid, status, ct);
         await PopulateQnapVolumesAsync(client, sid, status, ct);
+        await PopulateQnapSharesAsync(client, sid, status, ct);
         return status;
     }
 
@@ -321,15 +322,30 @@ public class StorageNasService : IStorageNasService
 
     private static async Task PopulateQnapSysInfoAsync(HttpClient client, string sid, NasTelemetryStatus status, CancellationToken ct)
     {
-        var xml = await TryGetXmlAsync(client, $"cgi-bin/management/manaRequest.cgi?subfunc=sysinfo&sid={Uri.EscapeDataString(sid)}", ct);
-        var info = xml?.Descendants("func").FirstOrDefault()?.Element("ownContent") ?? xml?.Root;
-        if (info == null) return;
+        var xml = await TryGetXmlAsync(client, $"cgi-bin/management/manaRequest.cgi?subfunc=sysinfo&hd=yes&sid={Uri.EscapeDataString(sid)}", ct);
+        var docRoot = xml?.Root;
+        if (docRoot == null) return;
 
-        status.Hostname = info.Element("server_name")?.Value ?? status.Hostname;
-        status.Model = info.Element("model_name")?.Value ?? status.Model;
-        status.Version = info.Element("firmware")?.Element("version")?.Value ?? info.Element("firmware_version")?.Value;
+        status.Hostname = docRoot.Element("hostname")?.Value?.Trim() ?? status.Hostname;
+        var modelEl = docRoot.Element("model");
+        status.Model = FirstNonEmpty(modelEl?.Element("displayModelName")?.Value, modelEl?.Element("modelName")?.Value, status.Model);
+        var fwEl = docRoot.Element("firmware");
+        var fwName = fwEl?.Element("name")?.Value?.Trim();
+        var fwVer = fwEl?.Element("version")?.Value?.Trim();
+        status.Version = !string.IsNullOrWhiteSpace(fwVer) ? $"{fwName} {fwVer}".Trim() : status.Version;
+
+        var own = docRoot.Descendants("ownContent").FirstOrDefault();
+        var info = own?.Element("root") ?? own ?? docRoot;
+
         status.CpuUsagePercent = ParseDoubleText(info.Element("cpu_usage")?.Value);
-        status.SystemTemperatureC = ParseNullableDoubleText(info.Element("sys_tempc")?.Value);
+        status.SystemTemperatureC = ParseNullableDoubleText(info.Element("sys_tempc")?.Value)
+            ?? ParseNullableDoubleText(info.Element("cpu_tempc")?.Value);
+
+        var days = (long)ParseDoubleText(info.Element("uptime_day")?.Value);
+        var hrs = (long)ParseDoubleText(info.Element("uptime_hour")?.Value);
+        var mins = (long)ParseDoubleText(info.Element("uptime_min")?.Value);
+        var secs = (long)ParseDoubleText(info.Element("uptime_sec")?.Value);
+        status.UptimeSeconds = (days * 86400) + (hrs * 3600) + (mins * 60) + secs;
 
         var totalMb = ParseDoubleText(info.Element("total_memory")?.Value);
         var freeMb = ParseDoubleText(info.Element("free_memory")?.Value);
@@ -338,29 +354,101 @@ public class StorageNasService : IStorageNasService
             status.MemoryTotalBytes = (long)(totalMb * 1024 * 1024);
             status.MemoryUsedBytes = (long)(Math.Max(0, totalMb - freeMb) * 1024 * 1024);
         }
+
+        PopulateQnapDisksFromSysInfo(info, status);
+    }
+
+    private static void PopulateQnapDisksFromSysInfo(XElement info, NasTelemetryStatus status)
+    {
+        var diskCount = (int)ParseDoubleText(info.Element("disk_num")?.Value);
+        if (diskCount <= 0) diskCount = 24;
+        for (var i = 1; i <= diskCount; i++)
+        {
+            if (info.Element($"disk_installed{i}")?.Value?.Trim() != "1") continue;
+            var alias = info.Element($"hd_pd_alias{i}")?.Value?.Trim();
+            var isSsd = info.Element($"hd_is_ssd{i}")?.Value?.Trim() == "1";
+            var alert = info.Element($"temp_alert{i}")?.Value?.Trim() == "1";
+            status.Disks.Add(new NasDiskInfo
+            {
+                Name = $"Bay {i}",
+                Model = !string.IsNullOrWhiteSpace(alias) ? alias : $"Disk {i}",
+                DiskType = isSsd ? "SSD" : "HDD",
+                TemperatureC = ParseNullableDoubleText(info.Element($"tempc{i}")?.Value),
+                HealthStatus = alert ? "Warning" : "Healthy"
+            });
+        }
     }
 
     private static async Task PopulateQnapVolumesAsync(HttpClient client, string sid, NasTelemetryStatus status, CancellationToken ct)
     {
-        var xml = await TryGetXmlAsync(client, $"cgi-bin/disk/disk_manage.cgi?func=extra_get&store=volumeList&sid={Uri.EscapeDataString(sid)}", ct);
-        if (xml == null) return;
-        foreach (var row in xml.Descendants("row"))
+        var xml = await TryGetXmlAsync(client, $"cgi-bin/management/chartReq.cgi?chart_func=disk_usage&disk_select=all&sid={Uri.EscapeDataString(sid)}", ct);
+        if (xml?.Root == null) return;
+
+        var usageByVal = xml.Descendants("volumeUse")
+            .Where(u => !string.IsNullOrWhiteSpace(u.Element("volumeValue")?.Value))
+            .ToDictionary(
+                u => u.Element("volumeValue")!.Value.Trim(),
+                u => (Total: (long)ParseDoubleText(u.Element("total_size")?.Value), Free: (long)ParseDoubleText(u.Element("free_size")?.Value)));
+
+        foreach (var v in xml.Descendants("volume"))
         {
-            var name = row.Element("vol_label")?.Value ?? row.Element("vol_name")?.Value;
-            if (string.IsNullOrWhiteSpace(name)) continue;
-            var total = (long)ParseDoubleText(row.Element("total_size")?.Value);
-            var free = (long)ParseDoubleText(row.Element("free_size")?.Value);
+            var label = v.Element("volumeLabel")?.Value?.Trim();
+            var valKey = v.Element("volumeValue")?.Value?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(label)) continue;
+
+            var hasUsage = usageByVal.TryGetValue(valKey, out var u);
+            var total = hasUsage ? u.Total : 0;
+            var free = hasUsage ? u.Free : 0;
+            var volType = v.Element("volumeType")?.Value?.Trim();
+            var raid = (v.Element("volumeStat")?.Value?.Trim() ?? "ZFS").ToUpperInvariant();
+            var typeTag = volType == "3" ? $"{raid} · iSCSI LUN" : $"{raid} · ZFS";
+
             status.Pools.Add(new NasPoolInfo
             {
-                Name = name,
-                Status = row.Element("vol_status")?.Value ?? "Ready",
-                RaidType = row.Element("raid_level")?.Value ?? "RAID",
+                Name = label,
+                Status = v.Element("volumeStatus")?.Value?.Trim() == "0" ? "ONLINE" : "DEGRADED",
+                RaidType = typeTag,
                 TotalBytes = total,
                 UsedBytes = Math.Max(0, total - free),
                 AvailBytes = free
             });
+
+            if (volType == "3")
+            {
+                status.Shares.Add(new NasShareInfo
+                {
+                    Name = label,
+                    Path = label,
+                    Protocol = StorageProtocol.Iscsi,
+                    Comment = "QNAP Block LUN",
+                    Enabled = true
+                });
+            }
         }
     }
+
+    private static async Task PopulateQnapSharesAsync(HttpClient client, string sid, NasTelemetryStatus status, CancellationToken ct)
+    {
+        var doc = await TryGetJsonAsync(client, $"cgi-bin/filemanager/utilRequest.cgi?func=get_tree&is_iso=0&node=share_root&sid={Uri.EscapeDataString(sid)}", ct);
+        if (doc == null || doc.RootElement.ValueKind != JsonValueKind.Array) return;
+        foreach (var item in doc.RootElement.EnumerateArray())
+        {
+            var name = GetStr(item, "text");
+            var path = GetStr(item, "id") ?? (name != null ? $"/{name}" : null);
+            if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(path)) continue;
+            status.Shares.Add(new NasShareInfo
+            {
+                Name = name,
+                Path = path,
+                Protocol = StorageProtocol.Smb,
+                Comment = "Shared Folder (SMB / NFS)",
+                Enabled = true
+            });
+        }
+    }
+
+    private static string? FirstNonEmpty(params string?[] values) =>
+        values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim();
 
     // --- Generic NAS (TCP Reachability Probe) ---
     private static async Task<NasTelemetryStatus> FetchGenericAsync(StorageNas nas, CancellationToken ct)
