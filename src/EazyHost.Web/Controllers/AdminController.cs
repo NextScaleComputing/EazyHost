@@ -363,6 +363,27 @@ public class AdminController : Controller
         });
     }
 
+    [HttpGet("/Nodes/{id:int}/DiskSmart")]
+    public async Task<IActionResult> DiskSmart(int id, string disk)
+    {
+        if (string.IsNullOrWhiteSpace(disk) || !disk.StartsWith("/dev/", StringComparison.Ordinal))
+            return BadRequest(new { error = "Invalid disk device path." });
+
+        var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == id);
+        if (node == null || node.HypervisorType != HypervisorType.Proxmox)
+            return NotFound(new { error = "Proxmox node not found." });
+
+        try
+        {
+            var smart = await _proxmox.GetDiskSmartAsync(node, disk);
+            return Json(smart);
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
     [HttpPost("/Nodes/Add")]
     [HttpPost("/Admin/AddNode")]
     [ValidateAntiForgeryToken]

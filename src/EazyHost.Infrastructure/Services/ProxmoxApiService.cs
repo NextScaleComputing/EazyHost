@@ -141,6 +141,8 @@ public class ProxmoxApiService : IProxmoxService
                 // Non-fatal if storage list fails
             }
 
+            var physicalDisks = await FetchPhysicalDisksAsync(client, node.NodeName, ct);
+
             return new ProxmoxNodeStatus
             {
                 IsOnline = true,
@@ -154,7 +156,8 @@ public class ProxmoxApiService : IProxmoxService
                 RootFsTotalBytes = rootTotal,
                 UptimeSeconds = uptime,
                 KernelVersion = kernel,
-                Storages = storages
+                Storages = storages,
+                PhysicalDisks = physicalDisks
             };
         }
         catch (Exception ex)
@@ -836,6 +839,80 @@ public class ProxmoxApiService : IProxmoxService
         var resp = await client.PostAsync($"nodes/{node.NodeName}/qemu", new FormUrlEncodedContent(form), ct);
         var body = await EnsureSuccessAsync(resp, "RestoreBackup");
         return ReadUpid(body);
+    }
+
+    public async Task<ProxmoxDiskSmartInfo> GetDiskSmartAsync(ProxmoxNode node, string diskPath, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var resp = await client.GetAsync($"nodes/{node.NodeName}/disks/smart?disk={Uri.EscapeDataString(diskPath.Trim())}", ct);
+        var body = await EnsureSuccessAsync(resp, "GetDiskSmart");
+        using var doc = JsonDocument.Parse(body);
+        var data = doc.RootElement.GetProperty("data");
+
+        var info = new ProxmoxDiskSmartInfo
+        {
+            Disk = diskPath.Trim(),
+            Health = ReadJsonScalar(data, "health") ?? "UNKNOWN",
+            Type = ReadJsonScalar(data, "type") ?? "",
+            Text = ReadJsonScalar(data, "text")
+        };
+
+        if (data.TryGetProperty("attributes", out var attrs) && attrs.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var a in attrs.EnumerateArray())
+            {
+                info.Attributes.Add(new ProxmoxSmartAttribute
+                {
+                    Id = ReadJsonScalar(a, "id") ?? "",
+                    Name = ReadJsonScalar(a, "name") ?? "",
+                    Value = ReadJsonScalar(a, "value") ?? "",
+                    Worst = ReadJsonScalar(a, "worst") ?? "",
+                    Threshold = ReadJsonScalar(a, "threshold") ?? "",
+                    Raw = ReadJsonScalar(a, "raw") ?? ""
+                });
+            }
+        }
+
+        return info;
+    }
+
+    private static async Task<List<ProxmoxPhysicalDiskInfo>> FetchPhysicalDisksAsync(HttpClient client, string nodeName, CancellationToken ct)
+    {
+        var disks = new List<ProxmoxPhysicalDiskInfo>();
+        try
+        {
+            var resp = await client.GetAsync($"nodes/{nodeName}/disks/list", ct);
+            if (!resp.IsSuccessStatusCode) return disks;
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            foreach (var d in doc.RootElement.GetProperty("data").EnumerateArray())
+            {
+                var dev = ReadJsonScalar(d, "devpath") ?? "";
+                if (string.IsNullOrWhiteSpace(dev)) continue;
+
+                long.TryParse(ReadJsonScalar(d, "size"), out var sizeBytes);
+                var rawType = (ReadJsonScalar(d, "type") ?? "unknown").ToLowerInvariant();
+                var normType = dev.Contains("nvme", StringComparison.OrdinalIgnoreCase) ? "nvme" : rawType;
+                int? rpm = int.TryParse(ReadJsonScalar(d, "rpm"), out var r) && r > 0 ? r : null;
+
+                disks.Add(new ProxmoxPhysicalDiskInfo
+                {
+                    DevPath = dev,
+                    Type = normType,
+                    SizeBytes = sizeBytes,
+                    Used = ReadJsonScalar(d, "used") ?? "",
+                    Model = ReadJsonScalar(d, "model") ?? "",
+                    Vendor = ReadJsonScalar(d, "vendor") ?? "",
+                    Serial = ReadJsonScalar(d, "serial") ?? "",
+                    Health = ReadJsonScalar(d, "health") ?? "UNKNOWN",
+                    Wearout = ReadJsonScalar(d, "wearout") ?? "",
+                    Gpt = ReadJsonScalar(d, "gpt") == "1",
+                    Rpm = rpm
+                });
+            }
+        }
+        catch { /* non-fatal if disks/list fails or lacks Sys.Audit */ }
+
+        return disks.OrderBy(d => d.DevPath, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private static async Task<string> EnsureSuccessAsync(HttpResponseMessage resp, string operation)

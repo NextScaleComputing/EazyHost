@@ -196,4 +196,17 @@ public class MockProxmoxService : IProxmoxService
 
     public Task<string> RestoreBackupAsync(ProxmoxNode node, int vmId, string backupVolId, string? targetStorage = null, CancellationToken ct = default) =>
         Task.FromResult($"UPID:{node.NodeName}:mock:qmrestore:{vmId}");
+
+    public Task<ProxmoxDiskSmartInfo> GetDiskSmartAsync(ProxmoxNode node, string diskPath, CancellationToken ct = default) =>
+        Task.FromResult(new ProxmoxDiskSmartInfo
+        {
+            Disk = diskPath,
+            Health = "PASSED",
+            Type = "ata",
+            Attributes = new List<ProxmoxSmartAttribute>
+            {
+                new() { Id = "5", Name = "Reallocated_Sector_Ct", Value = "100", Worst = "100", Threshold = "10", Raw = "0" },
+                new() { Id = "194", Name = "Temperature_Celsius", Value = "66", Worst = "55", Threshold = "0", Raw = "34" }
+            }
+        });
 }

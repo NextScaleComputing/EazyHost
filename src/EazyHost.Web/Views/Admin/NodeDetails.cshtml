@@ -9,6 +9,19 @@
     ViewData["Title"] = isPbs ? $"PBS: {node.Name}" : $"Node: {node.Name}";
 
     string FmtGb(long bytes) => bytes <= 0 ? "0 GB" : $"{bytes / (1024.0 * 1024 * 1024):F1} GB";
+    string FmtStorage(long bytes)
+    {
+        if (bytes <= 0) return "0 GB";
+        const double tb = 1024.0 * 1024 * 1024 * 1024;
+        const double gb = 1024.0 * 1024 * 1024;
+        return bytes >= tb ? $"{bytes / tb:F2} TB" : $"{bytes / gb:F1} GB";
+    }
+    var totalPhysicalBytes = st.PhysicalDisks.Sum(d => d.SizeBytes);
+    var nvmeCount = st.PhysicalDisks.Count(d => d.Type.Equals("nvme", StringComparison.OrdinalIgnoreCase));
+    var ssdCount = st.PhysicalDisks.Count(d => d.Type.Equals("ssd", StringComparison.OrdinalIgnoreCase));
+    var hddCount = st.PhysicalDisks.Count(d => d.Type.Equals("hdd", StringComparison.OrdinalIgnoreCase));
+    var smartOkCount = st.PhysicalDisks.Count(d => d.Health.Equals("PASSED", StringComparison.OrdinalIgnoreCase) || d.Health.Equals("OK", StringComparison.OrdinalIgnoreCase));
+    var smartFailCount = st.PhysicalDisks.Count(d => d.Health.Equals("FAILED", StringComparison.OrdinalIgnoreCase));
     string FmtUptime(long sec)
     {
         if (sec <= 0) return "—";
@@ -114,7 +127,11 @@
                         <span>Host storage</span>
                     </div>
                     <div class="text-base font-bold text-slate-900 mt-1 tabular-nums">@FmtGb(st.RootFsUsedBytes)</div>
-                    <div class="text-[13px] text-slate-500 mt-1 tabular-nums">of @FmtGb(st.RootFsTotalBytes) total</div>
+                    <div class="text-[13px] text-slate-500 mt-1 tabular-nums">of @FmtGb(st.RootFsTotalBytes) rootfs</div>
+                    @if (!isHv && !isPbs && st.PhysicalDisks.Any())
+                    {
+                        <div class="text-[13px] font-semibold text-blue-700 mt-0.5 tabular-nums">@st.PhysicalDisks.Count disks &middot; @FmtStorage(totalPhysicalBytes) raw</div>
+                    }
                 </div>
             </div>
 
@@ -133,8 +150,34 @@
         </div>
     }
 
-    <!-- Tabbed VMs / Storage Pools / PBS Backups -->
-    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden" x-data="{ tab: '@(isPbs ? "storage" : "vms")' }">
+    <!-- Tabbed VMs / Storage Pools / Physical Disks / PBS Backups -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden"
+         x-data="{
+             tab: '@(isPbs ? "storage" : "vms")',
+             smartOpen: false,
+             smartLoading: false,
+             smartError: '',
+             smartData: null,
+             smartDiskPath: '',
+             async openSmart(devPath) {
+                 this.smartDiskPath = devPath;
+                 this.smartOpen = true;
+                 this.smartLoading = true;
+                 this.smartError = '';
+                 this.smartData = null;
+                 try {
+                     const res = await fetch(`/Nodes/@node.Id/DiskSmart?disk=${encodeURIComponent(devPath)}`);
+                     const data = await res.json();
+                     if (!res.ok) throw new Error(data.error || 'Failed to read S.M.A.R.T. data.');
+                     this.smartData = data;
+                 } catch (e) {
+                     this.smartError = e.message || 'Unable to load S.M.A.R.T. attributes.';
+                 } finally {
+                     this.smartLoading = false;
+                 }
+             }
+         }"
+         @@keydown.escape.window="smartOpen = false">
         <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div class="inline-flex items-center rounded-xl bg-slate-100 p-1 text-sm font-medium">
                 @if (!isPbs)
@@ -153,6 +196,15 @@
                             class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg transition-colors duration-150 cursor-pointer">
                         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" /></svg>
                         @(isPbs ? "Datastores" : "Storage Pools") <span class="text-[13px] text-slate-400 tabular-nums">@st.Storages.Count</span>
+                    </button>
+                }
+                @if (st.IsOnline && !isHv && !isPbs)
+                {
+                    <button type="button" @@click="tab = 'disks'"
+                            :class="tab === 'disks' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                            class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg transition-colors duration-150 cursor-pointer">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="4" width="20" height="16" rx="2" /><line x1="6" y1="12" x2="6.01" y2="12" /><line x1="10" y1="12" x2="10.01" y2="12" /><line x1="2" y1="16" x2="22" y2="16" /></svg>
+                        Physical Disks <span class="text-[13px] text-slate-400 tabular-nums">@st.PhysicalDisks.Count</span>
                     </button>
                 }
                 @if (isPbs)
@@ -306,6 +358,201 @@
                         }
                     </tbody>
                 </table>
+            </div>
+        }
+
+        @if (st.IsOnline && !isHv && !isPbs)
+        {
+            <div x-show="tab === 'disks'" x-cloak>
+                <!-- Physical Disk Summary Strip -->
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 px-5 py-4 bg-slate-50/70 border-b border-slate-200 text-sm">
+                    <div class="bg-white rounded-xl border border-slate-200 px-4 py-3">
+                        <span class="text-[13px] text-slate-500 block">Total Physical Disks</span>
+                        <strong class="text-xl font-bold text-slate-900 tabular-nums mt-0.5 block">@st.PhysicalDisks.Count</strong>
+                    </div>
+                    <div class="bg-white rounded-xl border border-slate-200 px-4 py-3">
+                        <span class="text-[13px] text-slate-500 block">Total Raw Capacity</span>
+                        <strong class="text-xl font-bold text-blue-700 font-mono tabular-nums mt-0.5 block">@FmtStorage(totalPhysicalBytes)</strong>
+                    </div>
+                    <div class="bg-white rounded-xl border border-slate-200 px-4 py-3">
+                        <span class="text-[13px] text-slate-500 block">Drive Types</span>
+                        <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] font-semibold">
+                            @if (nvmeCount > 0) { <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 tabular-nums">@nvmeCount NVMe</span> }
+                            @if (ssdCount > 0) { <span class="px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200 tabular-nums">@ssdCount SSD</span> }
+                            @if (hddCount > 0) { <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 tabular-nums">@hddCount HDD</span> }
+                            @if (nvmeCount == 0 && ssdCount == 0 && hddCount == 0) { <span class="text-slate-400">—</span> }
+                        </div>
+                    </div>
+                    <div class="bg-white rounded-xl border border-slate-200 px-4 py-3">
+                        <span class="text-[13px] text-slate-500 block">S.M.A.R.T. Health</span>
+                        <strong class="text-lg font-bold tabular-nums mt-0.5 block @(smartFailCount > 0 ? "text-rose-600" : "text-emerald-700")">
+                            @(smartFailCount > 0 ? $"{smartFailCount} Failed" : $"{smartOkCount} / {st.PhysicalDisks.Count} Passed")
+                        </strong>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-slate-200 text-sm">
+                        <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                            <tr>
+                                <th class="px-5 py-3 text-left">Device</th>
+                                <th class="px-5 py-3 text-left">Type</th>
+                                <th class="px-5 py-3 text-left">Size</th>
+                                <th class="px-5 py-3 text-left">Usage</th>
+                                <th class="px-5 py-3 text-left">Model &amp; Serial</th>
+                                <th class="px-5 py-3 text-left">Wearout</th>
+                                <th class="px-5 py-3 text-left">S.M.A.R.T.</th>
+                                <th class="px-5 py-3 text-right">Details</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 bg-white">
+                            @if (!st.PhysicalDisks.Any())
+                            {
+                                <tr>
+                                    <td colspan="8" class="px-5 py-10 text-center text-sm text-slate-500">
+                                        No physical disks returned by Proxmox API (ensure token has <span class="font-mono">Sys.Audit</span> permission).
+                                    </td>
+                                </tr>
+                            }
+                            @foreach (var d in st.PhysicalDisks)
+                            {
+                                var typeBadge = d.Type.ToLowerInvariant() switch
+                                {
+                                    "nvme" => "bg-blue-50 text-blue-700 border-blue-200",
+                                    "ssd" => "bg-sky-50 text-sky-700 border-sky-200",
+                                    "hdd" => "bg-slate-100 text-slate-700 border-slate-200",
+                                    _ => "bg-slate-50 text-slate-500 border-slate-200"
+                                };
+                                var healthUpper = d.Health.ToUpperInvariant();
+                                var healthBadge = healthUpper is "PASSED" or "OK"
+                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                    : healthUpper == "FAILED"
+                                        ? "bg-rose-50 text-rose-700 border-rose-200"
+                                        : "bg-slate-100 text-slate-600 border-slate-200";
+                                var wearDisplay = string.IsNullOrWhiteSpace(d.Wearout) || d.Wearout.Equals("N/A", StringComparison.OrdinalIgnoreCase)
+                                    ? "—"
+                                    : (int.TryParse(d.Wearout, out var wp) ? $"{wp}%" : d.Wearout);
+                                <tr class="hover:bg-slate-50/80">
+                                    <td class="px-5 py-3.5 whitespace-nowrap">
+                                        <div class="flex items-center gap-2">
+                                            <span class="font-mono font-semibold text-slate-900">@d.DevPath</span>
+                                            @if (d.Gpt)
+                                            {
+                                                <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[11px] font-mono">GPT</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td class="px-5 py-3.5 whitespace-nowrap">
+                                        <span class="px-2.5 py-0.5 rounded-md text-[13px] font-semibold border uppercase @typeBadge">@d.Type</span>
+                                        @if (d.Rpm.HasValue)
+                                        {
+                                            <span class="ml-1.5 text-[13px] font-mono text-slate-500">@d.Rpm RPM</span>
+                                        }
+                                    </td>
+                                    <td class="px-5 py-3.5 font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">@FmtStorage(d.SizeBytes)</td>
+                                    <td class="px-5 py-3.5 whitespace-nowrap">
+                                        @if (string.IsNullOrWhiteSpace(d.Used))
+                                        {
+                                            <span class="px-2.5 py-0.5 rounded-md text-[13px] font-medium bg-amber-50 text-amber-700 border border-amber-200">Unused</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="px-2.5 py-0.5 rounded-md text-[13px] font-mono font-medium bg-slate-100 text-slate-700 border border-slate-200">@d.Used</span>
+                                        }
+                                    </td>
+                                    <td class="px-5 py-3.5">
+                                        <div class="font-medium text-slate-900 truncate max-w-xs" title="@d.Model">@(string.IsNullOrWhiteSpace(d.Model) ? "—" : d.Model)</div>
+                                        @if (!string.IsNullOrWhiteSpace(d.Serial))
+                                        {
+                                            <div class="font-mono text-[12px] text-slate-500 truncate max-w-xs" title="@d.Serial">@d.Serial</div>
+                                        }
+                                    </td>
+                                    <td class="px-5 py-3.5 font-mono text-slate-700 tabular-nums whitespace-nowrap">@wearDisplay</td>
+                                    <td class="px-5 py-3.5 whitespace-nowrap">
+                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @healthBadge">
+                                            <span class="w-1.5 h-1.5 rounded-full @(healthUpper is "PASSED" or "OK" ? "bg-emerald-500" : healthUpper == "FAILED" ? "bg-rose-500" : "bg-slate-400")"></span>
+                                            @healthUpper
+                                        </span>
+                                    </td>
+                                    <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                        <button type="button" @@click="openSmart('@d.DevPath')"
+                                                class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm cursor-pointer">
+                                            SMART
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- S.M.A.R.T. Details Slide-Over Drawer -->
+                <div x-show="smartOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+                    <div x-show="smartOpen" x-transition.opacity @@click="smartOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+                    <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+                        <div x-show="smartOpen"
+                             x-transition:enter="transform transition ease-out duration-200" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+                             x-transition:leave="transform transition ease-in duration-150" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full"
+                             class="w-screen max-w-2xl bg-white border-l border-slate-200 shadow-xl flex flex-col">
+                            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                                <div class="flex items-center gap-2.5 min-w-0">
+                                    <h3 class="text-base font-bold text-slate-900">S.M.A.R.T. Details</h3>
+                                    <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-mono text-[13px] font-semibold" x-text="smartDiskPath"></span>
+                                </div>
+                                <button type="button" @@click="smartOpen = false" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer" aria-label="Close">
+                                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                                </button>
+                            </div>
+                            <div class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+                                <div x-show="smartLoading" class="py-12 text-center text-slate-500">Reading live S.M.A.R.T. telemetry from Proxmox...</div>
+                                <div x-show="smartError" class="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-rose-800" x-text="smartError"></div>
+                                <template x-if="smartData && !smartLoading">
+                                    <div class="space-y-4">
+                                        <div class="flex items-center justify-between rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">
+                                            <span class="text-slate-600 font-medium">Overall Health (<span class="font-mono uppercase" x-text="smartData.type || 'disk'"></span>)</span>
+                                            <span class="px-2.5 py-0.5 rounded-md text-[13px] font-semibold border"
+                                                  :class="(smartData.health === 'PASSED' || smartData.health === 'OK') ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'"
+                                                  x-text="smartData.health"></span>
+                                        </div>
+
+                                        <template x-if="smartData.attributes && smartData.attributes.length > 0">
+                                            <div class="rounded-xl border border-slate-200 overflow-hidden">
+                                                <table class="min-w-full divide-y divide-slate-200 text-[13px]">
+                                                    <thead class="bg-slate-50 text-slate-600 font-semibold">
+                                                        <tr>
+                                                            <th class="px-3.5 py-2.5 text-left">ID</th>
+                                                            <th class="px-3.5 py-2.5 text-left">Attribute</th>
+                                                            <th class="px-3.5 py-2.5 text-right">Val</th>
+                                                            <th class="px-3.5 py-2.5 text-right">Worst</th>
+                                                            <th class="px-3.5 py-2.5 text-right">Thresh</th>
+                                                            <th class="px-3.5 py-2.5 text-right">Raw</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody class="divide-y divide-slate-100 bg-white font-mono">
+                                                        <template x-for="attr in smartData.attributes" :key="attr.id + attr.name">
+                                                            <tr class="hover:bg-slate-50/80">
+                                                                <td class="px-3.5 py-2 text-slate-500" x-text="attr.id"></td>
+                                                                <td class="px-3.5 py-2 font-sans font-medium text-slate-900" x-text="attr.name"></td>
+                                                                <td class="px-3.5 py-2 text-right text-slate-700" x-text="attr.value"></td>
+                                                                <td class="px-3.5 py-2 text-right text-slate-700" x-text="attr.worst"></td>
+                                                                <td class="px-3.5 py-2 text-right text-slate-500" x-text="attr.threshold"></td>
+                                                                <td class="px-3.5 py-2 text-right font-semibold text-slate-900" x-text="attr.raw"></td>
+                                                            </tr>
+                                                        </template>
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </template>
+
+                                        <template x-if="smartData.text">
+                                            <pre class="rounded-xl bg-slate-900 text-slate-100 p-4 text-xs font-mono overflow-x-auto whitespace-pre-wrap" x-text="smartData.text"></pre>
+                                        </template>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
         }
 
