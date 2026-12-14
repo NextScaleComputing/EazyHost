@@ -116,9 +116,9 @@
                     <div class="pt-2 border-t border-slate-200 space-y-3">
                         <div class="flex items-center justify-between">
                             <label class="inline-flex items-center gap-2.5 text-sm font-medium text-slate-700 cursor-pointer">
-                                <input type="checkbox" name="AutoCreateUsers" value="true" x-model="form.autoCreateUsers"
+                                <input type="checkbox" x-model="form.autoCreateUsers"
                                        class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
-                                <input type="hidden" name="AutoCreateUsers" value="false" />
+                                <input type="hidden" name="AutoCreateUsers" :value="form.autoCreateUsers ? 'true' : 'false'" />
                                 <span>Auto-create user on first login</span>
                             </label>
                             <select name="DefaultRole" x-model="form.defaultRole" x-show="form.autoCreateUsers"
@@ -136,9 +136,9 @@
                         </div>
 
                         <label class="inline-flex items-center gap-2.5 text-sm font-medium text-slate-700 cursor-pointer">
-                            <input type="checkbox" name="IsActive" value="true" x-model="form.isActive"
+                            <input type="checkbox" x-model="form.isActive"
                                    class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
-                            <input type="hidden" name="IsActive" value="false" />
+                            <input type="hidden" name="IsActive" :value="form.isActive ? 'true' : 'false'" />
                             <span>Active (show on Login page)</span>
                         </label>
                     </div>
@@ -197,9 +197,9 @@
                                 </div>
                             </div>
                             <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                                <input type="checkbox" name="UsePkce" value="true" x-model="form.usePkce"
+                                <input type="checkbox" x-model="form.usePkce"
                                        class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
-                                <input type="hidden" name="UsePkce" value="false" />
+                                <input type="hidden" name="UsePkce" :value="form.usePkce ? 'true' : 'false'" />
                                 <span>Use PKCE (S256)</span>
                             </label>
                         </div>
