@@ -1,0 +1,115 @@
+@model (string InputName, string Placeholder, int? ExcludeProjectId, int? ExcludeVmId)
+@{
+    var queryParams = new List<string>();
+    if (Model.ExcludeProjectId.HasValue) queryParams.Add($"excludeProjectId={Model.ExcludeProjectId.Value}");
+    if (Model.ExcludeVmId.HasValue) queryParams.Add($"excludeVmId={Model.ExcludeVmId.Value}");
+    var baseUrl = "/Users/Search" + (queryParams.Any() ? "?" + string.Join("&", queryParams) : "");
+}
+
+<div class="relative w-full"
+     x-data="{
+         open: false,
+         loading: false,
+         loaded: false,
+         query: '',
+         selectedEmail: '',
+         selectedName: '',
+         users: [],
+         async ensureLoaded() {
+             if (this.loaded) return;
+             await this.fetchUsers('');
+             this.loaded = true;
+         },
+         async fetchUsers(q) {
+             this.loading = true;
+             try {
+                 const sep = '@baseUrl'.includes('?') ? '&' : '?';
+                 const url = q ? `@baseUrl${sep}q=${encodeURIComponent(q)}` : '@baseUrl';
+                 const res = await fetch(url);
+                 if (res.ok) this.users = await res.json();
+             } finally {
+                 this.loading = false;
+             }
+         },
+         get filtered() {
+             const q = this.query.trim().toLowerCase();
+             if (!q) return this.users;
+             return this.users.filter(u =>
+                 (u.fullName && u.fullName.toLowerCase().includes(q)) ||
+                 (u.email && u.email.toLowerCase().includes(q)));
+         },
+         initials(name) {
+             const parts = (name || 'U').trim().split(/\s+/);
+             return parts.length >= 2 ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase() : parts[0].substring(0, 2).toUpperCase();
+         },
+         selectUser(u) {
+             this.selectedEmail = u.email;
+             this.selectedName = u.fullName;
+             this.query = u.email;
+             this.open = false;
+         },
+         clearSelection() {
+             this.selectedEmail = '';
+             this.selectedName = '';
+             this.query = '';
+             this.open = true;
+             this.$nextTick(() => this.$refs.searchInput?.focus());
+         }
+     }"
+     @@click.outside="open = false">
+
+    <!-- Hidden email submitted with form (synced with either selected user or typed email) -->
+    <input type="hidden" name="@Model.InputName" :value="selectedEmail || query.trim()" />
+
+    <!-- Selected User Pill -->
+    <template x-if="selectedEmail">
+        <div class="w-full rounded-xl border border-blue-300 bg-blue-50/70 px-3 py-2 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-7 h-7 rounded-lg bg-blue-600 text-white text-xs font-bold inline-flex items-center justify-center shrink-0" x-text="initials(selectedName)"></span>
+                <div class="min-w-0 leading-tight">
+                    <div class="font-semibold text-slate-900 text-sm truncate" x-text="selectedName"></div>
+                    <div class="font-mono text-[12px] text-blue-700 truncate" x-text="selectedEmail"></div>
+                </div>
+            </div>
+            <button type="button" @@click="clearSelection()" title="Change user"
+                    class="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white cursor-pointer shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+            </button>
+        </div>
+    </template>
+
+    <!-- Search Input -->
+    <div x-show="!selectedEmail" class="relative">
+        <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+        <input x-ref="searchInput"
+               type="text"
+               x-model="query"
+               autocomplete="off"
+               :required="!selectedEmail"
+               @@focus="open = true; ensureLoaded()"
+               @@input.debounce.200ms="open = true; if (users.length >= 50) fetchUsers(query)"
+               class="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-8 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
+               placeholder="@Model.Placeholder" />
+        <button type="button" @@click="open = !open; if (open) ensureLoaded()" tabindex="-1"
+                class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 cursor-pointer" aria-label="Toggle user list">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9" /></svg>
+        </button>
+    </div>
+
+    <!-- Dropdown Results -->
+    <div x-show="open && !selectedEmail" x-cloak
+         class="absolute left-0 right-0 mt-1.5 bg-white rounded-xl border border-slate-200 shadow-lg z-40 max-h-64 overflow-y-auto divide-y divide-slate-100">
+        <div x-show="loading" class="px-4 py-3 text-xs text-slate-500">Loading users...</div>
+        <div x-show="!loading && filtered.length === 0" class="px-4 py-3 text-xs text-slate-500">No matching users found.</div>
+        <template x-for="u in filtered" :key="u.id">
+            <button type="button" @@click="selectUser(u)"
+                    class="w-full px-3.5 py-2.5 text-left hover:bg-blue-50 flex items-center gap-3 transition-colors cursor-pointer">
+                <span class="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold inline-flex items-center justify-center shrink-0" x-text="initials(u.fullName)"></span>
+                <div class="min-w-0 flex-1">
+                    <div class="font-semibold text-slate-900 text-sm truncate" x-text="u.fullName"></div>
+                    <div class="font-mono text-[12px] text-slate-500 truncate" x-text="u.email"></div>
+                </div>
+            </button>
+        </template>
+    </div>
+</div>

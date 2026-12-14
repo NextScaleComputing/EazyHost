@@ -338,11 +338,11 @@
                 <h2 class="text-base font-semibold text-slate-900">Shared access</h2>
             </div>
 
-            <form asp-action="Share" method="post" class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-sm">
+            <form asp-action="Share" method="post" class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-sm items-start">
                 <input type="hidden" name="id" value="@vm.Id" />
-                <input name="email" type="email" required
-                       class="sm:col-span-2 rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
-                       placeholder="User email (e.g. dev@company.local)" />
+                <div class="sm:col-span-2">
+                    <partial name="_UserPicker" model='("email", "Search user by name or email...", (int?)null, (int?)vm.Id)' />
+                </div>
                 <select name="permission"
                         class="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
                     <option value="@VmSharePermission.Viewer">Viewer (Stats only)</option>

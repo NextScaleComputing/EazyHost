@@ -333,8 +333,8 @@
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="projectId" value="@p.Id" />
                     <div>
-                        <label class="block font-semibold text-slate-700 mb-1.5">User email address</label>
-                        <input name="email" type="email" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="user@company.com" />
+                        <label class="block font-semibold text-slate-700 mb-1.5">Select user</label>
+                        <partial name="_UserPicker" model='("email", "Search by name or email...", (int?)p.Id, (int?)null)' />
                     </div>
                     <div>
                         <label class="block font-semibold text-slate-700 mb-1.5">Project role</label>

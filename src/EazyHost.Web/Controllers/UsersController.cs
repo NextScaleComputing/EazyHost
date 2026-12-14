@@ -22,6 +22,61 @@ public class UsersController : Controller
         _userManager = userManager;
     }
 
+    [HttpGet("/Users/Search")]
+    public async Task<IActionResult> Search(string? q = null, int? excludeProjectId = null, int? excludeVmId = null)
+    {
+        var excludedIds = new HashSet<string>(StringComparer.Ordinal);
+        if (excludeProjectId.HasValue)
+        {
+            var memberIds = await _db.ProjectMembers
+                .Where(m => m.ProjectId == excludeProjectId.Value)
+                .Select(m => m.UserId)
+                .ToListAsync();
+            foreach (var uid in memberIds) excludedIds.Add(uid);
+        }
+
+        if (excludeVmId.HasValue)
+        {
+            var vmOwner = await _db.VirtualMachines
+                .Where(v => v.Id == excludeVmId.Value)
+                .Select(v => v.UserId)
+                .FirstOrDefaultAsync();
+            if (!string.IsNullOrEmpty(vmOwner)) excludedIds.Add(vmOwner);
+
+            var sharedIds = await _db.VirtualMachineShares
+                .Where(s => s.VirtualMachineId == excludeVmId.Value)
+                .Select(s => s.SharedWithUserId)
+                .ToListAsync();
+            foreach (var uid in sharedIds) excludedIds.Add(uid);
+        }
+
+        var query = _db.Users.AsNoTracking().Where(u => u.Email != null);
+        if (excludedIds.Count > 0)
+            query = query.Where(u => !excludedIds.Contains(u.Id));
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLower();
+            query = query.Where(u =>
+                (u.FullName != null && u.FullName.ToLower().Contains(term)) ||
+                (u.Email != null && u.Email.ToLower().Contains(term)));
+        }
+
+        var users = await query
+            .OrderBy(u => u.FullName)
+            .ThenBy(u => u.Email)
+            .Take(50)
+            .Select(u => new
+            {
+                id = u.Id,
+                fullName = string.IsNullOrWhiteSpace(u.FullName) ? u.Email! : u.FullName,
+                email = u.Email!
+            })
+            .ToListAsync();
+
+        return Json(users);
+    }
+
     [HttpGet("/Users/{id}")]
     public async Task<IActionResult> Details(string id)
     {
