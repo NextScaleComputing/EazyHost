@@ -1,8 +1,6 @@
 name: Build & Push Docker Images (linux/amd64)
 
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
 
 concurrency:
