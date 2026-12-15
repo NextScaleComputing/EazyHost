@@ -7,4 +7,7 @@
     <Project Path="src/EazyHost.Infrastructure/EazyHost.Infrastructure.csproj" />
     <Project Path="src/EazyHost.Web/EazyHost.Web.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/EazyHost.UnitTests/EazyHost.UnitTests.csproj" />
+  </Folder>
 </Solution>

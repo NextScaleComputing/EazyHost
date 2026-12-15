@@ -2,6 +2,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG AGENT_VERSION=""
 WORKDIR /src
 
+COPY Directory.Build.props Directory.Packages.props ./
 COPY src/EazyHost.Core/EazyHost.Core.csproj src/EazyHost.Core/
 COPY src/EazyHost.Infrastructure/EazyHost.Infrastructure.csproj src/EazyHost.Infrastructure/
 COPY src/EazyHost.Web/EazyHost.Web.csproj src/EazyHost.Web/

@@ -1,0 +1,184 @@
+using EazyHost.Core.Entities;
+using EazyHost.Core.Enums;
+using EazyHost.Core.Interfaces;
+using EazyHost.Core.Models;
+using EazyHost.Infrastructure.Services;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace EazyHost.UnitTests;
+
+public class VmServiceTests
+{
+    [Fact]
+    public async Task DeployVmAsync_AllocatesIpAndQueuesProvisioningJob()
+    {
+        await using var db = TestDbFactory.Create();
+        var (cluster, node, plan, template, user) = await SeedBaseTopologyAsync(db, addFreeIp: true);
+        var service = CreateVmService(db);
+
+        var result = await service.DeployVmAsync(user.Id, new VmDeployRequest
+        {
+            ClusterId = cluster.Id,
+            VmPlanId = plan.Id,
+            OsTemplateId = template.Id,
+            Hostname = "App-Server-01",
+            RootPassword = "Password123!"
+        });
+
+        Assert.True(result.Success);
+        Assert.Equal("app-server-01", result.Data!.Hostname);
+        Assert.Equal("ubuntu", result.Data.RootUsername);
+        Assert.Equal(VmStatus.Pending, result.Data.Status);
+        Assert.Single(db.ProvisioningJobs);
+        Assert.Equal(result.Data.Id, db.IpAddresses.Single().VirtualMachineId);
+    }
+
+    [Fact]
+    public async Task DeployVmAsync_AppliesCustomRootUsername()
+    {
+        await using var db = TestDbFactory.Create();
+        var (cluster, _, plan, template, user) = await SeedBaseTopologyAsync(db, addFreeIp: true);
+        var service = CreateVmService(db);
+
+        var result = await service.DeployVmAsync(user.Id, new VmDeployRequest
+        {
+            ClusterId = cluster.Id,
+            VmPlanId = plan.Id,
+            OsTemplateId = template.Id,
+            Hostname = "custom-user-vm",
+            RootUsername = "  devops_admin  ",
+            RootPassword = "Password123!"
+        });
+
+        Assert.True(result.Success);
+        Assert.Equal("devops_admin", result.Data!.RootUsername);
+    }
+
+    [Theory]
+    [InlineData("123invalid")]
+    [InlineData("bad user")]
+    [InlineData("root;rm")]
+    public async Task DeployVmAsync_RejectsInvalidRootUsername(string badUsername)
+    {
+        await using var db = TestDbFactory.Create();
+        var (cluster, _, plan, template, user) = await SeedBaseTopologyAsync(db, addFreeIp: true);
+        var service = CreateVmService(db);
+
+        var result = await service.DeployVmAsync(user.Id, new VmDeployRequest
+        {
+            ClusterId = cluster.Id,
+            VmPlanId = plan.Id,
+            OsTemplateId = template.Id,
+            Hostname = "invalid-user-vm",
+            RootUsername = badUsername,
+            RootPassword = "Password123!"
+        });
+
+        Assert.False(result.Success);
+        Assert.Contains("Username must be", result.Error);
+        Assert.Empty(db.VirtualMachines);
+    }
+
+    [Fact]
+    public async Task DeployVmAsync_FailsWhenNoFreeIpAvailable()
+    {
+        await using var db = TestDbFactory.Create();
+        var (cluster, _, plan, template, user) = await SeedBaseTopologyAsync(db, addFreeIp: false);
+        var service = CreateVmService(db);
+
+        var result = await service.DeployVmAsync(user.Id, new VmDeployRequest
+        {
+            ClusterId = cluster.Id,
+            VmPlanId = plan.Id,
+            OsTemplateId = template.Id,
+            Hostname = "no-ip-vm",
+            RootPassword = "Password123!"
+        });
+
+        Assert.False(result.Success);
+        Assert.Contains("No available IP", result.Error);
+        Assert.Empty(db.VirtualMachines);
+    }
+
+    [Fact]
+    public async Task RebuildVmAsync_EnforcesSharePermissions()
+    {
+        await using var db = TestDbFactory.Create();
+        var (_, node, plan, template, owner) = await SeedBaseTopologyAsync(db, addFreeIp: true);
+        var viewer = new ApplicationUser { Id = "viewer-1", UserName = "viewer@test.local", Email = "viewer@test.local", FullName = "Viewer" };
+        var coAdmin = new ApplicationUser { Id = "coadmin-1", UserName = "coadmin@test.local", Email = "coadmin@test.local", FullName = "CoAdmin" };
+        db.Users.AddRange(viewer, coAdmin);
+
+        var vm = new VirtualMachine
+        {
+            UserId = owner.Id,
+            ProxmoxNodeId = node.Id,
+            VmPlanId = plan.Id,
+            OsTemplateId = template.Id,
+            Hostname = "shared-vm",
+            Status = VmStatus.Running
+        };
+        db.VirtualMachines.Add(vm);
+        db.VirtualMachineShares.AddRange(
+            new VirtualMachineShare { VirtualMachineId = vm.Id, SharedWithUserId = viewer.Id, Permission = VmSharePermission.Viewer },
+            new VirtualMachineShare { VirtualMachineId = vm.Id, SharedWithUserId = coAdmin.Id, Permission = VmSharePermission.CoAdmin }
+        );
+        await db.SaveChangesAsync();
+
+        var service = CreateVmService(db);
+        var req = new VmRebuildRequest { OsTemplateId = template.Id, RootUsername = "sysadmin", RootPassword = "NewPassword1!" };
+
+        var viewerRes = await service.RebuildVmAsync(viewer.Id, vm.Id, req);
+        var coAdminRes = await service.RebuildVmAsync(coAdmin.Id, vm.Id, req);
+
+        Assert.False(viewerRes.Success);
+        Assert.True(coAdminRes.Success);
+        Assert.Equal(VmStatus.Rebuilding, vm.Status);
+        Assert.Equal("sysadmin", vm.RootUsername);
+    }
+
+    private static VmService CreateVmService(EazyHost.Infrastructure.Data.EazyHostDbContext db) =>
+        new(
+            db,
+            new WalletService(db),
+            new IpamService(db),
+            new MockProxmoxService(NullLogger<MockProxmoxService>.Instance),
+            new StubHyperVService());
+
+    private static async Task<(ProxmoxCluster Cluster, ProxmoxNode Node, VmPlan Plan, OsTemplate Template, ApplicationUser User)>
+        SeedBaseTopologyAsync(EazyHost.Infrastructure.Data.EazyHostDbContext db, bool addFreeIp)
+    {
+        var user = new ApplicationUser { Id = "owner-1", UserName = "owner@test.local", Email = "owner@test.local", FullName = "Owner" };
+        var cluster = new ProxmoxCluster { Name = "Primary", Slug = "primary", HypervisorType = HypervisorType.Proxmox, IsActive = true };
+        var node = new ProxmoxNode { Name = "pve-01", Host = "10.0.0.10", NodeName = "pve01", ProxmoxClusterId = cluster.Id, HypervisorType = HypervisorType.Proxmox, IsActive = true };
+        var plan = new VmPlan { Name = "Small", Slug = "small", CpuCores = 2, MemoryMb = 2048, DiskGb = 40, IsActive = true };
+        var template = new OsTemplate { Name = "Ubuntu 24.04", Slug = "ubuntu-2404", ProxmoxClusterId = cluster.Id, ProxmoxTemplateVmId = 9000, DefaultUsername = "ubuntu", IsActive = true };
+
+        db.Users.Add(user);
+        db.ProxmoxClusters.Add(cluster);
+        db.ProxmoxNodes.Add(node);
+        db.VmPlans.Add(plan);
+        db.OsTemplates.Add(template);
+
+        if (addFreeIp)
+            db.IpAddresses.Add(new IpAddress { Address = "10.0.0.50", Gateway = "10.0.0.1", ProxmoxNodeId = node.Id, ProxmoxClusterId = cluster.Id });
+
+        await db.SaveChangesAsync();
+        return (cluster, node, plan, template, user);
+    }
+
+    private sealed class StubHyperVService : IHyperVService
+    {
+        public Task<ProxmoxNodeStatus> TestConnectionAsync(ProxmoxNode node, CancellationToken ct = default) => Task.FromResult(new ProxmoxNodeStatus { IsOnline = true });
+        public Task<HyperVProvisionResponse> ProvisionVmAsync(ProxmoxNode node, HyperVProvisionRequest request, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task PowerActionAsync(ProxmoxNode node, string externalVmId, VmPowerAction action, CancellationToken ct = default) => Task.CompletedTask;
+        public Task DeleteVmAsync(ProxmoxNode node, string externalVmId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<ProxmoxVmStats> GetVmStatsAsync(ProxmoxNode node, string externalVmId, CancellationToken ct = default) => Task.FromResult(new ProxmoxVmStats());
+        public Task<List<ProxmoxClusterVmInfo>> ListClusterVmsAsync(ProxmoxNode node, CancellationToken ct = default) => Task.FromResult(new List<ProxmoxClusterVmInfo>());
+        public Task<HyperVVmInspection> InspectVmAsync(ProxmoxNode node, string externalVmId, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<HyperVExportSessionResponse> CreateExportSessionAsync(ProxmoxNode node, string externalVmId, HyperVExportSessionRequest request, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task CloseExportSessionAsync(ProxmoxNode node, string sessionId, CancellationToken ct = default) => Task.CompletedTask;
+        public string BuildExportDiskUrl(ProxmoxNode node, string token) => $"http://localhost/{token}";
+    }
+}

@@ -17,17 +17,17 @@
         ? "text-blue-600"
         : "text-slate-400 group-hover:text-slate-600";
 
-    var clustersActive = IsActive("Admin", "Clusters", "ClusterDetails");
-    var nodesActive = IsActive("Admin", "Nodes", "NodeDetails", "NodeDetailsLegacy");
+    var clustersActive = IsActive("Clusters");
+    var nodesActive = IsActive("Nodes");
     var storageActive = IsActive("Storage");
     var migrationsActive = IsActive("Migrations");
-    var ipActive = IsActive("Admin", "IpPool", "IpGroupDetails", "IpPoolAll");
-    var plansActive = IsActive("Admin", "Plans");
-    var templatesActive = IsActive("Admin", "Templates");
+    var ipActive = IsActive("Ipam");
+    var plansActive = IsActive("Plans");
+    var templatesActive = IsActive("Templates");
     var provisioningScriptsActive = IsActive("ProvisioningScripts");
     var dockerCatalogAdminActive = IsActive("DockerCatalogAdmin", "Index");
     var dockerRegistriesActive = IsActive("DockerCatalogAdmin", "Registries");
-    var usersActive = IsActive("Admin", "Users") || IsActive("Users", "Details");
+    var usersActive = IsActive("AdminUsers") || IsActive("Users", "Details");
     var oauthActive = IsActive("OAuthServers");
     var logsActive = IsActive("Logs");
 }

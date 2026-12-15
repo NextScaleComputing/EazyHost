@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using EazyHost.Core.Entities;
 using EazyHost.Core.Enums;
 using EazyHost.Core.Interfaces;
@@ -50,6 +51,20 @@ public class VmService : IVmService
         return effective.HasValue ? (vm, false, effective) : (null, false, null);
     }
 
+    private static readonly Regex UsernameRegex = new(@"^[a-zA-Z_][a-zA-Z0-9._-]{0,31}$", RegexOptions.Compiled);
+
+    private static (string? Username, string? Error) ResolveUsername(string? requested, string templateDefault)
+    {
+        var candidate = string.IsNullOrWhiteSpace(requested)
+            ? (string.IsNullOrWhiteSpace(templateDefault) ? "root" : templateDefault.Trim())
+            : requested.Trim();
+
+        if (!UsernameRegex.IsMatch(candidate))
+            return (null, "Username must be 1–32 characters, start with a letter or underscore, and contain only letters, numbers, dots, hyphens, or underscores.");
+
+        return (candidate, null);
+    }
+
     public async Task<ServiceResult<VirtualMachine>> DeployVmAsync(string userId, VmDeployRequest request, CancellationToken ct = default)
     {
         var plan = await _db.VmPlans.FirstOrDefaultAsync(p => p.Id == request.VmPlanId && p.IsActive, ct);
@@ -90,6 +105,10 @@ public class VmService : IVmService
         if (!hasFreeIp)
             return ServiceResult<VirtualMachine>.Fail("No available IP addresses left in the selected IP group / IPAM pool.");
 
+        var (resolvedUsername, usernameError) = ResolveUsername(request.RootUsername, template.DefaultUsername);
+        if (usernameError != null)
+            return ServiceResult<VirtualMachine>.Fail(usernameError);
+
         var vm = new VirtualMachine
         {
             UserId = userId,
@@ -99,7 +118,7 @@ public class VmService : IVmService
             OsTemplateId = template.Id,
             Hostname = request.Hostname.Trim().ToLowerInvariant(),
             Status = VmStatus.Pending,
-            RootUsername = template.DefaultUsername,
+            RootUsername = resolvedUsername!,
             SshPublicKey = request.SshPublicKey?.Trim(),
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
@@ -119,9 +138,7 @@ public class VmService : IVmService
         var payload = new ProvisioningPayload
         {
             RootPassword = request.RootPassword,
-            SshPublicKey = request.SshPublicKey,
-            PostInstallScripts = request.Scripts?.Count > 0 ? request.Scripts : null,
-            TriggeredByUserId = userId
+            SshPublicKey = request.SshPublicKey
         };
 
         _db.ProvisioningJobs.Add(new ProvisioningJob
@@ -153,9 +170,13 @@ public class VmService : IVmService
             t.ProxmoxClusterId == vm.ProxmoxNode.ProxmoxClusterId, ct);
         if (template == null) return ServiceResult.Fail("Selected OS template is not available in this cluster.");
 
+        var (resolvedUsername, usernameError) = ResolveUsername(request.RootUsername, template.DefaultUsername);
+        if (usernameError != null)
+            return ServiceResult.Fail(usernameError);
+
         vm.Status = VmStatus.Rebuilding;
         vm.OsTemplateId = template.Id;
-        vm.RootUsername = template.DefaultUsername;
+        vm.RootUsername = resolvedUsername!;
         vm.SshPublicKey = request.SshPublicKey?.Trim();
         vm.UpdatedAt = DateTime.UtcNow;
 

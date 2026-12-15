@@ -264,26 +264,69 @@
     <!-- 3. OS Reinstall / Rebuild -->
     @if (canRebuild && Model.Templates.Any())
     {
+        var rebuildTemplateUsersJson = System.Text.Json.JsonSerializer.Serialize(
+            Model.Templates.ToDictionary(t => t.Id.ToString(), t => t.DefaultUsername)
+        );
+        var currentUsernameJson = System.Text.Json.JsonSerializer.Serialize(vm.RootUsername ?? "");
         <section id="rebuild" class="bg-white rounded-xl border border-amber-200 p-5 space-y-4 scroll-mt-20">
             <div class="pb-3 border-b border-amber-100">
                 <h2 class="text-base font-semibold text-amber-800">OS reinstall / rebuild</h2>
                 <p class="text-sm text-slate-600 mt-1">Re-image from an OS template while retaining the static IPv4 address. All existing disk data will be erased.</p>
             </div>
 
-            <form asp-action="Rebuild" method="post" class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm"
+            <form asp-action="Rebuild" method="post" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm"
+                  x-data="{
+                      templateUsers: @rebuildTemplateUsersJson,
+                      selectedTemplate: '@vm.OsTemplateId',
+                      username: @currentUsernameJson,
+                      usernameCustomized: false,
+                      showPassword: false,
+                      onTemplateChange() {
+                          const defUser = this.templateUsers[this.selectedTemplate] || '';
+                          if (!this.usernameCustomized || !this.username.trim()) {
+                              this.username = defUser;
+                              this.usernameCustomized = false;
+                          }
+                      },
+                      onUsernameInput() {
+                          const defUser = this.templateUsers[this.selectedTemplate] || '';
+                          this.usernameCustomized = this.username.trim().length > 0 && this.username.trim() !== defUser;
+                      }
+                  }"
                   onsubmit="return confirm('Rebuild @vm.Hostname? All data on its disk will be erased.');">
                 <input type="hidden" name="id" value="@vm.Id" />
                 <input type="hidden" name="returnUrl" value="@settingsUrl#rebuild" />
-                <select name="osTemplateId"
+                <select name="osTemplateId" x-model="selectedTemplate" @@change="onTemplateChange()"
                         class="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
                     @foreach (var t in Model.Templates)
                     {
                         <option value="@t.Id" selected="@(t.Id == vm.OsTemplateId)">@t.Name</option>
                     }
                 </select>
-                <input name="rootPassword" type="password" required minlength="8"
-                       class="rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
-                       placeholder="New root password (min 8 chars)" />
+                <input name="rootUsername" type="text" maxlength="32"
+                       pattern="^[a-zA-Z_][a-zA-Z0-9._-]{0,31}$"
+                       title="1-32 characters, starting with a letter or underscore (letters, numbers, ., _, -)"
+                       x-model="username" @@input="onUsernameInput()"
+                       :placeholder="templateUsers[selectedTemplate] || 'ubuntu'"
+                       class="rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                <div class="relative">
+                    <input name="rootPassword" :type="showPassword ? 'text' : 'password'" required minlength="8"
+                           class="w-full rounded-xl border border-slate-300 pl-3.5 pr-10 py-2.5 text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
+                           placeholder="New password (min 8 chars)" />
+                    <button type="button" @@click="showPassword = !showPassword"
+                            :aria-label="showPassword ? 'Hide password' : 'Show password'"
+                            class="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer">
+                        <svg x-show="!showPassword" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                            <circle cx="12" cy="12" r="3" />
+                        </svg>
+                        <svg x-show="showPassword" x-cloak class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                            <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                            <line x1="1" y1="1" x2="23" y2="23" />
+                        </svg>
+                    </button>
+                </div>
                 <button type="submit"
                         class="py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold transition-colors duration-150 cursor-pointer">
                     Rebuild OS

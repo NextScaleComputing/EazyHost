@@ -106,14 +106,15 @@ public class VmDeployRequest
     public Guid VmPlanId { get; set; }
     public Guid OsTemplateId { get; set; }
     public string Hostname { get; set; } = string.Empty;
+    public string? RootUsername { get; set; }
     public string RootPassword { get; set; } = string.Empty;
     public string? SshPublicKey { get; set; }
-    public List<VmDeployScriptSelection> Scripts { get; set; } = new();
 }
 
 public class VmRebuildRequest
 {
     public Guid OsTemplateId { get; set; }
+    public string? RootUsername { get; set; }
     public string RootPassword { get; set; } = string.Empty;
     public string? SshPublicKey { get; set; }
 }
@@ -130,7 +131,6 @@ public class ProvisioningPayload
     public string? RootPassword { get; set; }
     public string? SshPublicKey { get; set; }
     public Guid? NewOsTemplateId { get; set; }
-    public List<VmDeployScriptSelection>? PostInstallScripts { get; set; }
     public string? TriggeredByUserId { get; set; }
     public Guid? TargetNodeId { get; set; }
     public string? TargetStorage { get; set; }

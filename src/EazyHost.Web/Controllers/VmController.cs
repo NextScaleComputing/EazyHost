@@ -202,20 +202,22 @@ public class VmController : Controller
             .OrderBy(g => g.Name)
             .ToListAsync();
 
+        var initialTemplate = templates.FirstOrDefault(t => t.ProxmoxClusterId == selectedClusterId) ?? templates.FirstOrDefault();
+
         var model = new VmDeployViewModel
         {
             ClusterId = selectedClusterId,
             ProjectId = projectId.HasValue && writableProjects.Any(p => p.Id == projectId.Value) ? projectId : null,
             VmPlanId = planId ?? plans.FirstOrDefault(p => p.IsPopular)?.Id ?? plans.FirstOrDefault()?.Id ?? Guid.Empty,
-            OsTemplateId = templates.FirstOrDefault(t => t.ProxmoxClusterId == selectedClusterId)?.Id ?? templates.FirstOrDefault()?.Id ?? Guid.Empty,
+            OsTemplateId = initialTemplate?.Id ?? Guid.Empty,
             Hostname = $"vm-{Random.Shared.Next(1000, 9999)}.eazyhost.local",
+            RootUsername = initialTemplate?.DefaultUsername ?? "ubuntu",
             UserBalance = await _wallet.GetBalanceAsync(UserId),
             Clusters = clusters,
             Projects = writableProjects,
             IpGroups = ipGroups,
             Plans = plans,
-            Templates = templates,
-            ProvisioningScripts = await _vmScripts.GetScriptsAsync(activeOnly: true)
+            Templates = templates
         };
 
         ViewData["Breadcrumbs"] = new List<BreadcrumbItem>
@@ -252,7 +254,6 @@ public class VmController : Controller
             validatedProjectId = model.ProjectId;
         }
 
-        var selectedScripts = ParseSelectedScripts(model.SelectedScriptsJson);
         var result = await _vmService.DeployVmAsync(UserId, new VmDeployRequest
         {
             ClusterId = model.ClusterId,
@@ -262,9 +263,9 @@ public class VmController : Controller
             VmPlanId = model.VmPlanId,
             OsTemplateId = model.OsTemplateId,
             Hostname = model.Hostname,
+            RootUsername = model.RootUsername,
             RootPassword = model.RootPassword,
-            SshPublicKey = model.SshPublicKey,
-            Scripts = selectedScripts
+            SshPublicKey = model.SshPublicKey
         });
 
         if (!result.Success)
@@ -294,24 +295,7 @@ public class VmController : Controller
             .Where(g => g.IsActive)
             .OrderBy(g => g.Name)
             .ToListAsync();
-        model.ProvisioningScripts = await _vmScripts.GetScriptsAsync(activeOnly: true);
         model.UserBalance = await _wallet.GetBalanceAsync(UserId);
-    }
-
-    private static List<VmDeployScriptSelection> ParseSelectedScripts(string? json)
-    {
-        if (string.IsNullOrWhiteSpace(json)) return new();
-        try
-        {
-            return JsonSerializer.Deserialize<List<VmDeployScriptSelection>>(json, new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true
-            }) ?? new();
-        }
-        catch
-        {
-            return new();
-        }
     }
 
     private Task<List<EazyHost.Core.Entities.Project>> GetWritableProjectsAsync() =>
@@ -1057,11 +1041,12 @@ public class VmController : Controller
     [HttpPost("/Vms/Rebuild")]
     [HttpPost("/Vm/Rebuild")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Rebuild(Guid id, Guid osTemplateId, string rootPassword, string? sshPublicKey, string? returnUrl = null)
+    public async Task<IActionResult> Rebuild(Guid id, Guid osTemplateId, string? rootUsername, string rootPassword, string? sshPublicKey, string? returnUrl = null)
     {
         var res = await _vmService.RebuildVmAsync(UserId, id, new VmRebuildRequest
         {
             OsTemplateId = osTemplateId,
+            RootUsername = rootUsername,
             RootPassword = rootPassword,
             SshPublicKey = sshPublicKey
         }, IsAdmin);

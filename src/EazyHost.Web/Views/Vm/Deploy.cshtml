@@ -1,6 +1,5 @@
 @model EazyHost.Web.Models.VmDeployViewModel
 @using EazyHost.Core.Enums
-@using EazyHost.Infrastructure.Services
 @{
     ViewData["Title"] = "Deploy Virtual Machine";
     var nodesJson = System.Text.Json.JsonSerializer.Serialize(
@@ -18,26 +17,7 @@
             refLabel = !string.IsNullOrWhiteSpace(t.TemplatePath) ? t.TemplatePath : $"VMID {t.ProxmoxTemplateVmId}"
         })
     );
-    var scriptsJson = System.Text.Json.JsonSerializer.Serialize(
-        Model.ProvisioningScripts.Select(s => new
-        {
-            id = s.Id,
-            name = s.Name,
-            slug = s.Slug,
-            category = s.Category,
-            desc = s.Description,
-            postAction = s.PostActionType.ToString(),
-            distros = s.Variants.Select(v => v.DistroKey).OrderBy(k => k == "default" ? 1 : 0).ThenBy(k => k).ToList(),
-            variables = VmScriptService.ParseVariables(s.VariablesJson).Select(v => new
-            {
-                key = v.Key,
-                label = v.Label,
-                desc = v.Description ?? "",
-                defaultValue = v.DefaultValue,
-                isSecret = v.IsSecret
-            }).ToList()
-        })
-    );
+    var initialUsernameJson = System.Text.Json.JsonSerializer.Serialize(Model.RootUsername ?? "");
 }
 
 <div class="w-full px-5 sm:px-7 py-6 space-y-6"
@@ -47,43 +27,51 @@
          selectedTemplate: '@Model.OsTemplateId',
          allNodes: @nodesJson,
          allTemplates: @templatesJson,
-         allScripts: @scriptsJson,
-         selectedScripts: {},
-         scriptVars: {},
-         expandedScriptVars: {},
+         username: @initialUsernameJson,
+         usernameCustomized: false,
+         showPassword: false,
          get clusterNodes() { return this.allNodes.filter(n => n.clusterId == this.selectedCluster); },
          get clusterTemplates() { return this.allTemplates.filter(t => t.clusterId == this.selectedCluster); },
-         get isWindowsTemplate() {
-             const t = this.allTemplates.find(x => x.id == this.selectedTemplate);
-             return t ? t.osKey === 'windows' : false;
-         },
-         toggleScript(s) {
-             if (this.selectedScripts[s.id]) {
-                 delete this.selectedScripts[s.id];
-             } else {
-                 this.selectedScripts[s.id] = true;
-                 if (!this.scriptVars[s.id]) {
-                     const map = {};
-                     (s.variables || []).forEach(v => { map[v.key] = v.defaultValue || ''; });
-                     this.scriptVars[s.id] = map;
-                 }
+         get selectedTemplateObj() { return this.allTemplates.find(x => x.id == this.selectedTemplate) || null; },
+         selectTemplate(id) {
+             this.selectedTemplate = id;
+             const t = this.allTemplates.find(x => x.id == id);
+             if (t && (!this.usernameCustomized || !this.username.trim())) {
+                 this.username = t.user || '';
+                 this.usernameCustomized = false;
              }
          },
-         selectedScriptsPayload() {
-             if (this.isWindowsTemplate) return '[]';
-             const out = [];
-             for (const s of this.allScripts) {
-                 if (this.selectedScripts[s.id]) {
-                     out.push({ scriptId: s.id, variables: this.scriptVars[s.id] || {} });
-                 }
+         onUsernameInput() {
+             const defUser = this.selectedTemplateObj?.user || '';
+             this.usernameCustomized = this.username.trim().length > 0 && this.username.trim() !== defUser;
+         },
+         generatePassword() {
+             const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+             const lower = 'abcdefghijkmnopqrstuvwxyz';
+             const digits = '23456789';
+             const symbols = '!@@#$%^&*-_';
+             const all = upper + lower + digits + symbols;
+             const buf = new Uint32Array(16);
+             crypto.getRandomValues(buf);
+             const chars = [
+                 upper[buf[0] % upper.length],
+                 lower[buf[1] % lower.length],
+                 digits[buf[2] % digits.length],
+                 symbols[buf[3] % symbols.length]
+             ];
+             for (let i = 4; i < 16; i++) chars.push(all[buf[i] % all.length]);
+             for (let i = chars.length - 1; i > 0; i--) {
+                 const j = buf[i] % (i + 1);
+                 [chars[i], chars[j]] = [chars[j], chars[i]];
              }
-             return JSON.stringify(out);
+             this.$refs.passwordInput.value = chars.join('');
+             this.showPassword = true;
          },
          selectCluster(id) {
              this.selectedCluster = id;
              this.selectedNode = '';
              const first = this.clusterTemplates[0];
-             this.selectedTemplate = first ? first.id : '';
+             this.selectTemplate(first ? first.id : '');
          },
          osBadgeClass(key) {
              if (key === 'ubuntu') return 'bg-orange-50 text-orange-600 border-orange-200';
@@ -243,7 +231,7 @@
 
             <div x-show="clusterTemplates.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <template x-for="os in clusterTemplates" :key="os.id">
-                    <label class="cursor-pointer block" @@click="selectedTemplate = os.id">
+                    <label class="cursor-pointer block" @@click="selectTemplate(os.id)">
                         <input type="radio" name="OsTemplateId" :value="os.id" :checked="selectedTemplate == os.id" class="peer sr-only" />
                         <div class="rounded-xl border border-slate-200 bg-white hover:border-slate-300 peer-checked:border-blue-600 peer-checked:bg-blue-50/50 peer-checked:ring-1 peer-checked:ring-blue-600 p-4 transition-colors duration-150 h-full flex flex-col justify-between">
                             <div class="flex items-start gap-3">
@@ -272,7 +260,7 @@
                 <h2 class="text-base font-semibold text-slate-900">Hostname &amp; credentials</h2>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                     <label asp-for="Hostname" class="block text-sm font-semibold text-slate-700 mb-1.5">Hostname</label>
                     <input asp-for="Hostname"
@@ -280,10 +268,46 @@
                     <span asp-validation-for="Hostname" class="block mt-1 text-sm text-rose-600"></span>
                 </div>
                 <div>
-                    <label asp-for="RootPassword" class="block text-sm font-semibold text-slate-700 mb-1.5">Root / admin password</label>
-                    <input asp-for="RootPassword" type="password"
-                           class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
-                           placeholder="Minimum 8 characters" />
+                    <label asp-for="RootUsername" class="block text-sm font-semibold text-slate-700 mb-1.5">
+                        Username <span class="text-slate-400 font-normal">(defaults to template user)</span>
+                    </label>
+                    <input asp-for="RootUsername"
+                           x-model="username"
+                           @@input="onUsernameInput()"
+                           :placeholder="selectedTemplateObj?.user || 'ubuntu'"
+                           autocomplete="username"
+                           class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    <span asp-validation-for="RootUsername" class="block mt-1 text-sm text-rose-600"></span>
+                </div>
+                <div>
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                        <label asp-for="RootPassword" class="block text-sm font-semibold text-slate-700">Password</label>
+                        <button type="button" @@click="generatePassword()"
+                                class="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer">
+                            Generate
+                        </button>
+                    </div>
+                    <div class="relative">
+                        <input asp-for="RootPassword"
+                               x-ref="passwordInput"
+                               :type="showPassword ? 'text' : 'password'"
+                               autocomplete="new-password"
+                               class="w-full rounded-xl border border-slate-300 bg-white pl-3.5 pr-10 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
+                               placeholder="Minimum 8 characters" />
+                        <button type="button" @@click="showPassword = !showPassword"
+                                :aria-label="showPassword ? 'Hide password' : 'Show password'"
+                                class="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer">
+                            <svg x-show="!showPassword" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                                <circle cx="12" cy="12" r="3" />
+                            </svg>
+                            <svg x-show="showPassword" x-cloak class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                                <line x1="1" y1="1" x2="23" y2="23" />
+                            </svg>
+                        </button>
+                    </div>
                     <span asp-validation-for="RootPassword" class="block mt-1 text-sm text-rose-600"></span>
                 </div>
             </div>
@@ -295,61 +319,6 @@
                 <textarea asp-for="SshPublicKey" rows="2"
                           class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
                           placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA..."></textarea>
-            </div>
-        </section>
-
-        <!-- Step 5: Post-Install Linux Scripts (Optional, Linux Templates Only) -->
-        <input type="hidden" name="SelectedScriptsJson" :value="selectedScriptsPayload()" />
-        <section x-show="!isWindowsTemplate && allScripts.length > 0" x-cloak class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
-            <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2.5">
-                    <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">5</span>
-                    <h2 class="text-base font-semibold text-slate-900">Post-install Linux scripts <span class="text-slate-400 font-normal text-sm">(optional)</span></h2>
-                </div>
-                <span class="text-xs text-slate-500">Runs automatically over SSH after first boot</span>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <template x-for="s in allScripts" :key="s.id">
-                    <div :class="selectedScripts[s.id] ? 'border-blue-600 bg-blue-50/40 ring-1 ring-blue-600' : 'border-slate-200 bg-white hover:border-slate-300'"
-                         class="rounded-xl border p-4 transition-colors space-y-3">
-                        <label class="flex items-start gap-3 cursor-pointer">
-                            <input type="checkbox" :checked="!!selectedScripts[s.id]" @@change="toggleScript(s)"
-                                   class="mt-1 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
-                            <div class="min-w-0 flex-1">
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <span class="font-semibold text-sm text-slate-900" x-text="s.name"></span>
-                                    <span x-show="s.postAction === 'RegisterDockerHost'"
-                                          class="px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-100 text-blue-700">Auto-registers Docker Host</span>
-                                </div>
-                                <div class="text-xs text-slate-500 mt-1" x-text="s.desc"></div>
-                                <div class="flex flex-wrap items-center gap-1 mt-2">
-                                    <template x-for="d in s.distros" :key="d">
-                                        <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[11px]" x-text="d"></span>
-                                    </template>
-                                </div>
-                            </div>
-                        </label>
-
-                        <div x-show="selectedScripts[s.id] && s.variables && s.variables.length > 0" class="pt-2 border-t border-slate-200/80">
-                            <button type="button" @@click="expandedScriptVars[s.id] = !expandedScriptVars[s.id]"
-                                    class="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer">
-                                <span x-text="expandedScriptVars[s.id] ? 'Hide custom variables' : 'Customize variables (' + s.variables.length + ')'"></span>
-                            </button>
-                            <div x-show="expandedScriptVars[s.id]" class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                <template x-for="v in s.variables" :key="v.key">
-                                    <div>
-                                        <label class="block text-xs font-semibold text-slate-700 mb-1" x-text="v.label"></label>
-                                        <input :type="v.isSecret ? 'password' : 'text'"
-                                               x-model="scriptVars[s.id][v.key]"
-                                               :placeholder="v.defaultValue || v.desc"
-                                               class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-blue-600 outline-none" />
-                                    </div>
-                                </template>
-                            </div>
-                        </div>
-                    </div>
-                </template>
             </div>
         </section>
 

@@ -1,4 +1,5 @@
 using EazyHost.Core.Models;
+using EazyHost.Core.Security;
 using EazyHost.HyperVAgent.Services;
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -27,6 +28,11 @@ app.Use(async (ctx, next) =>
     {
         await next();
     }
+    catch (ArgumentException ex)
+    {
+        ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+        await ctx.Response.WriteAsync(ex.Message);
+    }
     catch (Exception ex)
     {
         ctx.Response.StatusCode = StatusCodes.Status500InternalServerError;
@@ -37,7 +43,7 @@ app.Use(async (ctx, next) =>
 // API Key authentication middleware
 app.Use(async (ctx, next) =>
 {
-    if (string.IsNullOrWhiteSpace(configuredApiKey) || configuredApiKey.StartsWith("CHANGE-ME"))
+    if (!ApiKeyValidator.IsConfigured(configuredApiKey))
     {
         ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         await ctx.Response.WriteAsync("HyperVAgent ApiKey is not configured.");
@@ -45,7 +51,7 @@ app.Use(async (ctx, next) =>
     }
 
     if (!ctx.Request.Headers.TryGetValue("X-Api-Key", out var provided) ||
-        !string.Equals(provided.ToString(), configuredApiKey, StringComparison.Ordinal))
+        !ApiKeyValidator.IsValid(provided.ToString(), configuredApiKey))
     {
         ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
         await ctx.Response.WriteAsync("Invalid or missing X-Api-Key.");

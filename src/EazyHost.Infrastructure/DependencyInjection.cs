@@ -81,4 +81,24 @@ public static class DependencyInjection
 
         return services;
     }
+
+    public static IdentityBuilder AddEazyHostWebIdentity(this IServiceCollection services) =>
+        services.AddIdentity<ApplicationUser, IdentityRole>(ConfigureIdentityOptions)
+            .AddEntityFrameworkStores<EazyHostDbContext>()
+            .AddDefaultTokenProviders();
+
+    public static IdentityBuilder AddEazyHostApiIdentity(this IServiceCollection services) =>
+        services.AddIdentityCore<ApplicationUser>(ConfigureIdentityOptions)
+            .AddRoles<IdentityRole>()
+            .AddEntityFrameworkStores<EazyHostDbContext>()
+            .AddDefaultTokenProviders();
+
+    private static void ConfigureIdentityOptions(IdentityOptions options)
+    {
+        options.Password.RequireDigit = true;
+        options.Password.RequiredLength = 8;
+        options.Password.RequireNonAlphanumeric = false;
+        options.Password.RequireUppercase = true;
+        options.User.RequireUniqueEmail = true;
+    }
 }

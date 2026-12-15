@@ -1,4 +1,5 @@
 using EazyHost.Core.Models;
+using EazyHost.Core.Security;
 using EazyHost.DockerAgent.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -33,7 +34,7 @@ app.Use(async (ctx, next) =>
         return;
     }
 
-    if (string.IsNullOrWhiteSpace(configuredApiKey) || configuredApiKey.StartsWith("CHANGE-ME", StringComparison.OrdinalIgnoreCase))
+    if (!ApiKeyValidator.IsConfigured(configuredApiKey))
     {
         ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         await ctx.Response.WriteAsync("DockerAgent ApiKey is not configured.");
@@ -41,7 +42,7 @@ app.Use(async (ctx, next) =>
     }
 
     if (!ctx.Request.Headers.TryGetValue("X-Api-Key", out var provided) ||
-        !string.Equals(provided.ToString(), configuredApiKey, StringComparison.Ordinal))
+        !ApiKeyValidator.IsValid(provided.ToString(), configuredApiKey))
     {
         ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
         await ctx.Response.WriteAsync("Invalid or missing X-Api-Key.");

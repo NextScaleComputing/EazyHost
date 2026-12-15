@@ -4,8 +4,12 @@
     var isAdmin = User.IsInRole("Admin");
 
     var isSettingsRoute = isAdmin && (
-        (currentController.Equals("Admin", StringComparison.OrdinalIgnoreCase)
-            && !currentAction.Equals("Index", StringComparison.OrdinalIgnoreCase))
+        currentController.Equals("Clusters", StringComparison.OrdinalIgnoreCase)
+        || currentController.Equals("Nodes", StringComparison.OrdinalIgnoreCase)
+        || currentController.Equals("Ipam", StringComparison.OrdinalIgnoreCase)
+        || currentController.Equals("Plans", StringComparison.OrdinalIgnoreCase)
+        || currentController.Equals("Templates", StringComparison.OrdinalIgnoreCase)
+        || currentController.Equals("AdminUsers", StringComparison.OrdinalIgnoreCase)
         || currentController.Equals("Storage", StringComparison.OrdinalIgnoreCase)
         || currentController.Equals("Migrations", StringComparison.OrdinalIgnoreCase)
         || currentController.Equals("ProvisioningScripts", StringComparison.OrdinalIgnoreCase)
