@@ -22,6 +22,193 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
             MySqlModelBuilderExtensions.AutoIncrementColumns(modelBuilder);
 
+            modelBuilder.Entity("EazyHost.Core.Entities.AlertChannel", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<int>("ChannelType")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("EncryptedSigningSecret")
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)");
+
+                    b.Property<string>("EncryptedWebhookUrl")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<DateTime?>("LastDeliveredAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<int>("MinSeverity")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<bool>("NotifyOnResolved")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("AlertChannels", (string)null);
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.AlertIncident", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime?>("AcknowledgedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("AcknowledgedBy")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<Guid?>("AlertRuleId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<double?>("CurrentValue")
+                        .HasColumnType("double");
+
+                    b.Property<string>("DeduplicationKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<DateTime>("LastSeenAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)");
+
+                    b.Property<bool>("OpenNotificationSent")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<DateTime>("OpenedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("ResolvedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("ResolvedBy")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<bool>("ResolvedNotificationSent")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<int>("RuleType")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Severity")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("TargetName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("varchar(160)");
+
+                    b.Property<int>("TargetType")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TargetUserId")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<double?>("ThresholdValue")
+                        .HasColumnType("double");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AlertRuleId");
+
+                    b.HasIndex("TargetUserId");
+
+                    b.HasIndex("DeduplicationKey", "Status");
+
+                    b.HasIndex("Status", "OpenedAtUtc");
+
+                    b.HasIndex("TargetType", "TargetId");
+
+                    b.ToTable("AlertIncidents", (string)null);
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.AlertRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<int>("ConsecutiveFailuresRequired")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<double>("HysteresisPercent")
+                        .HasColumnType("double");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<int>("RuleType")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Severity")
+                        .HasColumnType("int");
+
+                    b.Property<double?>("ThresholdPercent")
+                        .HasColumnType("double");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RuleType");
+
+                    b.ToTable("AlertRules", (string)null);
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.ApplicationUser", b =>
                 {
                     b.Property<string>("Id")
@@ -592,6 +779,58 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.ToTable("IpGroups", (string)null);
                 });
 
+            modelBuilder.Entity("EazyHost.Core.Entities.NodeHealthSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<double>("CpuUsagePercent")
+                        .HasColumnType("double");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<bool>("IsOnline")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<long>("MemoryTotalBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<double>("MemoryUsagePercent")
+                        .HasColumnType("double");
+
+                    b.Property<long>("MemoryUsedBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("ProxmoxNodeId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long>("StorageTotalBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<double>("StorageUsagePercent")
+                        .HasColumnType("double");
+
+                    b.Property<long>("StorageUsedBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("UptimeSeconds")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordedAtUtc");
+
+                    b.HasIndex("ProxmoxNodeId", "RecordedAtUtc");
+
+                    b.ToTable("NodeHealthSnapshots", (string)null);
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.OAuthServer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -749,6 +988,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("char(36)");
 
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<string>("DefaultUsername")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -758,6 +1000,10 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<string>("Edition")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
                     b.Property<string>("IconKey")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -766,10 +1012,33 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");
 
+                    b.Property<decimal>("LicenseMonthlyPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("MinCpuCores")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MinDiskGb")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MinMemoryMb")
+                        .HasColumnType("int");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
+
+                    b.Property<int>("OsFamily")
+                        .HasColumnType("int");
+
+                    b.Property<string>("OsVersion")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<int>("ProvisioningMethod")
+                        .HasColumnType("int");
 
                     b.Property<Guid?>("ProxmoxClusterId")
                         .HasColumnType("char(36)");
@@ -788,6 +1057,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Property<string>("TemplatePath")
                         .HasMaxLength(500)
                         .HasColumnType("varchar(500)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
 
                     b.HasKey("Id");
 
@@ -1006,6 +1278,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("char(36)");
 
+                    b.Property<DateTime?>("AlertsMutedUntilUtc")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<string>("ApiTokenId")
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
@@ -1018,6 +1293,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("varchar(64)");
+
+                    b.Property<int>("ConsecutiveHealthFailures")
+                        .HasColumnType("int");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
@@ -1067,6 +1345,25 @@ namespace EazyHost.Infrastructure.Data.Migrations
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");
+
+                    b.Property<double?>("LastCpuUsagePercent")
+                        .HasColumnType("double");
+
+                    b.Property<DateTime?>("LastHealthCheckUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("LastHealthError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<bool?>("LastKnownOnline")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<double?>("LastMemoryUsagePercent")
+                        .HasColumnType("double");
+
+                    b.Property<double?>("LastStorageUsagePercent")
+                        .HasColumnType("double");
 
                     b.Property<string>("MigrationStagingPath")
                         .HasMaxLength(500)
@@ -1270,6 +1567,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("char(36)");
 
+                    b.Property<DateTime?>("AlertsMutedUntilUtc")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
 
@@ -1288,6 +1588,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Property<string>("LastError")
                         .HasMaxLength(1000)
                         .HasColumnType("varchar(1000)");
+
+                    b.Property<DateTime?>("LastStatusSyncUtc")
+                        .HasColumnType("datetime(6)");
 
                     b.Property<Guid>("OsTemplateId")
                         .HasColumnType("char(36)");
@@ -1922,6 +2225,16 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("EazyHost.Core.Entities.AlertIncident", b =>
+                {
+                    b.HasOne("EazyHost.Core.Entities.AlertRule", "AlertRule")
+                        .WithMany("Incidents")
+                        .HasForeignKey("AlertRuleId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("AlertRule");
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.ClusterStorageLink", b =>
                 {
                     b.HasOne("EazyHost.Core.Entities.ProxmoxCluster", "ProxmoxCluster")
@@ -2072,6 +2385,17 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("ProxmoxCluster");
+                });
+
+            modelBuilder.Entity("EazyHost.Core.Entities.NodeHealthSnapshot", b =>
+                {
+                    b.HasOne("EazyHost.Core.Entities.ProxmoxNode", "ProxmoxNode")
+                        .WithMany("HealthSnapshots")
+                        .HasForeignKey("ProxmoxNodeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ProxmoxNode");
                 });
 
             modelBuilder.Entity("EazyHost.Core.Entities.Order", b =>
@@ -2372,6 +2696,11 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("EazyHost.Core.Entities.AlertRule", b =>
+                {
+                    b.Navigation("Incidents");
+                });
+
             modelBuilder.Entity("EazyHost.Core.Entities.ApplicationUser", b =>
                 {
                     b.Navigation("Orders");
@@ -2426,6 +2755,8 @@ namespace EazyHost.Infrastructure.Data.Migrations
             modelBuilder.Entity("EazyHost.Core.Entities.ProxmoxNode", b =>
                 {
                     b.Navigation("DockerAppInstances");
+
+                    b.Navigation("HealthSnapshots");
 
                     b.Navigation("IpAddresses");
 

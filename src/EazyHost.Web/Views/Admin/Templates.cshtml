@@ -8,7 +8,28 @@
      x-data="{
          drawerOpen: false,
          editOpen: false,
-         editItem: { id: 0, clusterId: 0, name: '', slug: '', proxmoxTemplateVmId: 0, templatePath: '', defaultUsername: '', description: '' },
+         addFamily: '0',
+         addProvMethod: '0',
+         addDefaultUser: 'ubuntu',
+         addMinCpu: 1,
+         addMinMem: 512,
+         addMinDisk: 10,
+         onAddFamilyChange() {
+             if (this.addFamily === '1') {
+                 this.addProvMethod = '1';
+                 this.addDefaultUser = 'Administrator';
+                 this.addMinCpu = 2;
+                 this.addMinMem = 4096;
+                 this.addMinDisk = 50;
+             } else {
+                 this.addProvMethod = '0';
+                 this.addDefaultUser = 'ubuntu';
+                 this.addMinCpu = 1;
+                 this.addMinMem = 512;
+                 this.addMinDisk = 10;
+             }
+         },
+         editItem: { id: 0, clusterId: 0, name: '', slug: '', proxmoxTemplateVmId: 0, templatePath: '', defaultUsername: '', description: '', osFamily: 0, osVersion: '', edition: '', provisioningMethod: 0, minCpuCores: 1, minMemoryMb: 512, minDiskGb: 10, licenseMonthlyPrice: 0 },
          openEdit(el) { this.editItem = JSON.parse(el.dataset.item); this.editOpen = true; }
      }"
      @@keydown.escape.window="drawerOpen = false; editOpen = false">
@@ -48,6 +69,7 @@
                         <th class="px-5 py-3 text-left">Template</th>
                         <th class="px-5 py-3 text-left">Cluster</th>
                         <th class="px-5 py-3 text-left">VMID / VHDX Path</th>
+                        <th class="px-5 py-3 text-left">Min Specs &amp; License</th>
                         <th class="px-5 py-3 text-left">Node Replicas</th>
                         <th class="px-5 py-3 text-left">Default user</th>
                         <th class="px-5 py-3 text-left">Status</th>
@@ -58,17 +80,53 @@
                     @foreach (var t in Model.Templates)
                     {
                         var isHv = t.ProxmoxCluster?.HypervisorType == HypervisorType.HyperV;
-                        var editJson = System.Text.Json.JsonSerializer.Serialize(new { id = t.Id, clusterId = t.ProxmoxClusterId?.ToString() ?? "", name = t.Name, slug = t.Slug, proxmoxTemplateVmId = t.ProxmoxTemplateVmId, templatePath = t.TemplatePath ?? "", defaultUsername = t.DefaultUsername, description = t.Description ?? "" });
-                        var searchText = $"{t.Name} {t.Slug} {t.Description} {t.ProxmoxCluster?.Name} {t.ProxmoxTemplateVmId} {t.TemplatePath} {t.DefaultUsername}".ToLowerInvariant();
+                        var editJson = System.Text.Json.JsonSerializer.Serialize(new
+                        {
+                            id = t.Id,
+                            clusterId = t.ProxmoxClusterId?.ToString() ?? "",
+                            name = t.Name,
+                            slug = t.Slug,
+                            proxmoxTemplateVmId = t.ProxmoxTemplateVmId,
+                            templatePath = t.TemplatePath ?? "",
+                            defaultUsername = t.DefaultUsername,
+                            description = t.Description ?? "",
+                            osFamily = (int)t.OsFamily,
+                            osVersion = t.OsVersion ?? "",
+                            edition = t.Edition ?? "",
+                            provisioningMethod = (int)t.ProvisioningMethod,
+                            minCpuCores = t.MinCpuCores,
+                            minMemoryMb = t.MinMemoryMb,
+                            minDiskGb = t.MinDiskGb,
+                            licenseMonthlyPrice = t.LicenseMonthlyPrice
+                        });
+                        var searchText = $"{t.Name} {t.Slug} {t.Description} {t.OsFamily} {t.OsVersion} {t.Edition} {t.ProxmoxCluster?.Name} {t.ProxmoxTemplateVmId} {t.TemplatePath} {t.DefaultUsername}".ToLowerInvariant();
                         <tr class="template-row hover:bg-slate-50/80 transition-colors duration-150" data-search="@searchText">
                             <td class="px-5 py-3.5">
                                 <div class="flex items-center gap-3">
                                     @UiIconHelper.OsIcon(t.Name, "w-9 h-9")
                                     <div>
-                                        <div class="font-semibold text-slate-900">@t.Name</div>
-                                        @if (!string.IsNullOrWhiteSpace(t.Description))
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <span class="font-semibold text-slate-900">@t.Name</span>
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border @(t.OsFamily == OsFamily.Windows ? "bg-sky-50 text-sky-700 border-sky-200" : "bg-slate-100 text-slate-600 border-slate-200")">
+                                                @t.OsFamily
+                                            </span>
+                                            @if (t.ProvisioningMethod == TemplateProvisioningMethod.CloudbaseInit)
+                                            {
+                                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                                                    Cloudbase-Init
+                                                </span>
+                                            }
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(t.Edition) || !string.IsNullOrWhiteSpace(t.Description))
                                         {
-                                            <div class="text-[13px] text-slate-500">@t.Description</div>
+                                            <div class="text-[13px] text-slate-500">
+                                                @if (!string.IsNullOrWhiteSpace(t.Edition))
+                                                {
+                                                    <span class="font-medium text-slate-600">@t.Edition</span>
+                                                    @if (!string.IsNullOrWhiteSpace(t.Description)) { <text> &middot; </text> }
+                                                }
+                                                @t.Description
+                                            </div>
                                         }
                                     </div>
                                 </div>
@@ -88,6 +146,14 @@
                             </td>
                             <td class="px-5 py-3.5 font-mono text-[13px] font-semibold text-blue-700 max-w-[260px] truncate" title="@(isHv ? t.TemplatePath : t.ProxmoxTemplateVmId.ToString())">
                                 @(isHv ? (t.TemplatePath ?? "—") : t.ProxmoxTemplateVmId.ToString())
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <div class="font-mono text-xs text-slate-700 tabular-nums">
+                                    @(t.MinCpuCores)c / @(t.MinMemoryMb >= 1024 ? $"{t.MinMemoryMb / 1024.0:0.#} GB" : $"{t.MinMemoryMb} MB") / @(t.MinDiskGb) GB
+                                </div>
+                                <div class="text-xs mt-0.5 @(t.LicenseMonthlyPrice > 0 ? "text-blue-700 font-semibold" : "text-slate-400")">
+                                    @(t.LicenseMonthlyPrice > 0 ? $"+${t.LicenseMonthlyPrice:0.00}/mo license" : "No license fee")
+                                </div>
                             </td>
                             <td class="px-5 py-3.5">
                                 @if (!isHv && t.ProxmoxClusterId.HasValue)
@@ -169,7 +235,7 @@
                         </tr>
                     }
                     <tr id="template-empty-filter" class="hidden">
-                        <td colspan="7" class="px-5 py-10 text-center text-sm text-slate-500">No templates match your search.</td>
+                        <td colspan="8" class="px-5 py-10 text-center text-sm text-slate-500">No templates match your search.</td>
                     </tr>
                 </tbody>
             </table>
@@ -200,23 +266,69 @@
                             }
                         </select>
                     </div>
-                    <div>
-                        <label class="block font-semibold text-slate-700 mb-1.5">Template name</label>
-                        <input name="Name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Ubuntu 24.04 LTS" />
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">OS Family</label>
+                            <select name="OsFamily" x-model="addFamily" @@change="onAddFamilyChange()" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                <option value="0">Linux</option>
+                                <option value="1">Windows</option>
+                                <option value="2">Other</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Provisioning</label>
+                            <select name="ProvisioningMethod" x-model="addProvMethod" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                <option value="0">Cloud-Init</option>
+                                <option value="1">Cloudbase-Init</option>
+                                <option value="2">None</option>
+                            </select>
+                        </div>
                     </div>
                     <div>
-                        <label class="block font-semibold text-slate-700 mb-1.5">Slug</label>
-                        <input name="Slug" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="ubuntu-24-04" />
+                        <label class="block font-semibold text-slate-700 mb-1.5">Template name</label>
+                        <input name="Name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Windows Server 2025" />
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Slug</label>
+                            <input name="Slug" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="windows-2025" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">OS Version</label>
+                            <input name="OsVersion" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="2025 / 24.04 LTS" />
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Edition</label>
+                        <input name="Edition" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Standard (Desktop Experience)" />
                     </div>
                     <div class="grid grid-cols-2 gap-3">
                         <div>
                             <label class="block font-semibold text-slate-700 mb-1.5">Proxmox VMID</label>
-                            <input name="ProxmoxTemplateVmId" type="number" value="0" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="9000" />
+                            <input name="ProxmoxTemplateVmId" type="number" value="0" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="9011" />
                         </div>
                         <div>
                             <label class="block font-semibold text-slate-700 mb-1.5">Default user</label>
-                            <input name="DefaultUsername" value="ubuntu" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            <input name="DefaultUsername" x-model="addDefaultUser" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                         </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2.5">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Min vCPU</label>
+                            <input name="MinCpuCores" type="number" min="1" x-model="addMinCpu" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Min RAM (MB)</label>
+                            <input name="MinMemoryMb" type="number" min="128" step="128" x-model="addMinMem" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Min Disk (GB)</label>
+                            <input name="MinDiskGb" type="number" min="1" x-model="addMinDisk" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">License surcharge ($ / month)</label>
+                        <input name="LicenseMonthlyPrice" type="number" min="0" step="0.01" value="0" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                     </div>
                     <div>
                         <label class="block font-semibold text-slate-700 mb-1.5">Golden VHDX Path (Hyper-V)</label>
@@ -260,13 +372,41 @@
                             }
                         </select>
                     </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">OS Family</label>
+                            <select name="osFamily" x-model="editItem.osFamily" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                <option value="0">Linux</option>
+                                <option value="1">Windows</option>
+                                <option value="2">Other</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Provisioning</label>
+                            <select name="provisioningMethod" x-model="editItem.provisioningMethod" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                <option value="0">Cloud-Init</option>
+                                <option value="1">Cloudbase-Init</option>
+                                <option value="2">None</option>
+                            </select>
+                        </div>
+                    </div>
                     <div>
                         <label class="block font-semibold text-slate-700 mb-1.5">Template name</label>
                         <input name="name" :value="editItem.name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                     </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Slug</label>
+                            <input name="slug" :value="editItem.slug" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">OS Version</label>
+                            <input name="osVersion" :value="editItem.osVersion" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
                     <div>
-                        <label class="block font-semibold text-slate-700 mb-1.5">Slug</label>
-                        <input name="slug" :value="editItem.slug" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        <label class="block font-semibold text-slate-700 mb-1.5">Edition</label>
+                        <input name="edition" :value="editItem.edition" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                     </div>
                     <div class="grid grid-cols-2 gap-3">
                         <div>
@@ -277,6 +417,24 @@
                             <label class="block font-semibold text-slate-700 mb-1.5">Default user</label>
                             <input name="defaultUsername" :value="editItem.defaultUsername" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                         </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2.5">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Min vCPU</label>
+                            <input name="minCpuCores" type="number" min="1" :value="editItem.minCpuCores" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Min RAM (MB)</label>
+                            <input name="minMemoryMb" type="number" min="128" step="128" :value="editItem.minMemoryMb" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Min Disk (GB)</label>
+                            <input name="minDiskGb" type="number" min="1" :value="editItem.minDiskGb" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">License surcharge ($ / month)</label>
+                        <input name="licenseMonthlyPrice" type="number" min="0" step="0.01" :value="editItem.licenseMonthlyPrice" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                     </div>
                     <div>
                         <label class="block font-semibold text-slate-700 mb-1.5">Golden VHDX Path (Hyper-V)</label>

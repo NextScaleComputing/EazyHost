@@ -1,4 +1,5 @@
 using EazyHost.Core.Enums;
+using EazyHost.Core.Interfaces;
 using EazyHost.Infrastructure.Data;
 using EazyHost.Web.Models;
 using Microsoft.AspNetCore.Authorization;
@@ -11,10 +12,12 @@ namespace EazyHost.Web.Controllers;
 public class AdminController : Controller
 {
     private readonly EazyHostDbContext _db;
+    private readonly IHealthMonitorService _monitor;
 
-    public AdminController(EazyHostDbContext db)
+    public AdminController(EazyHostDbContext db, IHealthMonitorService monitor)
     {
         _db = db;
+        _monitor = monitor;
     }
 
     [HttpGet("/Dashboard")]
@@ -61,6 +64,16 @@ public class AdminController : Controller
                 .Take(15)
                 .ToListAsync()
         };
+
+        try
+        {
+            model.Monitoring = await _monitor.GetOverviewAsync(HttpContext.RequestAborted);
+        }
+        catch
+        {
+            model.Monitoring = null;
+        }
+
         return View(model);
     }
 }

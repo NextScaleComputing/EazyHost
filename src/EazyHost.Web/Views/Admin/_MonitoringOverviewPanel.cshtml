@@ -1,0 +1,87 @@
+@model EazyHost.Core.Models.MonitoringOverviewDto
+@using System.Globalization
+@using EazyHost.Core.Enums
+@{
+    string BuildSparkline(List<EazyHost.Core.Models.NodeSparklinePointDto> pts)
+    {
+        if (pts == null || pts.Count == 0) return "";
+        if (pts.Count == 1)
+        {
+            var y = 22 - (int)Math.Round(Math.Clamp(pts[0].CpuUsagePercent, 0, 100) * 0.18);
+            return $"0,{y} 72,{y}";
+        }
+        var coords = new List<string>(pts.Count);
+        for (var i = 0; i < pts.Count; i++)
+        {
+            var x = Math.Round(i * 72.0 / (pts.Count - 1), 1).ToString(CultureInfo.InvariantCulture);
+            var y = Math.Round(22 - Math.Clamp(pts[i].CpuUsagePercent, 0, 100) * 0.18, 1).ToString(CultureInfo.InvariantCulture);
+            coords.Add($"{x},{y}");
+        }
+        return string.Join(" ", coords);
+    }
+
+    var activeTotal = Model.OpenIncidents + Model.AcknowledgedIncidents;
+}
+
+<div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+            <svg class="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+            </svg>
+            <h2 class="text-base font-semibold text-slate-900">Node Health &amp; Active Alerts</h2>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-semibold @(Model.OfflineNodes > 0 ? "bg-rose-50 text-rose-700 border border-rose-200" : "bg-emerald-50 text-emerald-700 border border-emerald-200")">
+                @Model.OnlineNodes / @Model.TotalActiveNodes online
+            </span>
+            @if (activeTotal > 0)
+            {
+                <a href="/Alerts" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold hover:bg-rose-100 transition-colors">
+                    @activeTotal active alert@(activeTotal == 1 ? "" : "s")
+                </a>
+            }
+        </div>
+        <div class="flex items-center gap-3 text-sm">
+            <a href="/Alerts" class="font-semibold text-blue-600 hover:text-blue-700 hover:underline">Alert Center</a>
+            <a href="/AlertSettings" class="font-medium text-slate-500 hover:text-slate-800">Configure</a>
+        </div>
+    </div>
+
+    @if (Model.Nodes.Count == 0)
+    {
+        <div class="px-5 py-6 text-sm text-slate-500">No active nodes configured yet.</div>
+    }
+    else
+    {
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 p-4">
+            @foreach (var n in Model.Nodes.Take(8))
+            {
+                var spark = BuildSparkline(n.Sparkline);
+                <div class="rounded-lg border border-slate-200 px-3.5 py-3 flex flex-col gap-2 bg-white">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-2 h-2 rounded-full shrink-0 @(n.IsOnline == true ? "bg-emerald-500" : n.IsOnline == false ? "bg-rose-500" : "bg-slate-300")"></span>
+                            <span class="font-semibold text-slate-900 text-sm truncate">@n.Name</span>
+                        </div>
+                        <span class="text-[11px] font-mono text-slate-500 shrink-0">
+                            @(n.Uptime24hPercent.HasValue ? $"{n.Uptime24hPercent.Value:F0}%" : "—")
+                        </span>
+                    </div>
+
+                    <div class="flex items-center justify-between gap-2 text-xs">
+                        <div class="flex items-center gap-2.5 font-mono text-slate-600">
+                            <span>CPU @(n.CpuUsagePercent.HasValue ? $"{n.CpuUsagePercent.Value:F0}%" : "—")</span>
+                            <span>RAM @(n.MemoryUsagePercent.HasValue ? $"{n.MemoryUsagePercent.Value:F0}%" : "—")</span>
+                            <span>DSK @(n.StorageUsagePercent.HasValue ? $"{n.StorageUsagePercent.Value:F0}%" : "—")</span>
+                        </div>
+                        @if (!string.IsNullOrEmpty(spark))
+                        {
+                            <svg width="72" height="24" viewBox="0 0 72 24" class="shrink-0" aria-hidden="true">
+                                <polyline fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" points="@spark" />
+                            </svg>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>

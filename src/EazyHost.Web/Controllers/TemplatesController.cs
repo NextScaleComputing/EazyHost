@@ -72,8 +72,34 @@ public class TemplatesController : Controller
         if (!template.ProxmoxClusterId.HasValue)
             template.ProxmoxClusterId = await _db.ProxmoxClusters.OrderBy(c => c.Id).Select(c => (Guid?)c.Id).FirstOrDefaultAsync();
 
-        template.Slug = template.Slug.Trim().ToLowerInvariant();
+        var slug = template.Slug.Trim().ToLowerInvariant();
+        if (await _db.OsTemplates.AnyAsync(t => t.ProxmoxClusterId == template.ProxmoxClusterId && t.Slug == slug))
+        {
+            TempData["Error"] = $"A template with slug '{slug}' already exists in this cluster.";
+            return RedirectToAction(nameof(Templates));
+        }
+
+        var now = DateTime.UtcNow;
+        template.Name = template.Name.Trim();
+        template.Slug = slug;
+        template.Description = template.Description?.Trim() ?? string.Empty;
+        template.TemplatePath = string.IsNullOrWhiteSpace(template.TemplatePath) ? null : template.TemplatePath.Trim();
+        template.DefaultUsername = string.IsNullOrWhiteSpace(template.DefaultUsername)
+            ? (template.OsFamily == OsFamily.Windows ? "Administrator" : "ubuntu")
+            : template.DefaultUsername.Trim();
+        template.IconKey = string.IsNullOrWhiteSpace(template.IconKey)
+            ? (template.OsFamily == OsFamily.Windows ? "windows" : "linux")
+            : template.IconKey.Trim().ToLowerInvariant();
+        template.OsVersion = string.IsNullOrWhiteSpace(template.OsVersion) ? null : template.OsVersion.Trim();
+        template.Edition = string.IsNullOrWhiteSpace(template.Edition) ? null : template.Edition.Trim();
+        template.MinCpuCores = Math.Max(1, template.MinCpuCores);
+        template.MinMemoryMb = Math.Max(128, template.MinMemoryMb);
+        template.MinDiskGb = Math.Max(1, template.MinDiskGb);
+        template.LicenseMonthlyPrice = Math.Max(0m, template.LicenseMonthlyPrice);
         template.IsActive = true;
+        template.CreatedAt = now;
+        template.UpdatedAt = now;
+
         _db.OsTemplates.Add(template);
         await _db.SaveChangesAsync();
         TempData["Success"] = $"Created OS template '{template.Name}'.";
@@ -85,18 +111,54 @@ public class TemplatesController : Controller
     [HttpPost("/Templates/Edit")]
     [HttpPost("/Admin/EditTemplate")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> EditTemplate(Guid id, Guid? proxmoxClusterId, string name, string slug, int proxmoxTemplateVmId, string? templatePath, string defaultUsername, string? description, string? returnUrl = null)
+    public async Task<IActionResult> EditTemplate(
+        Guid id,
+        Guid? proxmoxClusterId,
+        string name,
+        string slug,
+        int proxmoxTemplateVmId,
+        string? templatePath,
+        string defaultUsername,
+        string? description,
+        OsFamily osFamily = OsFamily.Linux,
+        string? osVersion = null,
+        string? edition = null,
+        TemplateProvisioningMethod provisioningMethod = TemplateProvisioningMethod.CloudInit,
+        int minCpuCores = 1,
+        int minMemoryMb = 512,
+        int minDiskGb = 10,
+        decimal licenseMonthlyPrice = 0m,
+        string? returnUrl = null)
     {
         var tpl = await _db.OsTemplates.FindAsync(id);
         if (tpl == null) return RedirectToAction(nameof(Templates));
 
+        var targetClusterId = proxmoxClusterId ?? tpl.ProxmoxClusterId;
+        var normalizedSlug = !string.IsNullOrWhiteSpace(slug) ? slug.Trim().ToLowerInvariant() : tpl.Slug;
+        if (await _db.OsTemplates.AnyAsync(t => t.Id != id && t.ProxmoxClusterId == targetClusterId && t.Slug == normalizedSlug))
+        {
+            TempData["Error"] = $"A template with slug '{normalizedSlug}' already exists in this cluster.";
+            return RedirectToAction(nameof(Templates));
+        }
+
         if (proxmoxClusterId.HasValue) tpl.ProxmoxClusterId = proxmoxClusterId.Value;
         if (!string.IsNullOrWhiteSpace(name)) tpl.Name = name.Trim();
-        if (!string.IsNullOrWhiteSpace(slug)) tpl.Slug = slug.Trim().ToLowerInvariant();
-        if (proxmoxTemplateVmId > 0) tpl.ProxmoxTemplateVmId = proxmoxTemplateVmId;
-        if (templatePath != null) tpl.TemplatePath = templatePath.Trim();
+        tpl.Slug = normalizedSlug;
+        if (proxmoxTemplateVmId >= 0) tpl.ProxmoxTemplateVmId = proxmoxTemplateVmId;
+        if (templatePath != null) tpl.TemplatePath = string.IsNullOrWhiteSpace(templatePath) ? null : templatePath.Trim();
         if (!string.IsNullOrWhiteSpace(defaultUsername)) tpl.DefaultUsername = defaultUsername.Trim();
         tpl.Description = description?.Trim() ?? string.Empty;
+        tpl.OsFamily = osFamily;
+        tpl.OsVersion = string.IsNullOrWhiteSpace(osVersion) ? null : osVersion.Trim();
+        tpl.Edition = string.IsNullOrWhiteSpace(edition) ? null : edition.Trim();
+        tpl.ProvisioningMethod = provisioningMethod;
+        tpl.MinCpuCores = Math.Max(1, minCpuCores);
+        tpl.MinMemoryMb = Math.Max(128, minMemoryMb);
+        tpl.MinDiskGb = Math.Max(1, minDiskGb);
+        tpl.LicenseMonthlyPrice = Math.Max(0m, licenseMonthlyPrice);
+        if (osFamily == OsFamily.Windows && tpl.IconKey == "linux")
+            tpl.IconKey = "windows";
+        tpl.UpdatedAt = DateTime.UtcNow;
 
         await _db.SaveChangesAsync();
         TempData["Success"] = $"Updated OS template '{tpl.Name}'.";
@@ -114,6 +176,7 @@ public class TemplatesController : Controller
         if (tpl != null)
         {
             tpl.IsActive = !tpl.IsActive;
+            tpl.UpdatedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync();
         }
         return !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)

@@ -53,6 +53,7 @@ public sealed class ProxmoxNodeConfiguration : IEntityTypeConfiguration<ProxmoxN
         e.Property(n => n.DockerProxyNetwork).HasMaxLength(100);
         e.Property(n => n.SshUsername).HasMaxLength(128);
         e.Property(n => n.MigrationStagingPath).HasMaxLength(500);
+        e.Property(n => n.LastHealthError).HasMaxLength(1000);
 
         e.HasOne(n => n.ProxmoxCluster)
             .WithMany(c => c.Nodes)
@@ -71,6 +72,9 @@ public sealed class OsTemplateConfiguration : IEntityTypeConfiguration<OsTemplat
         e.Property(t => t.DefaultUsername).HasMaxLength(64);
         e.Property(t => t.TemplatePath).HasMaxLength(500);
         e.Property(t => t.IconKey).HasMaxLength(64);
+        e.Property(t => t.OsVersion).HasMaxLength(64);
+        e.Property(t => t.Edition).HasMaxLength(100);
+        e.Property(t => t.LicenseMonthlyPrice).HasPrecision(18, 2);
 
         e.HasOne(t => t.ProxmoxCluster)
             .WithMany(c => c.OsTemplates)

@@ -319,34 +319,46 @@ public class ProxmoxApiService : IProxmoxService
         return doc.RootElement.GetProperty("data").GetString() ?? string.Empty;
     }
 
-    public async Task ConfigureVmAsync(ProxmoxNode node, int vmId, int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, string? description = null, CancellationToken ct = default)
+    public async Task ConfigureVmAsync(ProxmoxNode node, int vmId, int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, string? description = null, OsFamily osFamily = OsFamily.Linux, CancellationToken ct = default)
     {
         using var client = await CreateClientAsync(node, ct);
+        var form = BuildConfigureVmForm(cpuCores, memoryMb, ipCidr, gateway, rootUser, rootPassword, sshPublicKey, description, osFamily);
+
+        var resp = await client.PostAsync($"nodes/{node.NodeName}/qemu/{vmId}/config", new FormUrlEncodedContent(form), ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Proxmox config failed ({resp.StatusCode}): {body}");
+    }
+
+    public static Dictionary<string, string> BuildConfigureVmForm(int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, string? description = null, OsFamily osFamily = OsFamily.Linux)
+    {
         var ipCfg = string.IsNullOrWhiteSpace(gateway) ? $"ip={ipCidr}" : $"ip={ipCidr},gw={gateway}";
+        var isWindows = osFamily == OsFamily.Windows;
         var form = new Dictionary<string, string>
         {
             ["sockets"] = "1",
             ["cores"] = cpuCores.ToString(),
             ["memory"] = memoryMb.ToString(),
             ["balloon"] = "0",
-            ["vga"] = "std",
             ["ipconfig0"] = ipCfg,
             ["ciuser"] = rootUser
         };
 
+        // Preserve template's configured VGA/display adapter (e.g. VirtIO/QXL/std) for Windows templates.
+        if (!isWindows)
+            form["vga"] = "std";
+
         if (!string.IsNullOrWhiteSpace(rootPassword))
             form["cipassword"] = rootPassword;
 
-        if (!string.IsNullOrWhiteSpace(sshPublicKey))
+        // Windows + Cloudbase-Init uses password/RDP by default; skip Proxmox sshkeys injection.
+        if (!isWindows && !string.IsNullOrWhiteSpace(sshPublicKey))
             form["sshkeys"] = Uri.EscapeDataString(sshPublicKey.Trim());
 
         if (!string.IsNullOrWhiteSpace(description))
             form["description"] = description.Trim();
 
-        var resp = await client.PostAsync($"nodes/{node.NodeName}/qemu/{vmId}/config", new FormUrlEncodedContent(form), ct);
-        var body = await resp.Content.ReadAsStringAsync(ct);
-        if (!resp.IsSuccessStatusCode)
-            throw new InvalidOperationException($"Proxmox config failed ({resp.StatusCode}): {body}");
+        return form;
     }
 
     public async Task ResizeDiskAsync(ProxmoxNode node, int vmId, string diskName, int sizeGb, CancellationToken ct = default)

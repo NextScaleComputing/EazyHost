@@ -176,6 +176,7 @@ public class ProvisioningWorker : BackgroundService
             payload.RootPassword,
             payload.SshPublicKey,
             payload.Notes,
+            vm.OsTemplate.OsFamily,
             ct);
 
         await proxmox.ResizeDiskAsync(vm.ProxmoxNode, newVmId, "scsi0", vm.VmPlan.DiskGb, ct);

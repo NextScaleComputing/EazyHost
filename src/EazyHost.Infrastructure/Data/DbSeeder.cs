@@ -1,4 +1,5 @@
 using EazyHost.Core.Entities;
+using EazyHost.Core.Enums;
 using EazyHost.Infrastructure.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -169,7 +170,31 @@ public static class DbSeeder
                     ProxmoxTemplateVmId = 9010,
                     DefaultUsername = "Administrator",
                     IconKey = "windows",
+                    OsFamily = OsFamily.Windows,
+                    OsVersion = "2022",
+                    Edition = "Standard (Desktop Experience)",
+                    ProvisioningMethod = TemplateProvisioningMethod.CloudbaseInit,
+                    MinCpuCores = 2,
+                    MinMemoryMb = 4096,
+                    MinDiskGb = 50,
                     SortOrder = 4
+                },
+                new OsTemplate
+                {
+                    Name = "Windows Server 2025",
+                    Slug = "windows-2025",
+                    Description = "Windows Server 2025 with VirtIO & Cloudbase-Init",
+                    ProxmoxTemplateVmId = 9011,
+                    DefaultUsername = "Administrator",
+                    IconKey = "windows",
+                    OsFamily = OsFamily.Windows,
+                    OsVersion = "2025",
+                    Edition = "Standard (Desktop Experience)",
+                    ProvisioningMethod = TemplateProvisioningMethod.CloudbaseInit,
+                    MinCpuCores = 2,
+                    MinMemoryMb = 4096,
+                    MinDiskGb = 50,
+                    SortOrder = 5
                 }
             );
             await db.SaveChangesAsync();
@@ -279,6 +304,80 @@ public static class DbSeeder
 
         // 9. Seed built-in Linux VM provisioning scripts (Docker & DockerAgent)
         await VmProvisioningScriptSeeder.SeedAsync(db);
+
+        // 10. Seed default Monitoring & Alerting rules
+        await SeedDefaultAlertRulesAsync(db);
+    }
+
+    private static async Task SeedDefaultAlertRulesAsync(EazyHostDbContext db)
+    {
+        if (await db.AlertRules.AnyAsync()) return;
+
+        var now = DateTime.UtcNow;
+        db.AlertRules.AddRange(
+            new AlertRule
+            {
+                Name = "Node Offline / Unreachable",
+                RuleType = AlertRuleType.NodeOffline,
+                Severity = AlertSeverity.Critical,
+                ThresholdPercent = null,
+                HysteresisPercent = 0,
+                ConsecutiveFailuresRequired = 2,
+                IsEnabled = true,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now
+            },
+            new AlertRule
+            {
+                Name = "High Node CPU Usage",
+                RuleType = AlertRuleType.NodeCpuHigh,
+                Severity = AlertSeverity.Warning,
+                ThresholdPercent = 90.0,
+                HysteresisPercent = 5.0,
+                ConsecutiveFailuresRequired = 2,
+                IsEnabled = true,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now
+            },
+            new AlertRule
+            {
+                Name = "High Node Memory Usage",
+                RuleType = AlertRuleType.NodeMemoryHigh,
+                Severity = AlertSeverity.Warning,
+                ThresholdPercent = 90.0,
+                HysteresisPercent = 5.0,
+                ConsecutiveFailuresRequired = 2,
+                IsEnabled = true,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now
+            },
+            new AlertRule
+            {
+                Name = "High Node Storage Usage",
+                RuleType = AlertRuleType.NodeStorageHigh,
+                Severity = AlertSeverity.Critical,
+                ThresholdPercent = 85.0,
+                HysteresisPercent = 5.0,
+                ConsecutiveFailuresRequired = 2,
+                IsEnabled = true,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now
+            },
+            new AlertRule
+            {
+                Name = "VM Unexpected Stop",
+                RuleType = AlertRuleType.VmUnexpectedStop,
+                Severity = AlertSeverity.Critical,
+                ThresholdPercent = null,
+                HysteresisPercent = 0,
+                ConsecutiveFailuresRequired = 2,
+                IsEnabled = true,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now
+            }
+        );
+
+        await db.SaveChangesAsync();
     }
 
     private static async Task BackfillIpGroupsAsync(EazyHostDbContext db)

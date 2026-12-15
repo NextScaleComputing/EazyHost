@@ -38,6 +38,10 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<VmScriptExecution> VmScriptExecutions => Set<VmScriptExecution>();
     public DbSet<VmMigrationJob> VmMigrationJobs => Set<VmMigrationJob>();
     public DbSet<OAuthServer> OAuthServers => Set<OAuthServer>();
+    public DbSet<NodeHealthSnapshot> NodeHealthSnapshots => Set<NodeHealthSnapshot>();
+    public DbSet<AlertRule> AlertRules => Set<AlertRule>();
+    public DbSet<AlertChannel> AlertChannels => Set<AlertChannel>();
+    public DbSet<AlertIncident> AlertIncidents => Set<AlertIncident>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

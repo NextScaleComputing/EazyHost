@@ -16,6 +16,7 @@
         || currentController.Equals("DockerCatalogAdmin", StringComparison.OrdinalIgnoreCase)
         || currentController.Equals("Users", StringComparison.OrdinalIgnoreCase)
         || currentController.Equals("OAuthServers", StringComparison.OrdinalIgnoreCase)
+        || currentController.Equals("AlertSettings", StringComparison.OrdinalIgnoreCase)
         || currentController.Equals("Logs", StringComparison.OrdinalIgnoreCase));
 
     if (isSettingsRoute)
@@ -44,6 +45,7 @@
     var vmActive = IsActive("Vm");
     var dockerAppsActive = IsActive("DockerApps", "Index", "Details");
     var dockerAppCatalogActive = IsActive("DockerApps", "Catalog", "Deploy");
+    var alertsActive = IsActive("Alerts");
 }
 
 <!-- Mobile Backdrop -->
@@ -119,6 +121,16 @@
                     <path d="M17.5 14v7M14 17.5h7" />
                 </svg>
                 <span x-show="!sidebarCollapsed" class="truncate">App Catalog</span>
+            </a>
+
+            <a href="/Alerts" title="Alerts &amp; Health"
+               :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : 'px-3'"
+               class="group flex items-center gap-3 py-2 rounded-lg text-sm transition-colors duration-150 cursor-pointer @ItemClass(alertsActive)">
+                <svg class="w-[18px] h-[18px] shrink-0 @IconClass(alertsActive)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                </svg>
+                <span x-show="!sidebarCollapsed" class="truncate">Alerts &amp; Health</span>
             </a>
         </div>
     </nav>

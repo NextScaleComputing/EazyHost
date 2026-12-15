@@ -65,6 +65,15 @@ public static class DependencyInjection
         services.AddHttpClient("OAuth", client => client.Timeout = TimeSpan.FromSeconds(15));
         services.AddScoped<IOAuthService, OAuthService>();
 
+        services.Configure<EazyHost.Core.Models.MonitoringOptions>(
+            configuration.GetSection(EazyHost.Core.Models.MonitoringOptions.SectionName));
+        services.AddHttpClient(AlertNotificationService.WebhookHttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10));
+        services.AddSingleton<MonitoringStreakTracker>();
+        services.AddScoped<IAlertNotificationService, AlertNotificationService>();
+        services.AddScoped<IAlertEvaluationService, AlertEvaluationService>();
+        services.AddScoped<IHealthMonitorService, HealthMonitorService>();
+        services.AddScoped<IAlertManagementService, AlertManagementService>();
+
         var logChannel = new SystemLogChannel();
         services.AddSingleton(logChannel);
         services.AddSingleton<ISystemLogWriter>(logChannel);
@@ -77,6 +86,7 @@ public static class DependencyInjection
             services.AddHostedService<VmScriptWorker>();
             services.AddHostedService<TemplateSyncWorker>();
             services.AddHostedService<VmMigrationWorker>();
+            services.AddHostedService<HealthMonitorWorker>();
         }
 
         return services;

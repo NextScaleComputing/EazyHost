@@ -34,6 +34,8 @@ public class VirtualMachine
     public ICollection<VmScriptExecution> ScriptExecutions { get; set; } = new List<VmScriptExecution>();
 
     public bool IsImported { get; set; } = false;
+    public DateTime? AlertsMutedUntilUtc { get; set; }
+    public DateTime? LastStatusSyncUtc { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

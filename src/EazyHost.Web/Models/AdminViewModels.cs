@@ -21,6 +21,7 @@ public class AdminDashboardViewModel
     public int QueuedJobs { get; set; }
     public List<ProxmoxCluster> Clusters { get; set; } = new();
     public List<ProvisioningJob> RecentJobs { get; set; } = new();
+    public MonitoringOverviewDto? Monitoring { get; set; }
 }
 
 public class AdminClusterDetailsViewModel
