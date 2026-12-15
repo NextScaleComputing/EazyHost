@@ -8,7 +8,7 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       EnableHttpsRedirection: "false"
-      ConnectionStrings__DefaultConnection: "Server=172.18.0.5;Port=3306;Database=EazyHost;User=root;Password=${DB_PASSWORD};AllowPublicKeyRetrieval=True;"
+      ConnectionStrings__DefaultConnection: "Server=${DB_HOST:-127.0.0.1};Port=${DB_PORT:-3306};Database=${DB_NAME:-EazyHost};User=${DB_USER:-root};Password=${DB_PASSWORD};AllowPublicKeyRetrieval=True;"
       Proxmox__UseMockProxmox: "false"
       DataProtection__KeysPath: "/root/.aspnet/DataProtection-Keys"
     volumes:
@@ -23,7 +23,7 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       EnableHttpsRedirection: "false"
-      ConnectionStrings__DefaultConnection: "Server=172.18.0.5;Port=3306;Database=EazyHost;User=root;Password=${DB_PASSWORD};AllowPublicKeyRetrieval=True;"
+      ConnectionStrings__DefaultConnection: "Server=${DB_HOST:-127.0.0.1};Port=${DB_PORT:-3306};Database=${DB_NAME:-EazyHost};User=${DB_USER:-root};Password=${DB_PASSWORD};AllowPublicKeyRetrieval=True;"
       Proxmox__UseMockProxmox: "false"
       Proxmox__RunProvisioningWorker: "false"
       Jwt__Issuer: "EazyHost.Api"

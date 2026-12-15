@@ -8,3 +8,7 @@ obj/
 appsettings.Development.json
 wwwroot/lib/
 publish/
+.env
+.env.local
+.env.*.local
+!.env.example

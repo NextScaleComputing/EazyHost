@@ -425,6 +425,9 @@ public class ProxmoxApiService : IProxmoxService
     public async Task<string> PowerActionAsync(ProxmoxNode node, int vmId, VmPowerAction action, CancellationToken ct = default)
     {
         using var client = await CreateClientAsync(node, ct);
+        if (action == VmPowerAction.Start)
+            await VerifyCicustomSnippetsAsync(client, node.NodeName, vmId, ct);
+
         var endpoint = action switch
         {
             VmPowerAction.Start => "start",
@@ -441,6 +444,71 @@ public class ProxmoxApiService : IProxmoxService
 
         var doc = JsonDocument.Parse(body);
         return doc.RootElement.GetProperty("data").GetString() ?? string.Empty;
+    }
+
+    private async Task VerifyCicustomSnippetsAsync(HttpClient client, string nodeName, int vmId, CancellationToken ct)
+    {
+        var cicustom = await GetVmCicustomAsync(client, nodeName, vmId, ct);
+        if (string.IsNullOrWhiteSpace(cicustom)) return;
+
+        foreach (var group in ParseCicustomVolumes(cicustom).GroupBy(v => v.Storage, StringComparer.OrdinalIgnoreCase))
+        {
+            var available = await GetStorageSnippetVolidsAsync(client, nodeName, group.Key, ct);
+            if (available is null) continue;
+
+            var missing = group.Select(v => v.VolId).FirstOrDefault(vol => !available.Contains(vol));
+            if (missing is null) continue;
+
+            _logger.LogWarning("VM {VmId} on {Node} references missing cicustom snippet '{VolId}'.", vmId, nodeName, missing);
+            throw new InvalidOperationException(
+                $"Cannot start VM {vmId} on node '{nodeName}': Cloud-Init snippet '{missing}' does not exist on storage '{group.Key}'. " +
+                $"Copy the snippet file to '{nodeName}' (e.g. /var/lib/vz/snippets/) and ensure 'snippets' content is enabled on '{group.Key}', " +
+                $"or remove cicustom with 'qm set {vmId} --delete cicustom'.");
+        }
+    }
+
+    private static async Task<string?> GetVmCicustomAsync(HttpClient client, string nodeName, int vmId, CancellationToken ct)
+    {
+        try
+        {
+            var resp = await client.GetAsync($"nodes/{nodeName}/qemu/{vmId}/config", ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            return doc.RootElement.GetProperty("data").TryGetProperty("cicustom", out var el) ? el.GetString() : null;
+        }
+        catch { return null; }
+    }
+
+    private static IEnumerable<(string Storage, string VolId)> ParseCicustomVolumes(string cicustom)
+    {
+        foreach (var part in cicustom.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var eq = part.IndexOf('=');
+            var volId = eq >= 0 ? part[(eq + 1)..].Trim() : part.Trim();
+            var colon = volId.IndexOf(':');
+            if (colon <= 0) continue;
+            yield return (volId[..colon].Trim(), volId);
+        }
+    }
+
+    private async Task<HashSet<string>?> GetStorageSnippetVolidsAsync(HttpClient client, string nodeName, string storage, CancellationToken ct)
+    {
+        try
+        {
+            var resp = await client.GetAsync($"nodes/{nodeName}/storage/{Uri.EscapeDataString(storage)}/content?content=snippets", ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                _logger.LogDebug("Skipping cicustom snippet pre-check on {Node}/{Storage} (HTTP {Status}).", nodeName, storage, resp.StatusCode);
+                return null;
+            }
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            var volids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in doc.RootElement.GetProperty("data").EnumerateArray())
+                if (item.TryGetProperty("volid", out var v) && !string.IsNullOrWhiteSpace(v.GetString()))
+                    volids.Add(v.GetString()!);
+            return volids;
+        }
+        catch { return null; }
     }
 
     public async Task<string> DeleteVmAsync(ProxmoxNode node, int vmId, CancellationToken ct = default)
