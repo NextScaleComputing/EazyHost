@@ -2,6 +2,7 @@
 @using EazyHost.Core.Enums
 @{
     ViewData["Title"] = "Deploy Virtual Machine";
+    var singleCluster = Model.Clusters.Count == 1 ? Model.Clusters[0] : null;
     var nodesJson = System.Text.Json.JsonSerializer.Serialize(
         Model.Clusters.SelectMany(c => c.Nodes.Select(n => new { id = n.Id, clusterId = c.Id, name = $"{n.Name} ({n.NodeName})" }))
     );
@@ -17,22 +18,54 @@
             refLabel = !string.IsNullOrWhiteSpace(t.TemplatePath) ? t.TemplatePath : $"VMID {t.ProxmoxTemplateVmId}"
         })
     );
+    var freeIpsJson = System.Text.Json.JsonSerializer.Serialize(
+        Model.IpGroups
+            .SelectMany(g => g.IpAddresses
+                .Where(ip => ip.VirtualMachineId == null && !ip.IsReserved)
+                .OrderBy(ip => ip.Address, StringComparer.Ordinal)
+                .Select(ip => new
+                {
+                    id = ip.Id,
+                    ipGroupId = g.Id.ToString(),
+                    clusterId = g.ProxmoxClusterId?.ToString() ?? "",
+                    label = $"{ip.Address}/{ip.CidrPrefix}",
+                    groupName = g.Name,
+                    notes = ip.Notes ?? ""
+                }))
+    );
     var initialUsernameJson = System.Text.Json.JsonSerializer.Serialize(Model.RootUsername ?? "");
+    var initialIpGroupJson = System.Text.Json.JsonSerializer.Serialize(Model.IpGroupId?.ToString() ?? "");
+    var initialIpAddressJson = System.Text.Json.JsonSerializer.Serialize(Model.IpAddressId?.ToString() ?? "");
+    var initialNodeJson = System.Text.Json.JsonSerializer.Serialize(Model.ProxmoxNodeId?.ToString() ?? "");
 }
 
 <div class="w-full px-5 sm:px-7 py-6 space-y-6"
      x-data="{
          selectedCluster: '@Model.ClusterId',
-         selectedNode: '',
+         selectedNode: @initialNodeJson,
+         selectedIpGroup: @initialIpGroupJson,
+         selectedIpAddress: @initialIpAddressJson,
          selectedTemplate: '@Model.OsTemplateId',
          allNodes: @nodesJson,
          allTemplates: @templatesJson,
+         allFreeIps: @freeIpsJson,
          username: @initialUsernameJson,
          usernameCustomized: false,
          showPassword: false,
          get clusterNodes() { return this.allNodes.filter(n => n.clusterId == this.selectedCluster); },
          get clusterTemplates() { return this.allTemplates.filter(t => t.clusterId == this.selectedCluster); },
          get selectedTemplateObj() { return this.allTemplates.find(x => x.id == this.selectedTemplate) || null; },
+         get availableIps() {
+             return this.allFreeIps.filter(ip => {
+                 if (this.selectedIpGroup) return ip.ipGroupId == this.selectedIpGroup;
+                 return !ip.clusterId || ip.clusterId == this.selectedCluster;
+             });
+         },
+         onIpGroupChange() {
+             if (this.selectedIpAddress && !this.availableIps.some(ip => ip.id == this.selectedIpAddress)) {
+                 this.selectedIpAddress = '';
+             }
+         },
          selectTemplate(id) {
              this.selectedTemplate = id;
              const t = this.allTemplates.find(x => x.id == id);
@@ -70,6 +103,7 @@
          selectCluster(id) {
              this.selectedCluster = id;
              this.selectedNode = '';
+             this.onIpGroupChange();
              const first = this.clusterTemplates[0];
              this.selectTemplate(first ? first.id : '');
          },
@@ -104,51 +138,89 @@
         <div asp-validation-summary="ModelOnly"
              class="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700 empty:hidden"></div>
 
-        <!-- Step 1: Target Cluster & Optional Host/Node -->
+        <!-- Step 1: Target Cluster & Host -->
         <section class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
-            <div class="flex items-center gap-2.5">
-                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">1</span>
-                <h2 class="text-base font-semibold text-slate-900">Target cluster &amp; host</h2>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                @foreach (var c in Model.Clusters)
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">1</span>
+                    <h2 class="text-base font-semibold text-slate-900">Target cluster &amp; host</h2>
+                </div>
+                @if (singleCluster != null)
                 {
-                    var isHv = c.HypervisorType == HypervisorType.HyperV;
-                    <label class="cursor-pointer block" @@click="selectCluster('@c.Id')">
-                        <input type="radio" name="ClusterId" value="@c.Id" :checked="selectedCluster == '@c.Id'" class="peer sr-only" />
-                        <div class="rounded-xl border border-slate-200 bg-white hover:border-slate-300 peer-checked:border-blue-600 peer-checked:bg-blue-50/50 peer-checked:ring-1 peer-checked:ring-blue-600 p-4 transition-colors duration-150 h-full">
-                            <div class="flex items-center justify-between gap-2.5">
-                                <div class="flex items-center gap-2.5 min-w-0">
-                                    <div class="w-9 h-9 rounded-lg border @(isHv ? "bg-sky-50 border-sky-200" : "bg-orange-50 border-orange-200") flex items-center justify-center shrink-0">
-                                        @UiIconHelper.HypervisorIcon(c.HypervisorType, "w-5 h-5")
-                                    </div>
-                                    <span class="font-bold text-base text-slate-900 truncate">@c.Name</span>
-                                </div>
-                            </div>
-                            <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[13px] text-slate-600">
-                                <span>@(isHv ? "Hyper-V" : "Proxmox VE")</span>
-                                <span class="font-medium tabular-nums">@c.Nodes.Count host@(c.Nodes.Count == 1 ? "" : "s")</span>
-                            </div>
-                        </div>
-                    </label>
+                    <span class="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700">
+                        @UiIconHelper.HypervisorIcon(HypervisorType.Proxmox, "w-3.5 h-3.5")
+                        <span>@singleCluster.Name</span>
+                        <span class="text-slate-400">·</span>
+                        <span class="tabular-nums text-slate-500">@singleCluster.Nodes.Count host@(singleCluster.Nodes.Count == 1 ? "" : "s")</span>
+                    </span>
                 }
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
-                <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Target host / node <span class="text-slate-400 font-normal">(optional)</span></label>
-                    <select name="ProxmoxNodeId" x-model="selectedNode"
-                            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
-                        <option value="">Auto-select best host in cluster</option>
-                        <template x-for="n in clusterNodes" :key="n.id">
-                            <option :value="n.id" x-text="n.name"></option>
-                        </template>
-                    </select>
+            @if (Model.Clusters.Count == 0)
+            {
+                <div class="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3.5 text-sm text-amber-800">
+                    No active Proxmox VE clusters are configured yet. Add one under <a href="/Clusters" class="font-semibold underline">Clusters</a>.
                 </div>
+            }
+            else if (singleCluster != null)
+            {
+                <input type="hidden" name="ClusterId" value="@singleCluster.Id" />
+            }
+            else
+            {
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    @foreach (var c in Model.Clusters)
+                    {
+                        <label class="cursor-pointer block" @@click="selectCluster('@c.Id')">
+                            <input type="radio" name="ClusterId" value="@c.Id" :checked="selectedCluster == '@c.Id'" class="peer sr-only" />
+                            <div class="rounded-xl border border-slate-200 bg-white hover:border-slate-300 peer-checked:border-blue-600 peer-checked:bg-blue-50/50 peer-checked:ring-1 peer-checked:ring-blue-600 p-4 transition-colors duration-150 h-full">
+                                <div class="flex items-center gap-2.5 min-w-0">
+                                    <div class="w-9 h-9 rounded-lg border bg-orange-50 border-orange-200 flex items-center justify-center shrink-0">
+                                        @UiIconHelper.HypervisorIcon(HypervisorType.Proxmox, "w-5 h-5")
+                                    </div>
+                                    <span class="font-bold text-base text-slate-900 truncate">@c.Name</span>
+                                </div>
+                                <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[13px] text-slate-600">
+                                    <span>Proxmox VE</span>
+                                    <span class="font-medium tabular-nums">@c.Nodes.Count host@(c.Nodes.Count == 1 ? "" : "s")</span>
+                                </div>
+                            </div>
+                        </label>
+                    }
+                </div>
+            }
+
+            <div class="max-w-md">
+                <label class="block text-sm font-semibold text-slate-700 mb-1.5">
+                    Target host / node <span class="text-slate-400 font-normal">(optional)</span>
+                </label>
+                <select name="ProxmoxNodeId" x-model="selectedNode"
+                        class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                    <option value="">Auto-select best host in cluster</option>
+                    <template x-for="n in clusterNodes" :key="n.id">
+                        <option :value="n.id" x-text="n.name"></option>
+                    </template>
+                </select>
+            </div>
+        </section>
+
+        <!-- Step 2: Networking (IP Group & Specific IP Address) -->
+        <section class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">2</span>
+                    <h2 class="text-base font-semibold text-slate-900">Networking</h2>
+                </div>
+                <span class="text-xs text-slate-500 tabular-nums"
+                      x-text="availableIps.length + ' free IP' + (availableIps.length === 1 ? '' : 's') + ' available'"></span>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">IP Group / Subnet <span class="text-slate-400 font-normal">(optional)</span></label>
-                    <select name="IpGroupId"
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">
+                        IP Group / Subnet <span class="text-slate-400 font-normal">(optional)</span>
+                    </label>
+                    <select name="IpGroupId" x-model="selectedIpGroup" @@change="onIpGroupChange()"
                             class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
                         <option value="">Auto-select best IP group</option>
                         @foreach (var grp in Model.IpGroups)
@@ -159,7 +231,39 @@
                     </select>
                 </div>
                 <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Project tag <span class="text-slate-400 font-normal">(optional)</span></label>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">
+                        IP address <span class="text-slate-400 font-normal">(optional)</span>
+                    </label>
+                    <select name="IpAddressId" x-model="selectedIpAddress"
+                            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                        <option value="">Auto-assign next available IP</option>
+                        <template x-for="ip in availableIps" :key="ip.id">
+                            <option :value="ip.id"
+                                    x-text="selectedIpGroup ? (ip.notes ? ip.label + ' — ' + ip.notes : ip.label) : (ip.label + ' (' + ip.groupName + ')')"></option>
+                        </template>
+                    </select>
+                </div>
+            </div>
+        </section>
+
+        <!-- Step 3: Project & Details -->
+        <section class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+            <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">3</span>
+                <h2 class="text-base font-semibold text-slate-900">Project &amp; details</h2>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label asp-for="Hostname" class="block text-sm font-semibold text-slate-700 mb-1.5">Hostname</label>
+                    <input asp-for="Hostname"
+                           class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    <span asp-validation-for="Hostname" class="block mt-1 text-sm text-rose-600"></span>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">
+                        Project tag <span class="text-slate-400 font-normal">(optional)</span>
+                    </label>
                     <select name="ProjectId"
                             class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
                         <option value="">No project (Personal / Unassigned)</option>
@@ -170,12 +274,22 @@
                     </select>
                 </div>
             </div>
+
+            <div>
+                <label asp-for="Notes" class="block text-sm font-semibold text-slate-700 mb-1.5">
+                    Notes <span class="text-slate-400 font-normal">(optional — saved to Proxmox VM description)</span>
+                </label>
+                <textarea asp-for="Notes" rows="2" maxlength="500"
+                          class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
+                          placeholder="Purpose, owner, service notes, or environment details..."></textarea>
+                <span asp-validation-for="Notes" class="block mt-1 text-sm text-rose-600"></span>
+            </div>
         </section>
 
-        <!-- Step 2: Hardware Size Profile -->
+        <!-- Step 4: Hardware Size Profile -->
         <section class="bg-white rounded-xl border border-slate-200 p-6">
             <div class="flex items-center gap-2.5 mb-4">
-                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">2</span>
+                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">4</span>
                 <h2 class="text-base font-semibold text-slate-900">Hardware size profile</h2>
             </div>
 
@@ -218,10 +332,10 @@
             </div>
         </section>
 
-        <!-- Step 3: OS Template (Filtered by Selected Cluster) -->
+        <!-- Step 5: OS Template (Filtered by Selected Cluster) -->
         <section class="bg-white rounded-xl border border-slate-200 p-6">
             <div class="flex items-center gap-2.5 mb-4">
-                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">3</span>
+                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">5</span>
                 <h2 class="text-base font-semibold text-slate-900">Operating system template</h2>
             </div>
 
@@ -253,20 +367,14 @@
             </div>
         </section>
 
-        <!-- Step 4: Configuration & Credentials -->
+        <!-- Step 6: Access Credentials -->
         <section class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
             <div class="flex items-center gap-2.5">
-                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">4</span>
-                <h2 class="text-base font-semibold text-slate-900">Hostname &amp; credentials</h2>
+                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">6</span>
+                <h2 class="text-base font-semibold text-slate-900">Access credentials</h2>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                    <label asp-for="Hostname" class="block text-sm font-semibold text-slate-700 mb-1.5">Hostname</label>
-                    <input asp-for="Hostname"
-                           class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
-                    <span asp-validation-for="Hostname" class="block mt-1 text-sm text-rose-600"></span>
-                </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                     <label asp-for="RootUsername" class="block text-sm font-semibold text-slate-700 mb-1.5">
                         Username <span class="text-slate-400 font-normal">(defaults to template user)</span>

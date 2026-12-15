@@ -16,11 +16,20 @@ public class IpamService : IIpamService
         _db = db;
     }
 
-    public async Task<IpAddress?> AllocateIpAsync(Guid proxmoxNodeId, Guid virtualMachineId, Guid? ipGroupId = null, CancellationToken ct = default)
+    public async Task<IpAddress?> AllocateIpAsync(Guid proxmoxNodeId, Guid virtualMachineId, Guid? ipGroupId = null, Guid? ipAddressId = null, CancellationToken ct = default)
     {
         IpAddress? ip = null;
 
-        if (ipGroupId.HasValue)
+        if (ipAddressId.HasValue)
+        {
+            ip = await _db.IpAddresses
+                .FirstOrDefaultAsync(x =>
+                    x.Id == ipAddressId.Value &&
+                    x.VirtualMachineId == null &&
+                    !x.IsReserved &&
+                    (!ipGroupId.HasValue || x.IpGroupId == ipGroupId.Value), ct);
+        }
+        else if (ipGroupId.HasValue)
         {
             ip = await _db.IpAddresses
                 .Where(x => x.VirtualMachineId == null && !x.IsReserved && x.IpGroupId == ipGroupId.Value)

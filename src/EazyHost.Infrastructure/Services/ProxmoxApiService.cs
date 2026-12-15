@@ -319,7 +319,7 @@ public class ProxmoxApiService : IProxmoxService
         return doc.RootElement.GetProperty("data").GetString() ?? string.Empty;
     }
 
-    public async Task ConfigureVmAsync(ProxmoxNode node, int vmId, int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, CancellationToken ct = default)
+    public async Task ConfigureVmAsync(ProxmoxNode node, int vmId, int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, string? description = null, CancellationToken ct = default)
     {
         using var client = await CreateClientAsync(node, ct);
         var ipCfg = string.IsNullOrWhiteSpace(gateway) ? $"ip={ipCidr}" : $"ip={ipCidr},gw={gateway}";
@@ -339,6 +339,9 @@ public class ProxmoxApiService : IProxmoxService
 
         if (!string.IsNullOrWhiteSpace(sshPublicKey))
             form["sshkeys"] = Uri.EscapeDataString(sshPublicKey.Trim());
+
+        if (!string.IsNullOrWhiteSpace(description))
+            form["description"] = description.Trim();
 
         var resp = await client.PostAsync($"nodes/{node.NodeName}/qemu/{vmId}/config", new FormUrlEncodedContent(form), ct);
         var body = await resp.Content.ReadAsStringAsync(ct);

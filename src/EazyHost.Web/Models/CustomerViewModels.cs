@@ -29,6 +29,7 @@ public class VmDeployViewModel
     public Guid? ProxmoxNodeId { get; set; }
     public Guid? ProjectId { get; set; }
     public Guid? IpGroupId { get; set; }
+    public Guid? IpAddressId { get; set; }
 
     [Required]
     public Guid VmPlanId { get; set; }
@@ -39,6 +40,9 @@ public class VmDeployViewModel
     [Required, StringLength(63, MinimumLength = 3)]
     [RegularExpression(@"^[a-zA-Z0-9][a-zA-Z0-9\-\.]*[a-zA-Z0-9]$", ErrorMessage = "Hostname may contain letters, numbers, dots, and hyphens.")]
     public string Hostname { get; set; } = string.Empty;
+
+    [StringLength(500)]
+    public string? Notes { get; set; }
 
     [StringLength(32)]
     [RegularExpression(@"^[a-zA-Z_][a-zA-Z0-9._-]{0,31}$", ErrorMessage = "Username must start with a letter or underscore and contain only letters, numbers, dots, hyphens, or underscores.")]

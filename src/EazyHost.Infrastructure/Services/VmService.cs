@@ -67,6 +67,14 @@ public class VmService : IVmService
 
     public async Task<ServiceResult<VirtualMachine>> DeployVmAsync(string userId, VmDeployRequest request, CancellationToken ct = default)
     {
+        if (request.ClusterId.HasValue)
+        {
+            var cluster = await _db.ProxmoxClusters.FirstOrDefaultAsync(c => c.Id == request.ClusterId.Value && c.IsActive, ct);
+            if (cluster == null) return ServiceResult<VirtualMachine>.Fail("Selected cluster is not available.");
+            if (cluster.HypervisorType == HypervisorType.HyperV)
+                return ServiceResult<VirtualMachine>.Fail("Deploying new VMs to Hyper-V clusters is disabled. Please select a Proxmox VE cluster.");
+        }
+
         var plan = await _db.VmPlans.FirstOrDefaultAsync(p => p.Id == request.VmPlanId && p.IsActive, ct);
         if (plan == null) return ServiceResult<VirtualMachine>.Fail("Selected VM plan is not available.");
 
@@ -77,11 +85,15 @@ public class VmService : IVmService
         if (template == null) return ServiceResult<VirtualMachine>.Fail("Selected OS template is not available in this cluster.");
 
         var nodeQuery = _db.ProxmoxNodes
-            .Where(n => n.IsActive && n.HypervisorType != HypervisorType.ProxmoxBackupServer && (!request.ClusterId.HasValue || n.ProxmoxClusterId == request.ClusterId.Value));
+            .Where(n => n.IsActive && n.HypervisorType == HypervisorType.Proxmox && (!request.ClusterId.HasValue || n.ProxmoxClusterId == request.ClusterId.Value));
 
         ProxmoxNode? node;
         if (request.ProxmoxNodeId.HasValue)
         {
+            var requestedNode = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == request.ProxmoxNodeId.Value && n.IsActive, ct);
+            if (requestedNode != null && requestedNode.HypervisorType == HypervisorType.HyperV)
+                return ServiceResult<VirtualMachine>.Fail("Deploying new VMs to Hyper-V hosts is disabled. Please select a Proxmox VE host.");
+
             node = await nodeQuery.FirstOrDefaultAsync(n => n.Id == request.ProxmoxNodeId.Value, ct);
             if (node == null) return ServiceResult<VirtualMachine>.Fail("Selected target node is not active or does not belong to the chosen cluster.");
         }
@@ -91,19 +103,32 @@ public class VmService : IVmService
                 .OrderBy(n => n.VirtualMachines.Count(v => v.Status != VmStatus.Deleted))
                 .ThenBy(n => n.Id)
                 .FirstOrDefaultAsync(ct);
-            if (node == null) return ServiceResult<VirtualMachine>.Fail("No active host/node is configured in this cluster.");
+            if (node == null) return ServiceResult<VirtualMachine>.Fail("No active Proxmox VE host/node is configured in this cluster.");
         }
 
-        var hasFreeIp = request.IpGroupId.HasValue
-            ? await _db.IpAddresses.AnyAsync(ip =>
-                ip.VirtualMachineId == null && !ip.IsReserved && ip.IpGroupId == request.IpGroupId.Value, ct)
-            : await _db.IpAddresses.AnyAsync(ip =>
-                ip.VirtualMachineId == null && !ip.IsReserved &&
-                (ip.ProxmoxNodeId == node.Id ||
-                 (node.ProxmoxClusterId != null && ip.ProxmoxNodeId == null && ip.ProxmoxClusterId == node.ProxmoxClusterId) ||
-                 (ip.ProxmoxNodeId == null && ip.ProxmoxClusterId == null)), ct);
-        if (!hasFreeIp)
-            return ServiceResult<VirtualMachine>.Fail("No available IP addresses left in the selected IP group / IPAM pool.");
+        if (request.IpAddressId.HasValue)
+        {
+            var ipValid = await _db.IpAddresses.AnyAsync(ip =>
+                ip.Id == request.IpAddressId.Value &&
+                ip.VirtualMachineId == null &&
+                !ip.IsReserved &&
+                (!request.IpGroupId.HasValue || ip.IpGroupId == request.IpGroupId.Value), ct);
+            if (!ipValid)
+                return ServiceResult<VirtualMachine>.Fail("Selected IP address is no longer available or does not belong to the chosen IP group.");
+        }
+        else
+        {
+            var hasFreeIp = request.IpGroupId.HasValue
+                ? await _db.IpAddresses.AnyAsync(ip =>
+                    ip.VirtualMachineId == null && !ip.IsReserved && ip.IpGroupId == request.IpGroupId.Value, ct)
+                : await _db.IpAddresses.AnyAsync(ip =>
+                    ip.VirtualMachineId == null && !ip.IsReserved &&
+                    (ip.ProxmoxNodeId == node.Id ||
+                     (node.ProxmoxClusterId != null && ip.ProxmoxNodeId == null && ip.ProxmoxClusterId == node.ProxmoxClusterId) ||
+                     (ip.ProxmoxNodeId == null && ip.ProxmoxClusterId == null)), ct);
+            if (!hasFreeIp)
+                return ServiceResult<VirtualMachine>.Fail("No available IP addresses left in the selected IP group / IPAM pool.");
+        }
 
         var (resolvedUsername, usernameError) = ResolveUsername(request.RootUsername, template.DefaultUsername);
         if (usernameError != null)
@@ -127,7 +152,7 @@ public class VmService : IVmService
         _db.VirtualMachines.Add(vm);
         await _db.SaveChangesAsync(ct);
 
-        var assignedIp = await _ipam.AllocateIpAsync(node.Id, vm.Id, request.IpGroupId, ct);
+        var assignedIp = await _ipam.AllocateIpAsync(node.Id, vm.Id, request.IpGroupId, request.IpAddressId, ct);
         if (assignedIp == null)
         {
             _db.VirtualMachines.Remove(vm);
@@ -138,7 +163,8 @@ public class VmService : IVmService
         var payload = new ProvisioningPayload
         {
             RootPassword = request.RootPassword,
-            SshPublicKey = request.SshPublicKey
+            SshPublicKey = request.SshPublicKey,
+            Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim()
         };
 
         _db.ProvisioningJobs.Add(new ProvisioningJob

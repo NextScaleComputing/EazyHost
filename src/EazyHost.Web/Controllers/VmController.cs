@@ -186,19 +186,25 @@ public class VmController : Controller
     public async Task<IActionResult> Deploy(Guid? planId = null, Guid? clusterId = null, Guid? projectId = null)
     {
         var clusters = await _db.ProxmoxClusters
-            .Include(c => c.Nodes.Where(n => n.IsActive))
-            .Where(c => c.IsActive)
+            .Include(c => c.Nodes.Where(n => n.IsActive && n.HypervisorType == HypervisorType.Proxmox))
+            .Where(c => c.IsActive && c.HypervisorType == HypervisorType.Proxmox)
             .OrderBy(c => c.Id)
             .ToListAsync();
 
-        var selectedClusterId = clusterId ?? clusters.FirstOrDefault()?.Id ?? Guid.Empty;
+        var proxmoxClusterIds = clusters.Select(c => c.Id).ToHashSet();
+        var selectedClusterId = clusterId.HasValue && proxmoxClusterIds.Contains(clusterId.Value)
+            ? clusterId.Value
+            : clusters.FirstOrDefault()?.Id ?? Guid.Empty;
         var plans = await _db.VmPlans.Where(p => p.IsActive).OrderBy(p => p.SortOrder).ToListAsync();
-        var templates = await _db.OsTemplates.Where(t => t.IsActive).OrderBy(t => t.SortOrder).ToListAsync();
+        var templates = await _db.OsTemplates
+            .Where(t => t.IsActive && t.ProxmoxClusterId != null && proxmoxClusterIds.Contains(t.ProxmoxClusterId.Value))
+            .OrderBy(t => t.SortOrder)
+            .ToListAsync();
         var writableProjects = await GetWritableProjectsAsync();
         var ipGroups = await _db.IpGroups
             .Include(g => g.IpAddresses)
             .Include(g => g.ProxmoxCluster)
-            .Where(g => g.IsActive)
+            .Where(g => g.IsActive && (g.ProxmoxClusterId == null || proxmoxClusterIds.Contains(g.ProxmoxClusterId.Value)))
             .OrderBy(g => g.Name)
             .ToListAsync();
 
@@ -260,9 +266,11 @@ public class VmController : Controller
             ProxmoxNodeId = model.ProxmoxNodeId,
             ProjectId = validatedProjectId,
             IpGroupId = model.IpGroupId,
+            IpAddressId = model.IpAddressId,
             VmPlanId = model.VmPlanId,
             OsTemplateId = model.OsTemplateId,
             Hostname = model.Hostname,
+            Notes = model.Notes,
             RootUsername = model.RootUsername,
             RootPassword = model.RootPassword,
             SshPublicKey = model.SshPublicKey
@@ -282,17 +290,21 @@ public class VmController : Controller
     private async Task PopulateDeployListsAsync(VmDeployViewModel model)
     {
         model.Clusters = await _db.ProxmoxClusters
-            .Include(c => c.Nodes.Where(n => n.IsActive))
-            .Where(c => c.IsActive)
+            .Include(c => c.Nodes.Where(n => n.IsActive && n.HypervisorType == HypervisorType.Proxmox))
+            .Where(c => c.IsActive && c.HypervisorType == HypervisorType.Proxmox)
             .OrderBy(c => c.Id)
             .ToListAsync();
+        var proxmoxClusterIds = model.Clusters.Select(c => c.Id).ToHashSet();
         model.Plans = await _db.VmPlans.Where(p => p.IsActive).OrderBy(p => p.SortOrder).ToListAsync();
-        model.Templates = await _db.OsTemplates.Where(t => t.IsActive).OrderBy(t => t.SortOrder).ToListAsync();
+        model.Templates = await _db.OsTemplates
+            .Where(t => t.IsActive && t.ProxmoxClusterId != null && proxmoxClusterIds.Contains(t.ProxmoxClusterId.Value))
+            .OrderBy(t => t.SortOrder)
+            .ToListAsync();
         model.Projects = await GetWritableProjectsAsync();
         model.IpGroups = await _db.IpGroups
             .Include(g => g.IpAddresses)
             .Include(g => g.ProxmoxCluster)
-            .Where(g => g.IsActive)
+            .Where(g => g.IsActive && (g.ProxmoxClusterId == null || proxmoxClusterIds.Contains(g.ProxmoxClusterId.Value)))
             .OrderBy(g => g.Name)
             .ToListAsync();
         model.UserBalance = await _wallet.GetBalanceAsync(UserId);

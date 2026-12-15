@@ -81,6 +81,68 @@ public class VmServiceTests
     }
 
     [Fact]
+    public async Task DeployVmAsync_RejectsHyperVCluster()
+    {
+        await using var db = TestDbFactory.Create();
+        var (_, _, plan, _, user) = await SeedBaseTopologyAsync(db, addFreeIp: false);
+        var hvCluster = new ProxmoxCluster { Name = "HyperV-Legacy", Slug = "hyperv-legacy", HypervisorType = HypervisorType.HyperV, IsActive = true };
+        var hvNode = new ProxmoxNode { Name = "hv-01", Host = "10.0.0.20", NodeName = "hv01", ProxmoxClusterId = hvCluster.Id, HypervisorType = HypervisorType.HyperV, IsActive = true };
+        var hvTemplate = new OsTemplate { Name = "Ubuntu HV", Slug = "ubuntu-hv", ProxmoxClusterId = hvCluster.Id, TemplatePath = @"C:\Templates\ubuntu.vhdx", DefaultUsername = "ubuntu", IsActive = true };
+        db.ProxmoxClusters.Add(hvCluster);
+        db.ProxmoxNodes.Add(hvNode);
+        db.OsTemplates.Add(hvTemplate);
+        db.IpAddresses.Add(new IpAddress { Address = "10.0.0.60", Gateway = "10.0.0.1", ProxmoxNodeId = hvNode.Id, ProxmoxClusterId = hvCluster.Id });
+        await db.SaveChangesAsync();
+
+        var service = CreateVmService(db);
+        var result = await service.DeployVmAsync(user.Id, new VmDeployRequest
+        {
+            ClusterId = hvCluster.Id,
+            VmPlanId = plan.Id,
+            OsTemplateId = hvTemplate.Id,
+            Hostname = "hv-blocked-vm",
+            RootPassword = "Password123!"
+        });
+
+        Assert.False(result.Success);
+        Assert.Contains("Hyper-V", result.Error);
+        Assert.Empty(db.VirtualMachines);
+    }
+
+    [Fact]
+    public async Task DeployVmAsync_AllocatesSpecificIpAddressAndStoresNotes()
+    {
+        await using var db = TestDbFactory.Create();
+        var (cluster, node, plan, template, user) = await SeedBaseTopologyAsync(db, addFreeIp: true);
+        var group = new IpGroup { Name = "LAN-24", NetworkCidr = "10.0.0.0/24", Gateway = "10.0.0.1", ProxmoxClusterId = cluster.Id, IsActive = true };
+        var ip1 = new IpAddress { Address = "10.0.0.51", Gateway = "10.0.0.1", IpGroupId = group.Id, ProxmoxClusterId = cluster.Id };
+        var ip2 = new IpAddress { Address = "10.0.0.52", Gateway = "10.0.0.1", IpGroupId = group.Id, ProxmoxClusterId = cluster.Id };
+        db.IpGroups.Add(group);
+        db.IpAddresses.AddRange(ip1, ip2);
+        await db.SaveChangesAsync();
+
+        var service = CreateVmService(db);
+        var result = await service.DeployVmAsync(user.Id, new VmDeployRequest
+        {
+            ClusterId = cluster.Id,
+            ProxmoxNodeId = node.Id,
+            IpGroupId = group.Id,
+            IpAddressId = ip2.Id,
+            VmPlanId = plan.Id,
+            OsTemplateId = template.Id,
+            Hostname = "pinned-ip-vm",
+            Notes = "Production web tier",
+            RootPassword = "Password123!"
+        });
+
+        Assert.True(result.Success);
+        Assert.Equal(result.Data!.Id, ip2.VirtualMachineId);
+        Assert.Null(ip1.VirtualMachineId);
+        var job = db.ProvisioningJobs.Single();
+        Assert.Contains("Production web tier", job.PayloadJson);
+    }
+
+    [Fact]
     public async Task DeployVmAsync_FailsWhenNoFreeIpAvailable()
     {
         await using var db = TestDbFactory.Create();

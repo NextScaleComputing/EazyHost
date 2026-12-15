@@ -73,7 +73,7 @@ public class MockProxmoxService : IProxmoxService
     public Task<string> DeleteVmOnNodeAsync(ProxmoxNode node, string nodeName, int vmId, CancellationToken ct = default)
         => DeleteVmAsync(node, vmId, ct);
 
-    public async Task ConfigureVmAsync(ProxmoxNode node, int vmId, int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, CancellationToken ct = default)
+    public async Task ConfigureVmAsync(ProxmoxNode node, int vmId, int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, string? description = null, CancellationToken ct = default)
     {
         _logger.LogInformation("[MockProxmox] Configuring VM {VmId}: {Cores} vCPU, {Mem}MB RAM, IP={Ip}, GW={Gw}", vmId, cpuCores, memoryMb, ipCidr, gateway);
         await Task.Delay(600, ct);

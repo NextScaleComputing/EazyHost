@@ -103,9 +103,11 @@ public class VmDeployRequest
     public Guid? ProxmoxNodeId { get; set; }
     public Guid? ProjectId { get; set; }
     public Guid? IpGroupId { get; set; }
+    public Guid? IpAddressId { get; set; }
     public Guid VmPlanId { get; set; }
     public Guid OsTemplateId { get; set; }
     public string Hostname { get; set; } = string.Empty;
+    public string? Notes { get; set; }
     public string? RootUsername { get; set; }
     public string RootPassword { get; set; } = string.Empty;
     public string? SshPublicKey { get; set; }
@@ -130,6 +132,7 @@ public class ProvisioningPayload
 {
     public string? RootPassword { get; set; }
     public string? SshPublicKey { get; set; }
+    public string? Notes { get; set; }
     public Guid? NewOsTemplateId { get; set; }
     public string? TriggeredByUserId { get; set; }
     public Guid? TargetNodeId { get; set; }
