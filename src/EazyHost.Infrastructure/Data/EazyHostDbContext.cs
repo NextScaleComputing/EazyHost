@@ -42,6 +42,7 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<AlertRule> AlertRules => Set<AlertRule>();
     public DbSet<AlertChannel> AlertChannels => Set<AlertChannel>();
     public DbSet<AlertIncident> AlertIncidents => Set<AlertIncident>();
+    public DbSet<McpApiKey> McpApiKeys => Set<McpApiKey>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

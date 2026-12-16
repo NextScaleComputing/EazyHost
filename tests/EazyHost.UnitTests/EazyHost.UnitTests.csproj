@@ -18,6 +18,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\EazyHost.Core\EazyHost.Core.csproj" />
     <ProjectReference Include="..\..\src\EazyHost.Infrastructure\EazyHost.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\EazyHost.Api\EazyHost.Api.csproj" />
     <ProjectReference Include="..\..\src\EazyHost.DockerAgent\EazyHost.DockerAgent.csproj" />
     <ProjectReference Include="..\..\src\EazyHost.HyperVAgent\EazyHost.HyperVAgent.csproj" />
   </ItemGroup>

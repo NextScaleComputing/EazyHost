@@ -1,0 +1,268 @@
+@model List<EazyHost.Core.Models.McpApiKeySummaryDto>
+@using EazyHost.Core.Enums
+@{
+    ViewData["Title"] = "MCP API Keys";
+    var isAdmin = (bool)(ViewBag.IsAdmin ?? false);
+    var showAll = (bool)(ViewBag.ShowAll ?? false);
+    var returnView = showAll ? "all" : "mine";
+    var mcpEndpointUrl = (string?)ViewBag.McpEndpointUrl ?? $"{Context.Request.Scheme}://{Context.Request.Host.Host}:5095/mcp";
+    var newKey = TempData["NewMcpApiKey"] as string;
+    var newKeyName = TempData["NewMcpApiKeyName"] as string;
+    var activeCount = Model.Count(k => k.IsActive);
+
+    var sampleConfig = System.Text.Json.JsonSerializer.Serialize(new
+    {
+        mcpServers = new
+        {
+            eazyhost = new
+            {
+                url = mcpEndpointUrl,
+                headers = new Dictionary<string, string>
+                {
+                    ["X-Api-Key"] = string.IsNullOrWhiteSpace(newKey) ? "<your-mcp-api-key>" : newKey
+                }
+            }
+        }
+    }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+}
+
+<div class="w-full px-5 sm:px-7 py-6 space-y-5"
+     x-data="{
+         drawerOpen: false,
+         showSnippet: @(string.IsNullOrWhiteSpace(newKey) ? "false" : "true"),
+         search: '',
+         copiedKey: '',
+         copyText(value, id) {
+             navigator.clipboard.writeText(value);
+             this.copiedKey = id;
+             setTimeout(() => { if (this.copiedKey === id) this.copiedKey = ''; }, 1800);
+         }
+     }"
+     @@keydown.escape.window="drawerOpen = false">
+
+    <!-- Page Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-2xl font-bold text-slate-900 tracking-tight">MCP API Keys</h1>
+                <p class="text-[13px] text-slate-500">Issue scoped, revocable keys for AI clients connecting to the EazyHost MCP server.</p>
+            </div>
+        </div>
+        <button type="button" @@click="drawerOpen = true"
+                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer self-start sm:self-auto">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+            Create API Key
+        </button>
+    </div>
+
+    <!-- One-time Plaintext Key Reveal -->
+    @if (!string.IsNullOrWhiteSpace(newKey))
+    {
+        <div class="bg-white rounded-xl border border-emerald-300 p-5 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 inline-flex items-center justify-center shrink-0">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12" /></svg>
+                    </span>
+                    <div>
+                        <div class="text-sm font-semibold text-slate-900">Save your new key@(string.IsNullOrWhiteSpace(newKeyName) ? "" : $": {newKeyName}")</div>
+                        <div class="text-xs text-slate-500">For security, this secret is only shown once and cannot be retrieved later.</div>
+                    </div>
+                </div>
+                <button type="button" data-copy="@newKey" @@click="copyText($el.dataset.copy, 'new-key')"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors cursor-pointer self-start sm:self-auto">
+                    <span x-show="copiedKey !== 'new-key'">Copy Key</span>
+                    <span x-show="copiedKey === 'new-key'" x-cloak>Copied</span>
+                </button>
+            </div>
+            <div class="rounded-lg bg-slate-50 border border-slate-200 px-3.5 py-2.5 font-mono text-xs text-slate-900 break-all select-all">@newKey</div>
+        </div>
+    }
+
+    <!-- MCP Endpoint & Client Config Card -->
+    <div class="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span class="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold shrink-0">Streamable HTTP</span>
+                <span class="font-mono text-xs text-slate-700 truncate" title="@mcpEndpointUrl">@mcpEndpointUrl</span>
+                <button type="button" data-copy="@mcpEndpointUrl" @@click="copyText($el.dataset.copy, 'mcp-url')"
+                        class="p-1 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer shrink-0"
+                        title="Copy MCP endpoint URL">
+                    <svg x-show="copiedKey !== 'mcp-url'" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                    <svg x-show="copiedKey === 'mcp-url'" x-cloak class="w-3.5 h-3.5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12" /></svg>
+                </button>
+            </div>
+            <button type="button" @@click="showSnippet = !showSnippet"
+                    class="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer self-start sm:self-auto">
+                <span x-text="showSnippet ? 'Hide client config' : 'Show MCP client config'"></span>
+            </button>
+        </div>
+
+        <div x-show="showSnippet" x-cloak class="relative">
+            <pre class="rounded-lg bg-slate-900 text-slate-100 p-3.5 font-mono text-xs overflow-x-auto leading-relaxed">@sampleConfig</pre>
+            <button type="button" data-copy="@sampleConfig" @@click="copyText($el.dataset.copy, 'mcp-json')"
+                    class="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-medium border border-slate-700 transition-colors cursor-pointer">
+                <span x-show="copiedKey !== 'mcp-json'">Copy JSON</span>
+                <span x-show="copiedKey === 'mcp-json'" x-cloak>Copied</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Keys Table Card -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-3 flex-wrap">
+                <h2 class="text-base font-semibold text-slate-900">
+                    API Keys <span class="text-slate-400 font-normal tabular-nums">(@activeCount active / @Model.Count total)</span>
+                </h2>
+                @if (isAdmin)
+                {
+                    <div class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+                        <a href="/McpKeys?view=mine"
+                           class="px-2.5 py-1 rounded-md transition-colors @(!showAll ? "bg-white text-blue-700 shadow-xs" : "text-slate-600 hover:text-slate-900")">
+                            My Keys
+                        </a>
+                        <a href="/McpKeys?view=all"
+                           class="px-2.5 py-1 rounded-md transition-colors @(showAll ? "bg-white text-blue-700 shadow-xs" : "text-slate-600 hover:text-slate-900")">
+                            All Users
+                        </a>
+                    </div>
+                }
+            </div>
+            <div class="relative w-full sm:w-64">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+                <input x-model="search" type="search" placeholder="Search name, prefix, user..."
+                       class="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+            </div>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600 text-[13px] font-semibold">
+                    <tr>
+                        <th class="px-5 py-3 text-left">Key Name</th>
+                        @if (showAll)
+                        {
+                            <th class="px-5 py-3 text-left">Owner</th>
+                        }
+                        <th class="px-5 py-3 text-left">Scope</th>
+                        <th class="px-5 py-3 text-left">Status</th>
+                        <th class="px-5 py-3 text-left">Last Used</th>
+                        <th class="px-5 py-3 text-left">Expires</th>
+                        <th class="px-5 py-3 text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                    @if (Model.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="@(showAll ? 7 : 6)" class="px-5 py-12 text-center">
+                                <div class="text-slate-500 text-sm">No MCP API keys have been created yet.</div>
+                                <button type="button" @@click="drawerOpen = true"
+                                        class="mt-3 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-sm transition-colors cursor-pointer">
+                                    Create your first MCP API key
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var k in Model)
+                    {
+                        var scopeLabel = k.Scope switch
+                        {
+                            McpApiKeyScope.ReadOnly => "Read Only",
+                            McpApiKeyScope.FullAdmin => "Full Admin",
+                            _ => "Read & Write"
+                        };
+                        var scopeClass = k.Scope switch
+                        {
+                            McpApiKeyScope.ReadOnly => "bg-slate-50 text-slate-700 border-slate-200",
+                            McpApiKeyScope.FullAdmin => "bg-blue-50 text-blue-700 border-blue-200",
+                            _ => "bg-sky-50 text-sky-700 border-sky-200"
+                        };
+                        var statusLabel = k.RevokedAtUtc.HasValue
+                            ? "Revoked"
+                            : k.IsExpired ? "Expired" : "Active";
+                        var statusClass = k.IsActive
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : k.RevokedAtUtc.HasValue
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : "bg-amber-50 text-amber-700 border-amber-200";
+                        var searchText = $"{k.Name} {k.KeyPrefix} {k.UserEmail} {k.UserFullName} {scopeLabel} {statusLabel}".ToLowerInvariant();
+                        <tr class="hover:bg-slate-50/80 transition-colors duration-150"
+                            data-search="@searchText"
+                            x-show="!search || $el.dataset.search.includes(search.toLowerCase())">
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <div class="font-semibold text-slate-900">@k.Name</div>
+                                <div class="font-mono text-xs text-slate-500 mt-0.5">@(k.KeyPrefix)••••••••</div>
+                            </td>
+                            @if (showAll)
+                            {
+                                <td class="px-5 py-3.5 whitespace-nowrap">
+                                    <div class="font-medium text-slate-900">@k.UserFullName</div>
+                                    <div class="font-mono text-xs text-slate-500">@k.UserEmail</div>
+                                </td>
+                            }
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold border @scopeClass">
+                                    @scopeLabel
+                                </span>
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold border @statusClass">
+                                    @statusLabel
+                                </span>
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap text-xs text-slate-600 tabular-nums">
+                                @if (k.LastUsedAtUtc.HasValue)
+                                {
+                                    <div>@k.LastUsedAtUtc.Value.ToString("yyyy-MM-dd HH:mm") UTC</div>
+                                    @if (!string.IsNullOrWhiteSpace(k.LastUsedIp))
+                                    {
+                                        <div class="font-mono text-slate-400">@k.LastUsedIp</div>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="text-slate-400">Never</span>
+                                }
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap text-xs text-slate-600 tabular-nums">
+                                @(k.ExpiresAtUtc.HasValue ? k.ExpiresAtUtc.Value.ToString("yyyy-MM-dd") : "Never")
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap text-right">
+                                <div class="inline-flex items-center gap-1.5">
+                                    @if (k.IsActive)
+                                    {
+                                        <form asp-controller="McpKeys" asp-action="Revoke" asp-route-id="@k.Id" method="post" class="inline"
+                                              onsubmit="return confirm('Revoke MCP API key \'@k.Name\'? Connected MCP clients using this key will immediately lose access.');">
+                                            <input type="hidden" name="returnView" value="@returnView" />
+                                            <button type="submit"
+                                                    class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 hover:border-amber-200 text-xs font-semibold text-slate-700 hover:text-amber-700 transition-colors cursor-pointer">
+                                                Revoke
+                                            </button>
+                                        </form>
+                                    }
+                                    <form asp-controller="McpKeys" asp-action="Delete" asp-route-id="@k.Id" method="post" class="inline"
+                                          onsubmit="return confirm('Permanently delete MCP API key \'@k.Name\'?');">
+                                        <input type="hidden" name="returnView" value="@returnView" />
+                                        <button type="submit"
+                                                class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-xs font-semibold text-rose-600 transition-colors cursor-pointer">
+                                            Delete
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <partial name="_CreateKeyDrawer" />
+</div>

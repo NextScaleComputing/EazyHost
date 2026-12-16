@@ -29,6 +29,7 @@
     var dockerRegistriesActive = IsActive("DockerCatalogAdmin", "Registries");
     var usersActive = IsActive("AdminUsers") || IsActive("Users", "Details");
     var oauthActive = IsActive("OAuthServers");
+    var mcpKeysActive = IsActive("McpKeys");
     var alertSettingsActive = IsActive("AlertSettings");
     var logsActive = IsActive("Logs");
 }
@@ -226,6 +227,15 @@
                     <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                 </svg>
                 <span x-show="!sidebarCollapsed" class="truncate">OAuth Servers</span>
+            </a>
+
+            <a href="/McpKeys" title="MCP API Keys"
+               :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : 'px-3'"
+               class="group flex items-center gap-3 py-2 rounded-lg text-sm transition-colors duration-150 cursor-pointer @ItemClass(mcpKeysActive)">
+                <svg class="w-[18px] h-[18px] shrink-0 @IconClass(mcpKeysActive)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
+                </svg>
+                <span x-show="!sidebarCollapsed" class="truncate">MCP API Keys</span>
             </a>
 
             <a href="/AlertSettings" title="Alerts &amp; Channels"
