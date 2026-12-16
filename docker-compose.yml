@@ -30,6 +30,9 @@ services:
       Jwt__Audience: "EazyHost.Clients"
       Jwt__SecretKey: "${JWT_SECRET_KEY}"
       Jwt__ExpiryMinutes: "1440"
+      Mcp__Enabled: "${MCP_ENABLED:-true}"
+      Mcp__ApiKey: "${MCP_API_KEY:-}"
+      Mcp__ApiKeyUserEmail: "${MCP_API_KEY_USER_EMAIL:-admin@eazyhost.local}"
       DataProtection__KeysPath: "/root/.aspnet/DataProtection-Keys"
     volumes:
       - /opt/eazyhost/dp-keys:/root/.aspnet/DataProtection-Keys

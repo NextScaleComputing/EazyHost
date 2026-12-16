@@ -74,6 +74,7 @@ public static class DependencyInjection
         services.AddScoped<IAlertEvaluationService, AlertEvaluationService>();
         services.AddScoped<IHealthMonitorService, HealthMonitorService>();
         services.AddScoped<IAlertManagementService, AlertManagementService>();
+        services.AddScoped<IMcpApiKeyService, McpApiKeyService>();
 
         var logChannel = new SystemLogChannel();
         services.AddSingleton(logChannel);

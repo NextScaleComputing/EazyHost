@@ -8,6 +8,7 @@
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.0" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.13" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />
+    <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
     <PackageVersion Include="Scalar.AspNetCore" Version="3.5.0" />
 
     <!-- EF Core & Identity (pinned to 9.0.0 for Pomelo.EntityFrameworkCore.MySql 9.0.0 compatibility) -->
