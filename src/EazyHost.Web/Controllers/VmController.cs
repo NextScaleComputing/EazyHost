@@ -24,11 +24,12 @@ public class VmController : Controller
     private readonly IHyperVService _hyperV;
     private readonly IVmScriptService _vmScripts;
     private readonly GuacamoleProxyService _guac;
+    private readonly IVmPdfExportService _pdfExport;
     private readonly IMemoryCache _cache;
     private readonly ILogger<VmController> _logger;
     private static readonly TimeSpan LiveSpecsCacheTtl = TimeSpan.FromMinutes(5);
 
-    public VmController(EazyHostDbContext db, IVmService vmService, IWalletService wallet, IProxmoxService proxmox, IHyperVService hyperV, IVmScriptService vmScripts, GuacamoleProxyService guac, IMemoryCache cache, ILogger<VmController> logger)
+    public VmController(EazyHostDbContext db, IVmService vmService, IWalletService wallet, IProxmoxService proxmox, IHyperVService hyperV, IVmScriptService vmScripts, GuacamoleProxyService guac, IVmPdfExportService pdfExport, IMemoryCache cache, ILogger<VmController> logger)
     {
         _db = db;
         _vmService = vmService;
@@ -37,6 +38,7 @@ public class VmController : Controller
         _hyperV = hyperV;
         _vmScripts = vmScripts;
         _guac = guac;
+        _pdfExport = pdfExport;
         _cache = cache;
         _logger = logger;
     }
@@ -433,6 +435,74 @@ public class VmController : Controller
 
         return View(model);
     }
+
+    [HttpPost("/Vms/{id:guid}/ExportPdf")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ExportPdf(Guid id, [FromForm] VmPdfExportRequest request)
+    {
+        var vm = await LoadVmForPdfAsync(id);
+        if (vm == null) return NotFound();
+
+        ProxmoxVmHardwareConfig? hardwareConfig = null;
+        if (vm.ProxmoxNode.HypervisorType == HypervisorType.Proxmox && vm.ProxmoxVmId.HasValue &&
+            vm.Status is not (VmStatus.Pending or VmStatus.Provisioning or VmStatus.Deleting or VmStatus.Deleted))
+        {
+            hardwareConfig = await SafeFetchAsync(
+                () => _proxmox.GetVmHardwareConfigAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value),
+                ex => _logger.LogWarning(ex, "Could not load live Proxmox hardware config for PDF export of VM {VmId}", vm.Id));
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Password) && request.UseStoredPassword)
+        {
+            var secretRes = await _vmService.RevealInitialPasswordAsync(UserId, id, IsAdmin);
+            if (secretRes.Success) request.Password = secretRes.Data;
+        }
+
+        var nowUtc = DateTime.UtcNow;
+        var consoleUrl = $"{Request.Scheme}://{Request.Host}/Vms/{vm.Id}/Console";
+        var isWindows = EazyHost.Infrastructure.Services.VmScriptService.IsWindowsTemplate(vm.OsTemplate?.Name);
+        var pdfBytes = _pdfExport.GenerateVmInfoPdf(new VmPdfDocumentContext(vm, hardwareConfig, request, consoleUrl, isWindows, nowUtc));
+        var fileName = _pdfExport.BuildFileName(vm.Hostname, nowUtc);
+
+        Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+        return File(pdfBytes, "application/pdf", fileName);
+    }
+
+    [HttpPost("/Vms/{id:guid}/Secret/Reveal")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RevealSecret(Guid id, CancellationToken ct)
+    {
+        var res = await _vmService.RevealInitialPasswordAsync(UserId, id, IsAdmin, ct);
+        Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+        if (!res.Success) return BadRequest(new { error = res.Error });
+        return Json(new { password = res.Data });
+    }
+
+    [HttpPost("/Vms/{id:guid}/Secret/Remove")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RemoveSecret(Guid id, CancellationToken ct)
+    {
+        var res = await _vmService.RemoveInitialPasswordAsync(UserId, id, IsAdmin, ct);
+        TempData[res.Success ? "Success" : "Error"] = res.Success
+            ? "Stored initial password permanently removed from EazyHost."
+            : res.Error;
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    private Task<EazyHost.Core.Entities.VirtualMachine?> LoadVmForPdfAsync(Guid id) =>
+        _db.VirtualMachines
+            .AsNoTracking()
+            .Include(v => v.User)
+            .Include(v => v.VmPlan)
+            .Include(v => v.OsTemplate)
+            .Include(v => v.AssignedIp).ThenInclude(ip => ip!.IpGroup)
+            .Include(v => v.Project).ThenInclude(p => p!.Members)
+            .Include(v => v.ProxmoxNode).ThenInclude(n => n.ProxmoxCluster)
+            .Include(v => v.Shares)
+            .FirstOrDefaultAsync(v => v.Id == id && (
+                IsAdmin || v.UserId == UserId ||
+                v.Shares.Any(s => s.SharedWithUserId == UserId) ||
+                (v.ProjectId != null && v.Project!.Members.Any(m => m.UserId == UserId))));
 
     [HttpPost("/Vms/{id:guid}/Scripts/Run")]
     [ValidateAntiForgeryToken]
