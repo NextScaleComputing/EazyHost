@@ -300,3 +300,119 @@ public class ProxmoxVmBackupInfo
     public bool Protected { get; set; }
     public bool IsPbs { get; set; }
 }
+
+public class ProxmoxIsoInfo
+{
+    public string VolId { get; set; } = string.Empty;
+    public string Storage { get; set; } = string.Empty;
+    public string Filename { get; set; } = string.Empty;
+    public long SizeBytes { get; set; }
+}
+
+public class ProxmoxNodeBuildResources
+{
+    public Guid NodeId { get; set; }
+    public string NodeName { get; set; } = string.Empty;
+    public int SuggestedVmId { get; set; } = 9020;
+    public List<ProxmoxStorageInfo> IsoStorages { get; set; } = new();
+    public List<ProxmoxStorageInfo> ImageStorages { get; set; } = new();
+    public List<string> Bridges { get; set; } = new();
+    public List<ProxmoxIsoInfo> Isos { get; set; } = new();
+}
+
+public class ProxmoxTaskStatusInfo
+{
+    public string Upid { get; set; } = string.Empty;
+    public string Status { get; set; } = "running";
+    public string? ExitStatus { get; set; }
+    public string? LogTail { get; set; }
+    public bool IsRunning => Status.Equals("running", StringComparison.OrdinalIgnoreCase);
+    public bool IsOk => !IsRunning && string.Equals(ExitStatus, "OK", StringComparison.OrdinalIgnoreCase);
+}
+
+public class ProxmoxCreateBuilderVmRequest
+{
+    public int VmId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public Enums.OsFamily OsFamily { get; set; } = Enums.OsFamily.Windows;
+    public int CpuCores { get; set; } = 4;
+    public int MemoryMb { get; set; } = 8192;
+    public int DiskGb { get; set; } = 60;
+    public string DiskStorage { get; set; } = string.Empty;
+    public string Bridge { get; set; } = "vmbr0";
+    public string IsoVolume { get; set; } = string.Empty;
+    public string? VirtIoIsoVolume { get; set; }
+    public bool UseUefi { get; set; } = true;
+    public bool UseTpm { get; set; } = true;
+    public string? Description { get; set; }
+}
+
+public class ProxmoxBuilderVmSummary
+{
+    public Guid NodeId { get; set; }
+    public string NodeName { get; set; } = string.Empty;
+    public Guid ClusterId { get; set; }
+    public string ClusterName { get; set; } = string.Empty;
+    public int VmId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Status { get; set; } = "stopped";
+    public int MaxCpu { get; set; }
+    public long MaxMemBytes { get; set; }
+    public long MaxDiskBytes { get; set; }
+}
+
+public class ProxmoxTemplateImportCandidate
+{
+    public Guid ClusterId { get; set; }
+    public string ClusterName { get; set; } = string.Empty;
+    public Guid NodeId { get; set; }
+    public string NodeName { get; set; } = string.Empty;
+    public int VmId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public int MaxCpu { get; set; }
+    public long MaxMemBytes { get; set; }
+    public long MaxDiskBytes { get; set; }
+    public bool AlreadyRegistered { get; set; }
+    public Enums.OsFamily SuggestedOsFamily { get; set; } = Enums.OsFamily.Linux;
+    public Enums.TemplateProvisioningMethod SuggestedProvisioningMethod { get; set; } = Enums.TemplateProvisioningMethod.CloudInit;
+    public string SuggestedDefaultUsername { get; set; } = "ubuntu";
+    public string SuggestedSlug { get; set; } = string.Empty;
+}
+
+public class FinalizeBuilderVmRequest
+{
+    public Guid NodeId { get; set; }
+    public int VmId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Slug { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public Enums.OsFamily OsFamily { get; set; } = Enums.OsFamily.Windows;
+    public string? OsVersion { get; set; }
+    public string? Edition { get; set; }
+    public Enums.TemplateProvisioningMethod ProvisioningMethod { get; set; } = Enums.TemplateProvisioningMethod.CloudbaseInit;
+    public string DefaultUsername { get; set; } = "Administrator";
+    public int MinCpuCores { get; set; } = 2;
+    public int MinMemoryMb { get; set; } = 4096;
+    public int MinDiskGb { get; set; } = 50;
+    public decimal LicenseMonthlyPrice { get; set; } = 0m;
+    public bool AttachCloudInitDrive { get; set; } = true;
+    public bool QueueClusterSync { get; set; } = true;
+}
+
+public class ImportProxmoxTemplateRequest
+{
+    public Guid ClusterId { get; set; }
+    public int VmId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Slug { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public Enums.OsFamily OsFamily { get; set; } = Enums.OsFamily.Linux;
+    public string? OsVersion { get; set; }
+    public string? Edition { get; set; }
+    public Enums.TemplateProvisioningMethod ProvisioningMethod { get; set; } = Enums.TemplateProvisioningMethod.CloudInit;
+    public string DefaultUsername { get; set; } = "ubuntu";
+    public int MinCpuCores { get; set; } = 1;
+    public int MinMemoryMb { get; set; } = 512;
+    public int MinDiskGb { get; set; } = 10;
+    public decimal LicenseMonthlyPrice { get; set; } = 0m;
+}

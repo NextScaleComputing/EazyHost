@@ -38,4 +38,9 @@ public interface IProxmoxService
     Task<string> CreateBackupAsync(ProxmoxNode node, int vmId, string storage, string mode = "snapshot", string? notes = null, CancellationToken ct = default);
     Task<string> RestoreBackupAsync(ProxmoxNode node, int vmId, string backupVolId, string? targetStorage = null, CancellationToken ct = default);
     Task<ProxmoxDiskSmartInfo> GetDiskSmartAsync(ProxmoxNode node, string diskPath, CancellationToken ct = default);
+    Task<ProxmoxNodeBuildResources> GetNodeBuildResourcesAsync(ProxmoxNode node, CancellationToken ct = default);
+    Task<string> DownloadIsoFromUrlAsync(ProxmoxNode node, string storage, string url, string filename, CancellationToken ct = default);
+    Task<ProxmoxTaskStatusInfo> GetTaskStatusAsync(ProxmoxNode node, string upid, CancellationToken ct = default);
+    Task<string> CreateTemplateBuilderVmAsync(ProxmoxNode node, ProxmoxCreateBuilderVmRequest request, CancellationToken ct = default);
+    Task FinalizeBuilderVmToTemplateAsync(ProxmoxNode node, int vmId, string? cloudInitStorage, bool attachCloudInitDrive, CancellationToken ct = default);
 }

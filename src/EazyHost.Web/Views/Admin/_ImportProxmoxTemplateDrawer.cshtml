@@ -1,0 +1,119 @@
+@model EazyHost.Web.Models.AdminTemplatesViewModel
+@using EazyHost.Core.Enums
+
+<!-- Import Existing Templates from Proxmox Drawer -->
+<div x-show="importOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="import-drawer-title">
+    <div x-show="importOpen" x-transition.opacity @@click="importOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+    <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+        <div x-show="importOpen"
+             x-transition:enter="transform transition ease-out duration-200"
+             x-transition:enter-start="translate-x-full"
+             x-transition:enter-end="translate-x-0"
+             class="w-screen max-w-lg bg-white border-l border-slate-200 shadow-xl flex flex-col">
+            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                <div>
+                    <h2 id="import-drawer-title" class="text-base font-bold text-slate-900">Import from Proxmox</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">Discover existing Proxmox VM templates and register them in EazyHost.</p>
+                </div>
+                <button type="button" @@click="importOpen = false" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer" aria-label="Close">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                </button>
+            </div>
+
+            <div class="p-6 space-y-4 overflow-y-auto flex-1 text-sm">
+                <div class="flex items-end gap-2.5">
+                    <div class="flex-1">
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Proxmox Cluster</label>
+                        <select x-model="importClusterId" @@change="discoverTemplates()"
+                                class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 bg-white focus:border-blue-600 outline-none">
+                            <option value="">Select cluster...</option>
+                            @foreach (var c in Model.Clusters.Where(c => c.HypervisorType == HypervisorType.Proxmox))
+                            {
+                                <option value="@c.Id">@c.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <button type="button" @@click="discoverTemplates()" :disabled="discovering || !importClusterId"
+                            class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 font-semibold text-xs cursor-pointer">
+                        <span x-text="discovering ? 'Scanning...' : 'Scan'"></span>
+                    </button>
+                </div>
+
+                <template x-if="importError">
+                    <div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700" x-text="importError"></div>
+                </template>
+                <template x-if="importMessage">
+                    <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800" x-text="importMessage"></div>
+                </template>
+
+                <div class="space-y-3">
+                    <template x-if="!discovering && importClusterId && importCandidates.length === 0">
+                        <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-8 text-center text-xs text-slate-500">
+                            No QEMU templates found on this Proxmox cluster.
+                        </div>
+                    </template>
+
+                    <template x-for="cand in importCandidates" :key="`${cand.nodeName}-${cand.vmId}`">
+                        <div class="rounded-xl border border-slate-200 p-4 space-y-3 bg-white">
+                            <div class="flex items-start justify-between gap-3">
+                                <div>
+                                    <div class="flex items-center gap-2">
+                                        <span class="font-semibold text-slate-900" x-text="cand.name"></span>
+                                        <span class="px-2 py-0.5 rounded-md text-xs font-mono font-semibold bg-blue-50 text-blue-700 border border-blue-200" x-text="`VMID ${cand.vmId}`"></span>
+                                    </div>
+                                    <div class="text-xs text-slate-500 mt-0.5 font-mono"
+                                         x-text="`${cand.nodeName} · ${cand.maxCpu}c / ${formatBytes(cand.maxMemBytes)} / ${formatBytes(cand.maxDiskBytes)}`"></div>
+                                </div>
+                                <template x-if="cand.alreadyRegistered">
+                                    <span class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Registered</span>
+                                </template>
+                            </div>
+
+                            <template x-if="!cand.alreadyRegistered">
+                                <div class="pt-2 border-t border-slate-100 space-y-2.5">
+                                    <div class="grid grid-cols-2 gap-2.5">
+                                        <div>
+                                            <label class="block text-[11px] font-semibold text-slate-500 mb-1">Display Name</label>
+                                            <input type="text" x-model="cand.editName" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-blue-600 outline-none" />
+                                        </div>
+                                        <div>
+                                            <label class="block text-[11px] font-semibold text-slate-500 mb-1">Slug</label>
+                                            <input type="text" x-model="cand.editSlug" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono focus:border-blue-600 outline-none" />
+                                        </div>
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-2.5">
+                                        <div>
+                                            <label class="block text-[11px] font-semibold text-slate-500 mb-1">OS Family</label>
+                                            <select x-model="cand.editOsFamily" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white focus:border-blue-600 outline-none">
+                                                <option value="0">Linux</option>
+                                                <option value="1">Windows</option>
+                                                <option value="2">Other</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label class="block text-[11px] font-semibold text-slate-500 mb-1">Default User</label>
+                                            <input type="text" x-model="cand.editUser" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono focus:border-blue-600 outline-none" />
+                                        </div>
+                                    </div>
+                                    <div class="flex justify-end">
+                                        <button type="button" @@click="importCandidate(cand)" :disabled="cand.importing"
+                                                class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer">
+                                            <span x-text="cand.importing ? 'Importing...' : 'Import Template'"></span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+                <button type="button" @@click="importOpen = false; if (importedAny) window.location.reload();"
+                        class="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm cursor-pointer">
+                    Close
+                </button>
+            </div>
+        </div>
+    </div>
+</div>

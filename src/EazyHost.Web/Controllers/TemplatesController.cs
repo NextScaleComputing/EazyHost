@@ -1,7 +1,10 @@
+using System.Net.WebSockets;
 using EazyHost.Core.Entities;
 using EazyHost.Core.Enums;
 using EazyHost.Core.Interfaces;
+using EazyHost.Core.Models;
 using EazyHost.Infrastructure.Data;
+using EazyHost.Infrastructure.Services;
 using EazyHost.Web.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,11 +17,22 @@ public class TemplatesController : Controller
 {
     private readonly EazyHostDbContext _db;
     private readonly ITemplateSyncService _templateSync;
+    private readonly ITemplateBuilderService _builder;
+    private readonly IProxmoxService _proxmox;
+    private readonly ILogger<TemplatesController> _logger;
 
-    public TemplatesController(EazyHostDbContext db, ITemplateSyncService templateSync)
+    public TemplatesController(
+        EazyHostDbContext db,
+        ITemplateSyncService templateSync,
+        ITemplateBuilderService builder,
+        IProxmoxService proxmox,
+        ILogger<TemplatesController> logger)
     {
         _db = db;
         _templateSync = templateSync;
+        _builder = builder;
+        _proxmox = proxmox;
+        _logger = logger;
     }
 
     [HttpGet("/Templates")]
@@ -182,5 +196,200 @@ public class TemplatesController : Controller
         return !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)
             ? LocalRedirect(returnUrl)
             : RedirectToAction(nameof(Templates));
+    }
+
+    [HttpGet("/Templates/Builder/NodeResources")]
+    public async Task<IActionResult> BuilderNodeResources(Guid nodeId, CancellationToken ct)
+    {
+        var res = await _builder.GetNodeResourcesAsync(nodeId, ct);
+        return res.Success ? Ok(res.Data) : BadRequest(new { error = res.Error });
+    }
+
+    [HttpPost("/Templates/Builder/DownloadIso")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DownloadIso([FromForm] Guid nodeId, [FromForm] string storage, [FromForm] string url, [FromForm] string filename, CancellationToken ct)
+    {
+        var res = await _builder.StartIsoDownloadAsync(nodeId, storage, url, filename, ct);
+        return res.Success ? Ok(new { upid = res.Data }) : BadRequest(new { error = res.Error });
+    }
+
+    [HttpPost("/Templates/Builder/DownloadVirtIo")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DownloadVirtIo([FromForm] Guid nodeId, [FromForm] string storage, CancellationToken ct)
+    {
+        var res = await _builder.StartVirtIoIsoDownloadAsync(nodeId, storage, ct);
+        return res.Success ? Ok(new { upid = res.Data }) : BadRequest(new { error = res.Error });
+    }
+
+    [HttpGet("/Templates/Builder/TaskStatus")]
+    public async Task<IActionResult> BuilderTaskStatus(Guid nodeId, string upid, CancellationToken ct)
+    {
+        var res = await _builder.GetTaskStatusAsync(nodeId, upid, ct);
+        return res.Success ? Ok(res.Data) : BadRequest(new { error = res.Error });
+    }
+
+    [HttpPost("/Templates/Builder/Create")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateBuilderVm([FromForm] Guid nodeId, [FromForm] ProxmoxCreateBuilderVmRequest request, [FromForm] bool startImmediately = true, CancellationToken ct = default)
+    {
+        var res = await _builder.CreateBuilderVmAsync(nodeId, request, startImmediately, ct);
+        return res.Success ? Ok(res.Data) : BadRequest(new { error = res.Error });
+    }
+
+    [HttpGet("/Templates/Builder/Active")]
+    public async Task<IActionResult> ActiveBuilderVms(CancellationToken ct)
+    {
+        var res = await _builder.ListActiveBuilderVmsAsync(ct);
+        return res.Success ? Ok(res.Data) : BadRequest(new { error = res.Error });
+    }
+
+    [HttpPost("/Templates/Builder/Power")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> PowerBuilderVm([FromForm] Guid nodeId, [FromForm] int vmId, [FromForm] VmPowerAction action, CancellationToken ct)
+    {
+        var res = await _builder.PowerActionBuilderVmAsync(nodeId, vmId, action, ct);
+        return res.Success ? Ok(new { ok = true }) : BadRequest(new { error = res.Error });
+    }
+
+    [HttpPost("/Templates/Builder/Delete")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteBuilderVm([FromForm] Guid nodeId, [FromForm] int vmId, CancellationToken ct)
+    {
+        var res = await _builder.DeleteBuilderVmAsync(nodeId, vmId, ct);
+        return res.Success ? Ok(new { ok = true }) : BadRequest(new { error = res.Error });
+    }
+
+    [HttpPost("/Templates/Builder/Finalize")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> FinalizeBuilderVm(FinalizeBuilderVmRequest request, CancellationToken ct)
+    {
+        var res = await _builder.FinalizeBuilderVmAsync(request, ct);
+        if (!res.Success)
+            TempData["Error"] = res.Error!;
+        else
+            TempData["Success"] = $"Converted VMID {request.VmId} to OS template '{res.Data!.Name}'" +
+                (request.QueueClusterSync ? " and queued cluster sync." : ".");
+
+        return RedirectToAction(nameof(Templates));
+    }
+
+    [HttpGet("/Templates/Builder/Console")]
+    public async Task<IActionResult> BuilderConsole(Guid nodeId, int vmId, string? name = null, CancellationToken ct = default)
+    {
+        if (vmId < TemplateBuilderService.BuilderVmIdMin || vmId > TemplateBuilderService.BuilderVmIdMax)
+        {
+            TempData["Error"] = $"Console is only allowed for template builder VMIDs ({TemplateBuilderService.BuilderVmIdMin}-{TemplateBuilderService.BuilderVmIdMax}).";
+            return RedirectToAction(nameof(Templates));
+        }
+
+        var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == nodeId && n.IsActive && n.HypervisorType == HypervisorType.Proxmox, ct);
+        if (node == null)
+        {
+            TempData["Error"] = "Proxmox node not found.";
+            return RedirectToAction(nameof(Templates));
+        }
+
+        try
+        {
+            var ticket = await _proxmox.CreateVncTicketAsync(node, vmId, ct);
+            ViewBag.NodeId = node.Id;
+            ViewBag.NodeName = node.NodeName;
+            ViewBag.VmId = vmId;
+            ViewBag.VmName = string.IsNullOrWhiteSpace(name) ? $"builder-{vmId}" : name;
+            ViewBag.VncTicket = ticket.Ticket;
+            ViewBag.VncPort = ticket.Port;
+            return View("~/Views/Admin/BuilderConsole.cshtml");
+        }
+        catch (Exception ex)
+        {
+            TempData["Error"] = $"Failed to open builder console: {ex.Message}";
+            return RedirectToAction(nameof(Templates));
+        }
+    }
+
+    [HttpGet("/Templates/Builder/VncWebSocket")]
+    public async Task BuilderVncWebSocket(Guid nodeId, int vmId, [FromQuery] string ticket, [FromQuery] int port)
+    {
+        if (!HttpContext.WebSockets.IsWebSocketRequest ||
+            vmId < TemplateBuilderService.BuilderVmIdMin ||
+            vmId > TemplateBuilderService.BuilderVmIdMax ||
+            string.IsNullOrWhiteSpace(ticket) ||
+            port <= 0)
+        {
+            HttpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
+        var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == nodeId && n.IsActive && n.HypervisorType == HypervisorType.Proxmox, HttpContext.RequestAborted);
+        if (node == null)
+        {
+            HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        try
+        {
+            using var proxmoxWs = await _proxmox.ConnectVncWebSocketAsync(
+                node,
+                vmId,
+                new ProxmoxConsoleTicket { Ticket = ticket, Port = port },
+                HttpContext.RequestAborted);
+
+            var requestedProtocol = HttpContext.WebSockets.WebSocketRequestedProtocols.FirstOrDefault();
+            using var browserWs = requestedProtocol != null
+                ? await HttpContext.WebSockets.AcceptWebSocketAsync(requestedProtocol)
+                : await HttpContext.WebSockets.AcceptWebSocketAsync();
+
+            var ct = HttpContext.RequestAborted;
+            await Task.WhenAny(
+                PumpWebSocketAsync(browserWs, proxmoxWs, ct),
+                PumpWebSocketAsync(proxmoxWs, browserWs, ct));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Builder VNC WebSocket proxy failed for node {NodeId} VMID {VmId}", nodeId, vmId);
+            if (!HttpContext.Response.HasStarted)
+                HttpContext.Response.StatusCode = StatusCodes.Status502BadGateway;
+        }
+    }
+
+    [HttpGet("/Templates/Import/Discover")]
+    public async Task<IActionResult> DiscoverProxmoxTemplates(Guid clusterId, CancellationToken ct)
+    {
+        var res = await _builder.DiscoverProxmoxTemplatesAsync(clusterId, ct);
+        return res.Success ? Ok(res.Data) : BadRequest(new { error = res.Error });
+    }
+
+    [HttpPost("/Templates/Import/Add")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ImportProxmoxTemplate([FromForm] ImportProxmoxTemplateRequest request, CancellationToken ct)
+    {
+        var res = await _builder.ImportProxmoxTemplateAsync(request, ct);
+        return res.Success
+            ? Ok(new { ok = true, id = res.Data!.Id, name = res.Data.Name })
+            : BadRequest(new { error = res.Error });
+    }
+
+    private static async Task PumpWebSocketAsync(WebSocket source, WebSocket destination, CancellationToken ct)
+    {
+        var buffer = new byte[16 * 1024];
+        try
+        {
+            while (source.State == WebSocketState.Open && destination.State == WebSocketState.Open && !ct.IsCancellationRequested)
+            {
+                var result = await source.ReceiveAsync(buffer, ct);
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    await destination.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closed", ct);
+                    break;
+                }
+
+                await destination.SendAsync(new ArraySegment<byte>(buffer, 0, result.Count), result.MessageType, result.EndOfMessage, ct);
+            }
+        }
+        catch
+        {
+            // Connection closed by client or Proxmox
+        }
     }
 }

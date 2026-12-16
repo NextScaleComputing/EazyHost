@@ -59,6 +59,7 @@ public static class DependencyInjection
         services.AddSingleton<ISshScriptRunner, SshScriptRunner>();
         services.AddScoped<IVmScriptService, VmScriptService>();
         services.AddScoped<ITemplateSyncService, TemplateSyncService>();
+        services.AddScoped<ITemplateBuilderService, TemplateBuilderService>();
         services.AddSingleton<ProxmoxSshMigrationRunner>();
         services.AddScoped<IVmMigrationService, VmMigrationService>();
         services.AddMemoryCache();

@@ -1,0 +1,124 @@
+<!-- Finalize Builder VM to Template Drawer -->
+<div x-show="finalizeOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="finalize-drawer-title">
+    <div x-show="finalizeOpen" x-transition.opacity @@click="finalizeOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+    <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+        <div x-show="finalizeOpen"
+             x-transition:enter="transform transition ease-out duration-200"
+             x-transition:enter-start="translate-x-full"
+             x-transition:enter-end="translate-x-0"
+             class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                <div>
+                    <h2 id="finalize-drawer-title" class="text-base font-bold text-slate-900">Finalize &amp; Convert to Template</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">Ejects ISOs, attaches Cloud-Init drive, converts VMID <span class="font-mono font-semibold" x-text="finalizeItem.vmId"></span> to a template, and registers it in EazyHost.</p>
+                </div>
+                <button type="button" @@click="finalizeOpen = false" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer" aria-label="Close">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                </button>
+            </div>
+
+            <form action="/Templates/Builder/Finalize" method="post" class="p-6 space-y-4 overflow-y-auto flex-1 text-sm">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="NodeId" :value="finalizeItem.nodeId" />
+                <input type="hidden" name="VmId" :value="finalizeItem.vmId" />
+
+                <div class="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+                    Make sure the builder VM is <strong>shut down</strong> (for Windows, run <code class="font-mono">sysprep /generalize /oobe /shutdown</code> inside the VM first).
+                </div>
+
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1.5">Template Display Name</label>
+                    <input name="Name" x-model="finalizeItem.name" required placeholder="Windows Server 2025 Standard"
+                           class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Slug</label>
+                        <input name="Slug" x-model="finalizeItem.slug" required placeholder="windows-server-2025"
+                               class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-xs focus:border-blue-600 outline-none" />
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Default User</label>
+                        <input name="DefaultUsername" x-model="finalizeItem.defaultUsername" required
+                               class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-xs focus:border-blue-600 outline-none" />
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">OS Family</label>
+                        <select name="OsFamily" x-model="finalizeItem.osFamily" @@change="onFinalizeFamilyChange()"
+                                class="w-full rounded-xl border border-slate-300 px-3 py-2.5 bg-white focus:border-blue-600 outline-none">
+                            <option value="1">Windows</option>
+                            <option value="0">Linux</option>
+                            <option value="2">Other</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Provisioning</label>
+                        <select name="ProvisioningMethod" x-model="finalizeItem.provisioningMethod"
+                                class="w-full rounded-xl border border-slate-300 px-3 py-2.5 bg-white focus:border-blue-600 outline-none">
+                            <option value="1">Cloudbase-Init</option>
+                            <option value="0">Cloud-Init</option>
+                            <option value="2">None</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">OS Version</label>
+                        <input name="OsVersion" x-model="finalizeItem.osVersion" placeholder="2025"
+                               class="w-full rounded-xl border border-slate-300 px-3 py-2 focus:border-blue-600 outline-none" />
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Edition</label>
+                        <input name="Edition" x-model="finalizeItem.edition" placeholder="Standard / Datacenter"
+                               class="w-full rounded-xl border border-slate-300 px-3 py-2 focus:border-blue-600 outline-none" />
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-3">
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Min vCPU</label>
+                        <input name="MinCpuCores" type="number" min="1" x-model.number="finalizeItem.minCpuCores" required
+                               class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 outline-none" />
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Min RAM (MB)</label>
+                        <input name="MinMemoryMb" type="number" min="128" step="128" x-model.number="finalizeItem.minMemoryMb" required
+                               class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 outline-none" />
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Min Disk (GB)</label>
+                        <input name="MinDiskGb" type="number" min="1" x-model.number="finalizeItem.minDiskGb" required
+                               class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 outline-none" />
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1.5">Description</label>
+                    <input name="Description" x-model="finalizeItem.description" placeholder="Windows Server 2025 with VirtIO & Cloudbase-Init"
+                           class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 outline-none" />
+                </div>
+
+                <div class="space-y-2 pt-1 text-xs text-slate-700">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" name="AttachCloudInitDrive" value="true" x-model="finalizeItem.attachCloudInitDrive" class="rounded border-slate-300 text-blue-600" />
+                        <span>Attach Proxmox Cloud-Init drive on <code class="font-mono">ide2</code> (for Cloud-Init / Cloudbase-Init)</span>
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" name="QueueClusterSync" value="true" x-model="finalizeItem.queueClusterSync" class="rounded border-slate-300 text-blue-600" />
+                        <span>Queue template sync to other Proxmox cluster nodes after conversion</span>
+                    </label>
+                </div>
+
+                <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                    <button type="button" @@click="finalizeOpen = false" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Convert &amp; Register Template</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
