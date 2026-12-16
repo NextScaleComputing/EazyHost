@@ -1,0 +1,57 @@
+name: Build & Push Docker Images (linux/amd64)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-push:
+    runs-on: [ self-hosted, mac-mini ]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub (if secrets configured)
+        shell: bash
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          else
+            echo "No DOCKERHUB_* secrets configured; using runner's existing Docker login."
+          fi
+
+      - name: Compute short SHA
+        id: meta
+        shell: bash
+        run: echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Build & push bitengine/eazyhost-web (linux/amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/EazyHost.Web/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            bitengine/eazyhost-web:latest
+            bitengine/eazyhost-web:${{ steps.meta.outputs.short_sha }}
+
+      - name: Build & push bitengine/eazyhost-api (linux/amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/EazyHost.Api/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            bitengine/eazyhost-api:latest
+            bitengine/eazyhost-api:${{ steps.meta.outputs.short_sha }}

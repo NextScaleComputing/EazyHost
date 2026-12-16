@@ -1,34 +1,34 @@
 # EazyHost — Multi-Hypervisor & Docker Cloud Hosting Platform
 
-An enterprise virtualization and container hosting control plane built with **ASP.NET Core (.NET 10)**, **Entity Framework Core (MariaDB/MySQL)**, **Proxmox VE (KVM + Cloud-Init)**, **Hyper-V**, and **Docker**.
+An enterprise Virtual Machine and Container hosting control panel powered by **ASP.NET Core (.NET 10)**, **MariaDB (EF Core)**, **Proxmox VE**, **Microsoft Hyper-V**, **Proxmox Backup Server (PBS)**, and **Docker Compose**.
 
 ---
 
 ## Architecture
 
-The solution (`EazyHost.slnx`) is modularized so the Web Portal, REST API, and host agents share a single domain and infrastructure core:
+The solution (`EazyHost.slnx`) uses root-level `Directory.Build.props` and Central Package Management (`Directory.Packages.props`):
 
 | Project | Purpose |
 | --- | --- |
-| `src/EazyHost.Core` | UI-agnostic domain entities, enums, DTOs, and service interfaces. |
-| `src/EazyHost.Infrastructure` | EF Core (`Pomelo.EntityFrameworkCore.MySql`), database migrations & `DbSeeder`, Proxmox VE / Hyper-V / Docker Host / Docker Agent / NAS / PBS clients, IPAM, OAuth/SSO, and background workers (`ProvisioningWorker`, `TemplateSyncWorker`, `VmMigrationWorker`, `VmScriptWorker`). |
-| `src/EazyHost.Web` | ASP.NET Core MVC + Tailwind CSS admin & customer portal, noVNC & Guacamole (`guacd`) WebSocket console proxies, audit logging, and automatic startup database migration. |
-| `src/EazyHost.Api` | JWT-authenticated REST API + Scalar OpenAPI documentation for mobile and SPA clients. |
-| `src/EazyHost.DockerAgent` | Lightweight Docker host management agent deployed on managed Linux Docker nodes. |
-| `src/EazyHost.HyperVAgent` | Lightweight Windows Hyper-V host management agent deployed on managed Hyper-V servers. |
+| `src/EazyHost.Core` | UI-agnostic domain entities, enums, DTOs/models, service interfaces, and security utilities (`ApiKeyValidator`). |
+| `src/EazyHost.Infrastructure` | EF Core (`EazyHostDbContext` + `Data/Configurations/`), Pomelo MariaDB provider, Identity setup, Proxmox VE / PBS / Hyper-V / Docker Host / Docker Agent / NAS / OAuth / SSH / IPAM / Wallet / VM & Migration services, and background workers (`ProvisioningWorker`, `VmScriptWorker`, `TemplateSyncWorker`, `VmMigrationWorker`). |
+| `src/EazyHost.Web` | ASP.NET Core MVC + Tailwind CSS + Alpine.js admin & customer control panel, noVNC & Guacamole (`guacd`) WebSocket console proxies, audit logging, and automatic startup database migration. |
+| `src/EazyHost.Api` | JWT-authenticated REST API, Streamable HTTP MCP server (`/mcp`), and Scalar OpenAPI documentation with config-driven CORS (`Cors:AllowedOrigins`). |
+| `src/EazyHost.DockerAgent` | Lightweight host agent deployed on managed Linux Docker nodes (`X-Api-Key` protected). |
+| `src/EazyHost.HyperVAgent` | Windows Service agent deployed on Hyper-V hosts for VM provisioning, telemetry, power controls, inspection, and VHD/VHDX export sessions (`X-Api-Key` protected). |
+| `tests/EazyHost.UnitTests` | xUnit test suite covering IPAM allocation, wallet ledger, Docker Compose rendering/proxy injection, VM provisioning/RBAC, and agent security/runners. |
 
 ---
 
 ## Features
 
-- **Proxmox VE & Hyper-V Management**: Multi-node cluster support, live node telemetry, automated Cloud-Init KVM cloning, disk resizing, power controls, snapshots, OS rebuild, and one-click import of existing cluster VMs.
-- **Cross-Node & Cross-Hypervisor Migrations**: Managed VM migration pipeline (`VmMigrationWorker`) and cross-node template synchronization (`TemplateSyncWorker`).
-- **Docker Apps & App Catalog**: Built-in starter DockerApp catalog, stack deployment to managed Docker nodes via `EazyHost.DockerAgent`, port allocation, and reverse-proxy integration.
-- **Linux VM Provisioning Scripts**: Built-in and custom SSH provisioning scripts (e.g., Docker & DockerAgent bootstrap) with execution history and live logs.
-- **Browser Console Access**: Authenticated noVNC WebSocket console and optional Apache Guacamole (`guacd`) proxy for RDP/VNC access.
-- **OAuth / SSO Authentication**: Configurable external OAuth/OIDC identity providers with PKCE and optional automatic user provisioning.
-- **Projects, Multi-User Sharing & RBAC**: Project grouping and per-VM sharing roles (`Viewer`, `Operator`, `CoAdmin`).
-- **IPAM, Storage, Backups & Audit Logs**: Managed static IPv4 subnet pools (`IpGroups`), storage/NAS & Proxmox Backup Server (PBS) integration, credit wallet ledger, and audit logging.
+- **Multi-Hypervisor Infrastructure**: Manage Proxmox VE clusters (KVM + Cloud-Init), Microsoft Hyper-V hosts (via `HyperVAgent`), Proxmox Backup Server (PBS), and Docker hosts from one unified console.
+- **VM Lifecycle & Access Control**: Cloud-Init deployment with custom username/password, OS rebuild, plan resize, snapshots, hardware panel, noVNC/Guacamole browser console, existing VM import, and multi-user VM sharing (`Viewer`, `Operator`, `CoAdmin`).
+- **Cross-Node & Hyper-V-to-Proxmox Migrations**: Managed VM migration pipeline (`VmMigrationWorker`) and cross-node template synchronization (`TemplateSyncWorker`).
+- **Docker App Catalog & Stacks**: Curated Compose templates, private Docker registries, automatic reverse-proxy label injection (Traefik, Caddy, Nginx Proxy Manager), and live stack actions via `DockerAgent`.
+- **Linux VM Provisioning Scripts**: Reusable multi-distro ad-hoc SSH script library with execution history and live logs.
+- **Storage (NAS), PBS & IPAM**: NAS appliance management, cluster storage links, Proxmox Backup Server integration, IPv4 subnet groups (`IpGroups`), bulk range import, and reservation tracking.
+- **Projects, OAuth SSO & Audit Logs**: Team-scoped projects, configurable OAuth/OIDC identity providers with PKCE, credit wallet ledger, and structured system/audit logs.
 
 ---
 
@@ -104,6 +104,46 @@ Default seeded administrator credentials (change immediately after first login):
 
 ---
 
+## MCP Server (Model Context Protocol)
+
+`EazyHost.Api` exposes a built-in **Streamable HTTP MCP server** at `/mcp` (for example `http://<host>:5095/mcp`), enabling AI assistants and IDE agents (Claude, Cursor, VS Code, Antigravity, etc.) to inspect and operate EazyHost infrastructure.
+
+### Authentication
+
+The `/mcp` endpoint supports three authentication modes:
+
+1. **Database-backed MCP API Keys (Recommended)**: Create scoped, expiring, revocable per-user keys (`ezm_...`) in the Web Portal at **Settings → MCP API Keys** (or via your profile menu at `/McpKeys`, or `POST /api/mcp-keys`). Keys are stored as SHA-256 hashes in `McpApiKeys` and support `ReadOnly`, `ReadWrite`, and `FullAdmin` (Admin-only) scopes. Pass via `X-Api-Key: ezm_...` or `Authorization: Bearer ezm_...`.
+2. **Per-user JWT Bearer** (`Authorization: Bearer <jwt>`): Obtain a token from `POST /api/auth/login`. Every MCP tool enforces the caller's exact EazyHost RBAC role (`Admin` vs `Customer`, VM shares, and Project roles).
+3. **Optional Static MCP API Key** (`X-Api-Key: <key>` or `Authorization: Bearer <key>`): Optionally set `MCP_API_KEY` in `.env` (or `Mcp:ApiKey` in `appsettings.json`) for headless admin access mapped to `Mcp:ApiKeyUserEmail` (defaults to `admin@eazyhost.local`). Validated using constant-time SHA-256 comparison (`ApiKeyValidator`).
+
+To disable the MCP endpoint completely, set `MCP_ENABLED=false` (or `Mcp:Enabled=false`).
+
+### Example MCP Client Configuration
+
+```json
+{
+  "mcpServers": {
+    "eazyhost": {
+      "url": "http://<host>:5095/mcp",
+      "headers": {
+        "X-Api-Key": "<your-MCP_API_KEY>"
+      }
+    }
+  }
+}
+```
+
+### Exposed Tool Domains
+
+- **Virtual Machines**: `list_vms`, `get_vm`, `get_vm_stats`, `deploy_vm`, `vm_power_action`, `resize_vm`, `rebuild_vm`, `migrate_vm`, `delete_vm`, `list_vm_snapshots`, `create_vm_snapshot`, `rollback_vm_snapshot`, `delete_vm_snapshot`, `list_vm_backups`, `create_vm_backup`
+- **Docker Apps & Catalog**: `list_docker_hosts`, `list_docker_catalog`, `list_docker_apps`, `get_docker_app`, `deploy_docker_app`, `docker_app_action`, `get_docker_app_logs`, `uninstall_docker_app`
+- **VM Provisioning Scripts**: `list_vm_scripts`, `list_vm_script_executions`, `run_vm_script`
+- **Catalog & Projects**: `list_vm_plans`, `list_os_templates`, `list_projects`
+- **Monitoring & Alerts**: `get_monitoring_overview`, `get_node_health`, `list_alert_incidents`, `acknowledge_alert_incident`, `resolve_alert_incident`, `list_alert_rules`
+- **Admin Infrastructure**: `get_admin_overview`, `list_clusters`, `list_nodes`, `get_node_details`, `list_ip_groups`, `import_proxmox_vms`
+
+---
+
 ## Proxmox VE Multi-Node Setup Notes
 
 ### Cloud-Init `cicustom` Snippets Across Cluster Nodes
@@ -143,7 +183,7 @@ docker build -f src/EazyHost.DockerAgent/Dockerfile -t bitengine/eazyhost-docker
 
 ---
 
-## Local Development
+## Local Development & Testing
 
 ### Prerequisites
 
@@ -152,10 +192,11 @@ docker build -f src/EazyHost.DockerAgent/Dockerfile -t bitengine/eazyhost-docker
 
 ### Run Locally
 
-1. Configure `src/EazyHost.Web/appsettings.Development.json` and `src/EazyHost.Api/appsettings.Development.json` (both gitignored) with your MariaDB `ConnectionStrings:DefaultConnection` and `Jwt:SecretKey`.
-2. Build and run:
+1. Configure `src/EazyHost.Web/appsettings.Development.json` and `src/EazyHost.Api/appsettings.Development.json` (both gitignored) with your MariaDB `ConnectionStrings:DefaultConnection` and `Jwt:SecretKey`. For production API deployments, configure allowed browser origins under `Cors:AllowedOrigins`.
+2. Build, test, and run:
    ```bash
-   dotnet build
+   dotnet build EazyHost.slnx
+   dotnet test EazyHost.slnx
    dotnet run --project src/EazyHost.Web --launch-profile https
    dotnet run --project src/EazyHost.Api --launch-profile https
    ```

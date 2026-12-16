@@ -2,6 +2,7 @@ FROM docker:27-cli AS docker-cli
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
+COPY Directory.Build.props Directory.Packages.props ./
 COPY src/EazyHost.Core/EazyHost.Core.csproj src/EazyHost.Core/
 COPY src/EazyHost.DockerAgent/EazyHost.DockerAgent.csproj src/EazyHost.DockerAgent/
 RUN dotnet restore src/EazyHost.DockerAgent/EazyHost.DockerAgent.csproj

@@ -131,6 +131,11 @@
         </div>
     </div>
 
+    @if (Model.Monitoring != null)
+    {
+        <partial name="_MonitoringOverviewPanel" model="Model.Monitoring" />
+    }
+
     <!-- Visual Fleet & Utilization Row -->
     <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <!-- Cluster Fleet Cards (Wider Left Column) -->

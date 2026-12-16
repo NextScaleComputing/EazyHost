@@ -40,7 +40,18 @@ public class ProxmoxNode
     public string? EncryptedSshPrivateKey { get; set; }
     public string? MigrationStagingPath { get; set; }
 
+    // Health Monitoring & Alert Mute settings
+    public bool? LastKnownOnline { get; set; }
+    public DateTime? LastHealthCheckUtc { get; set; }
+    public double? LastCpuUsagePercent { get; set; }
+    public double? LastMemoryUsagePercent { get; set; }
+    public double? LastStorageUsagePercent { get; set; }
+    public string? LastHealthError { get; set; }
+    public int ConsecutiveHealthFailures { get; set; }
+    public DateTime? AlertsMutedUntilUtc { get; set; }
+
     public ICollection<IpAddress> IpAddresses { get; set; } = new List<IpAddress>();
     public ICollection<VirtualMachine> VirtualMachines { get; set; } = new List<VirtualMachine>();
     public ICollection<DockerAppInstance> DockerAppInstances { get; set; } = new List<DockerAppInstance>();
+    public ICollection<NodeHealthSnapshot> HealthSnapshots { get; set; } = new List<NodeHealthSnapshot>();
 }

@@ -1,10 +1,20 @@
 @model EazyHost.Web.Models.VmDeployViewModel
 @using EazyHost.Core.Enums
-@using EazyHost.Infrastructure.Services
 @{
     ViewData["Title"] = "Deploy Virtual Machine";
+    var singleCluster = Model.Clusters.Count == 1 ? Model.Clusters[0] : null;
     var nodesJson = System.Text.Json.JsonSerializer.Serialize(
         Model.Clusters.SelectMany(c => c.Nodes.Select(n => new { id = n.Id, clusterId = c.Id, name = $"{n.Name} ({n.NodeName})" }))
+    );
+    var plansJson = System.Text.Json.JsonSerializer.Serialize(
+        Model.Plans.Select(p => new
+        {
+            id = p.Id.ToString(),
+            name = p.Name,
+            cpuCores = p.CpuCores,
+            memoryMb = p.MemoryMb,
+            diskGb = p.DiskGb
+        })
     );
     var templatesJson = System.Text.Json.JsonSerializer.Serialize(
         Model.Templates.Select(t => new
@@ -13,77 +23,119 @@
             clusterId = t.ProxmoxClusterId?.ToString() ?? "",
             name = t.Name,
             osKey = UiIconHelper.DetectOsKey(t.Name),
+            isWindows = t.OsFamily == OsFamily.Windows,
+            edition = t.Edition ?? "",
             desc = t.Description ?? "",
             user = t.DefaultUsername,
+            minCpu = t.MinCpuCores,
+            minMemMb = t.MinMemoryMb,
+            minDiskGb = t.MinDiskGb,
+            licensePrice = t.LicenseMonthlyPrice,
             refLabel = !string.IsNullOrWhiteSpace(t.TemplatePath) ? t.TemplatePath : $"VMID {t.ProxmoxTemplateVmId}"
         })
     );
-    var scriptsJson = System.Text.Json.JsonSerializer.Serialize(
-        Model.ProvisioningScripts.Select(s => new
-        {
-            id = s.Id,
-            name = s.Name,
-            slug = s.Slug,
-            category = s.Category,
-            desc = s.Description,
-            postAction = s.PostActionType.ToString(),
-            distros = s.Variants.Select(v => v.DistroKey).OrderBy(k => k == "default" ? 1 : 0).ThenBy(k => k).ToList(),
-            variables = VmScriptService.ParseVariables(s.VariablesJson).Select(v => new
-            {
-                key = v.Key,
-                label = v.Label,
-                desc = v.Description ?? "",
-                defaultValue = v.DefaultValue,
-                isSecret = v.IsSecret
-            }).ToList()
-        })
+    var freeIpsJson = System.Text.Json.JsonSerializer.Serialize(
+        Model.IpGroups
+            .SelectMany(g => g.IpAddresses
+                .Where(ip => ip.VirtualMachineId == null && !ip.IsReserved)
+                .OrderBy(ip => ip.Address, StringComparer.Ordinal)
+                .Select(ip => new
+                {
+                    id = ip.Id,
+                    ipGroupId = g.Id.ToString(),
+                    clusterId = g.ProxmoxClusterId?.ToString() ?? "",
+                    label = $"{ip.Address}/{ip.CidrPrefix}",
+                    groupName = g.Name,
+                    notes = ip.Notes ?? ""
+                }))
     );
+    var initialUsernameJson = System.Text.Json.JsonSerializer.Serialize(Model.RootUsername ?? "");
+    var initialIpGroupJson = System.Text.Json.JsonSerializer.Serialize(Model.IpGroupId?.ToString() ?? "");
+    var initialIpAddressJson = System.Text.Json.JsonSerializer.Serialize(Model.IpAddressId?.ToString() ?? "");
+    var initialNodeJson = System.Text.Json.JsonSerializer.Serialize(Model.ProxmoxNodeId?.ToString() ?? "");
 }
 
 <div class="w-full px-5 sm:px-7 py-6 space-y-6"
      x-data="{
          selectedCluster: '@Model.ClusterId',
-         selectedNode: '',
+         selectedNode: @initialNodeJson,
+         selectedIpGroup: @initialIpGroupJson,
+         selectedIpAddress: @initialIpAddressJson,
+         selectedPlan: '@Model.VmPlanId',
          selectedTemplate: '@Model.OsTemplateId',
          allNodes: @nodesJson,
+         allPlans: @plansJson,
          allTemplates: @templatesJson,
-         allScripts: @scriptsJson,
-         selectedScripts: {},
-         scriptVars: {},
-         expandedScriptVars: {},
+         allFreeIps: @freeIpsJson,
+         username: @initialUsernameJson,
+         usernameCustomized: false,
+         showPassword: false,
          get clusterNodes() { return this.allNodes.filter(n => n.clusterId == this.selectedCluster); },
          get clusterTemplates() { return this.allTemplates.filter(t => t.clusterId == this.selectedCluster); },
-         get isWindowsTemplate() {
-             const t = this.allTemplates.find(x => x.id == this.selectedTemplate);
-             return t ? t.osKey === 'windows' : false;
+         get selectedPlanObj() { return this.allPlans.find(p => p.id == this.selectedPlan) || null; },
+         get selectedTemplateObj() { return this.allTemplates.find(x => x.id == this.selectedTemplate) || null; },
+         get isWindowsTemplate() { return !!this.selectedTemplateObj?.isWindows; },
+         get planRequirementWarning() {
+             const p = this.selectedPlanObj;
+             const t = this.selectedTemplateObj;
+             if (!p || !t) return '';
+             const issues = [];
+             if (t.minCpu > 0 && p.cpuCores < t.minCpu) issues.push(`at least ${t.minCpu} vCPU`);
+             if (t.minMemMb > 0 && p.memoryMb < t.minMemMb) issues.push(`at least ${t.minMemMb >= 1024 ? (t.minMemMb / 1024) + ' GB' : t.minMemMb + ' MB'} RAM`);
+             if (t.minDiskGb > 0 && p.diskGb < t.minDiskGb) issues.push(`at least ${t.minDiskGb} GB disk`);
+             return issues.length ? `${t.name} requires ${issues.join(', ')}. Choose a larger hardware profile.` : '';
          },
-         toggleScript(s) {
-             if (this.selectedScripts[s.id]) {
-                 delete this.selectedScripts[s.id];
-             } else {
-                 this.selectedScripts[s.id] = true;
-                 if (!this.scriptVars[s.id]) {
-                     const map = {};
-                     (s.variables || []).forEach(v => { map[v.key] = v.defaultValue || ''; });
-                     this.scriptVars[s.id] = map;
-                 }
+         get availableIps() {
+             return this.allFreeIps.filter(ip => {
+                 if (this.selectedIpGroup) return ip.ipGroupId == this.selectedIpGroup;
+                 return !ip.clusterId || ip.clusterId == this.selectedCluster;
+             });
+         },
+         onIpGroupChange() {
+             if (this.selectedIpAddress && !this.availableIps.some(ip => ip.id == this.selectedIpAddress)) {
+                 this.selectedIpAddress = '';
              }
          },
-         selectedScriptsPayload() {
-             if (this.isWindowsTemplate) return '[]';
-             const out = [];
-             for (const s of this.allScripts) {
-                 if (this.selectedScripts[s.id]) {
-                     out.push({ scriptId: s.id, variables: this.scriptVars[s.id] || {} });
-                 }
+         selectTemplate(id) {
+             this.selectedTemplate = id;
+             const t = this.allTemplates.find(x => x.id == id);
+             if (t && (!this.usernameCustomized || !this.username.trim())) {
+                 this.username = t.user || '';
+                 this.usernameCustomized = false;
              }
-             return JSON.stringify(out);
+         },
+         onUsernameInput() {
+             const defUser = this.selectedTemplateObj?.user || '';
+             this.usernameCustomized = this.username.trim().length > 0 && this.username.trim() !== defUser;
+         },
+         generatePassword() {
+             const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+             const lower = 'abcdefghijkmnopqrstuvwxyz';
+             const digits = '23456789';
+             const symbols = '!@@#$%^&*-_';
+             const all = upper + lower + digits + symbols;
+             const buf = new Uint32Array(16);
+             crypto.getRandomValues(buf);
+             const chars = [
+                 upper[buf[0] % upper.length],
+                 lower[buf[1] % lower.length],
+                 digits[buf[2] % digits.length],
+                 symbols[buf[3] % symbols.length]
+             ];
+             for (let i = 4; i < 16; i++) chars.push(all[buf[i] % all.length]);
+             for (let i = chars.length - 1; i > 0; i--) {
+                 const j = buf[i] % (i + 1);
+                 [chars[i], chars[j]] = [chars[j], chars[i]];
+             }
+             this.$refs.passwordInput.value = chars.join('');
+             this.showPassword = true;
          },
          selectCluster(id) {
              this.selectedCluster = id;
              this.selectedNode = '';
+             this.onIpGroupChange();
              const first = this.clusterTemplates[0];
-             this.selectedTemplate = first ? first.id : '';
+             this.selectTemplate(first ? first.id : '');
          },
          osBadgeClass(key) {
              if (key === 'ubuntu') return 'bg-orange-50 text-orange-600 border-orange-200';
@@ -116,51 +168,89 @@
         <div asp-validation-summary="ModelOnly"
              class="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700 empty:hidden"></div>
 
-        <!-- Step 1: Target Cluster & Optional Host/Node -->
+        <!-- Step 1: Target Cluster & Host -->
         <section class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
-            <div class="flex items-center gap-2.5">
-                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">1</span>
-                <h2 class="text-base font-semibold text-slate-900">Target cluster &amp; host</h2>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                @foreach (var c in Model.Clusters)
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">1</span>
+                    <h2 class="text-base font-semibold text-slate-900">Target cluster &amp; host</h2>
+                </div>
+                @if (singleCluster != null)
                 {
-                    var isHv = c.HypervisorType == HypervisorType.HyperV;
-                    <label class="cursor-pointer block" @@click="selectCluster('@c.Id')">
-                        <input type="radio" name="ClusterId" value="@c.Id" :checked="selectedCluster == '@c.Id'" class="peer sr-only" />
-                        <div class="rounded-xl border border-slate-200 bg-white hover:border-slate-300 peer-checked:border-blue-600 peer-checked:bg-blue-50/50 peer-checked:ring-1 peer-checked:ring-blue-600 p-4 transition-colors duration-150 h-full">
-                            <div class="flex items-center justify-between gap-2.5">
-                                <div class="flex items-center gap-2.5 min-w-0">
-                                    <div class="w-9 h-9 rounded-lg border @(isHv ? "bg-sky-50 border-sky-200" : "bg-orange-50 border-orange-200") flex items-center justify-center shrink-0">
-                                        @UiIconHelper.HypervisorIcon(c.HypervisorType, "w-5 h-5")
-                                    </div>
-                                    <span class="font-bold text-base text-slate-900 truncate">@c.Name</span>
-                                </div>
-                            </div>
-                            <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[13px] text-slate-600">
-                                <span>@(isHv ? "Hyper-V" : "Proxmox VE")</span>
-                                <span class="font-medium tabular-nums">@c.Nodes.Count host@(c.Nodes.Count == 1 ? "" : "s")</span>
-                            </div>
-                        </div>
-                    </label>
+                    <span class="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700">
+                        @UiIconHelper.HypervisorIcon(HypervisorType.Proxmox, "w-3.5 h-3.5")
+                        <span>@singleCluster.Name</span>
+                        <span class="text-slate-400">·</span>
+                        <span class="tabular-nums text-slate-500">@singleCluster.Nodes.Count host@(singleCluster.Nodes.Count == 1 ? "" : "s")</span>
+                    </span>
                 }
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
-                <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Target host / node <span class="text-slate-400 font-normal">(optional)</span></label>
-                    <select name="ProxmoxNodeId" x-model="selectedNode"
-                            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
-                        <option value="">Auto-select best host in cluster</option>
-                        <template x-for="n in clusterNodes" :key="n.id">
-                            <option :value="n.id" x-text="n.name"></option>
-                        </template>
-                    </select>
+            @if (Model.Clusters.Count == 0)
+            {
+                <div class="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3.5 text-sm text-amber-800">
+                    No active Proxmox VE clusters are configured yet. Add one under <a href="/Clusters" class="font-semibold underline">Clusters</a>.
                 </div>
+            }
+            else if (singleCluster != null)
+            {
+                <input type="hidden" name="ClusterId" value="@singleCluster.Id" />
+            }
+            else
+            {
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    @foreach (var c in Model.Clusters)
+                    {
+                        <label class="cursor-pointer block" @@click="selectCluster('@c.Id')">
+                            <input type="radio" name="ClusterId" value="@c.Id" :checked="selectedCluster == '@c.Id'" class="peer sr-only" />
+                            <div class="rounded-xl border border-slate-200 bg-white hover:border-slate-300 peer-checked:border-blue-600 peer-checked:bg-blue-50/50 peer-checked:ring-1 peer-checked:ring-blue-600 p-4 transition-colors duration-150 h-full">
+                                <div class="flex items-center gap-2.5 min-w-0">
+                                    <div class="w-9 h-9 rounded-lg border bg-orange-50 border-orange-200 flex items-center justify-center shrink-0">
+                                        @UiIconHelper.HypervisorIcon(HypervisorType.Proxmox, "w-5 h-5")
+                                    </div>
+                                    <span class="font-bold text-base text-slate-900 truncate">@c.Name</span>
+                                </div>
+                                <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[13px] text-slate-600">
+                                    <span>Proxmox VE</span>
+                                    <span class="font-medium tabular-nums">@c.Nodes.Count host@(c.Nodes.Count == 1 ? "" : "s")</span>
+                                </div>
+                            </div>
+                        </label>
+                    }
+                </div>
+            }
+
+            <div class="max-w-md">
+                <label class="block text-sm font-semibold text-slate-700 mb-1.5">
+                    Target host / node <span class="text-slate-400 font-normal">(optional)</span>
+                </label>
+                <select name="ProxmoxNodeId" x-model="selectedNode"
+                        class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                    <option value="">Auto-select best host in cluster</option>
+                    <template x-for="n in clusterNodes" :key="n.id">
+                        <option :value="n.id" x-text="n.name"></option>
+                    </template>
+                </select>
+            </div>
+        </section>
+
+        <!-- Step 2: Networking (IP Group & Specific IP Address) -->
+        <section class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">2</span>
+                    <h2 class="text-base font-semibold text-slate-900">Networking</h2>
+                </div>
+                <span class="text-xs text-slate-500 tabular-nums"
+                      x-text="availableIps.length + ' free IP' + (availableIps.length === 1 ? '' : 's') + ' available'"></span>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">IP Group / Subnet <span class="text-slate-400 font-normal">(optional)</span></label>
-                    <select name="IpGroupId"
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">
+                        IP Group / Subnet <span class="text-slate-400 font-normal">(optional)</span>
+                    </label>
+                    <select name="IpGroupId" x-model="selectedIpGroup" @@change="onIpGroupChange()"
                             class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
                         <option value="">Auto-select best IP group</option>
                         @foreach (var grp in Model.IpGroups)
@@ -171,7 +261,39 @@
                     </select>
                 </div>
                 <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Project tag <span class="text-slate-400 font-normal">(optional)</span></label>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">
+                        IP address <span class="text-slate-400 font-normal">(optional)</span>
+                    </label>
+                    <select name="IpAddressId" x-model="selectedIpAddress"
+                            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                        <option value="">Auto-assign next available IP</option>
+                        <template x-for="ip in availableIps" :key="ip.id">
+                            <option :value="ip.id"
+                                    x-text="selectedIpGroup ? (ip.notes ? ip.label + ' — ' + ip.notes : ip.label) : (ip.label + ' (' + ip.groupName + ')')"></option>
+                        </template>
+                    </select>
+                </div>
+            </div>
+        </section>
+
+        <!-- Step 3: Project & Details -->
+        <section class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+            <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">3</span>
+                <h2 class="text-base font-semibold text-slate-900">Project &amp; details</h2>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label asp-for="Hostname" class="block text-sm font-semibold text-slate-700 mb-1.5">Hostname</label>
+                    <input asp-for="Hostname"
+                           class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    <span asp-validation-for="Hostname" class="block mt-1 text-sm text-rose-600"></span>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">
+                        Project tag <span class="text-slate-400 font-normal">(optional)</span>
+                    </label>
                     <select name="ProjectId"
                             class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
                         <option value="">No project (Personal / Unassigned)</option>
@@ -182,19 +304,29 @@
                     </select>
                 </div>
             </div>
+
+            <div>
+                <label asp-for="Notes" class="block text-sm font-semibold text-slate-700 mb-1.5">
+                    Notes <span class="text-slate-400 font-normal">(optional — saved to Proxmox VM description)</span>
+                </label>
+                <textarea asp-for="Notes" rows="2" maxlength="500"
+                          class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
+                          placeholder="Purpose, owner, service notes, or environment details..."></textarea>
+                <span asp-validation-for="Notes" class="block mt-1 text-sm text-rose-600"></span>
+            </div>
         </section>
 
-        <!-- Step 2: Hardware Size Profile -->
+        <!-- Step 4: Hardware Size Profile -->
         <section class="bg-white rounded-xl border border-slate-200 p-6">
             <div class="flex items-center gap-2.5 mb-4">
-                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">2</span>
+                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">4</span>
                 <h2 class="text-base font-semibold text-slate-900">Hardware size profile</h2>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 @foreach (var plan in Model.Plans)
                 {
-                    <label class="cursor-pointer block">
+                    <label class="cursor-pointer block" @@click="selectedPlan = '@plan.Id'">
                         <input type="radio" asp-for="VmPlanId" value="@plan.Id" class="peer sr-only" />
                         <div class="rounded-xl border border-slate-200 bg-white hover:border-slate-300 peer-checked:border-blue-600 peer-checked:bg-blue-50/50 peer-checked:ring-1 peer-checked:ring-blue-600 peer-checked:[&_.radio-dot]:border-blue-600 peer-checked:[&_.radio-dot]:bg-blue-600 p-4 transition-colors duration-150 h-full">
                             <div class="flex items-center justify-between gap-2">
@@ -230,10 +362,10 @@
             </div>
         </section>
 
-        <!-- Step 3: OS Template (Filtered by Selected Cluster) -->
+        <!-- Step 5: OS Template (Filtered by Selected Cluster) -->
         <section class="bg-white rounded-xl border border-slate-200 p-6">
             <div class="flex items-center gap-2.5 mb-4">
-                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">3</span>
+                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">5</span>
                 <h2 class="text-base font-semibold text-slate-900">Operating system template</h2>
             </div>
 
@@ -243,7 +375,7 @@
 
             <div x-show="clusterTemplates.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <template x-for="os in clusterTemplates" :key="os.id">
-                    <label class="cursor-pointer block" @@click="selectedTemplate = os.id">
+                    <label class="cursor-pointer block" @@click="selectTemplate(os.id)">
                         <input type="radio" name="OsTemplateId" :value="os.id" :checked="selectedTemplate == os.id" class="peer sr-only" />
                         <div class="rounded-xl border border-slate-200 bg-white hover:border-slate-300 peer-checked:border-blue-600 peer-checked:bg-blue-50/50 peer-checked:ring-1 peer-checked:ring-blue-600 p-4 transition-colors duration-150 h-full flex flex-col justify-between">
                             <div class="flex items-start gap-3">
@@ -252,104 +384,96 @@
                                       x-text="osLabel(os.osKey)"></span>
                                 <div class="min-w-0">
                                     <div class="font-semibold text-sm text-slate-900" x-text="os.name"></div>
+                                    <div class="text-xs font-medium text-slate-600 mt-0.5" x-show="os.edition" x-text="os.edition"></div>
                                     <div class="text-[13px] text-slate-500 mt-1 line-clamp-2" x-show="os.desc" x-text="os.desc"></div>
                                 </div>
                             </div>
-                            <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 text-[13px] font-mono text-slate-500">
-                                <span x-text="os.user"></span>
-                                <span class="text-blue-700 font-semibold truncate" x-text="os.refLabel" :title="os.refLabel"></span>
+                            <div class="mt-3 pt-2.5 border-t border-slate-100 space-y-1.5 text-[12px]">
+                                <div class="flex items-center justify-between gap-2 font-mono text-slate-500">
+                                    <span x-text="os.user"></span>
+                                    <span class="text-blue-700 font-semibold truncate" x-text="os.refLabel" :title="os.refLabel"></span>
+                                </div>
+                                <div class="flex items-center justify-between gap-2 text-slate-500">
+                                    <span class="font-mono" x-text="`Min ${os.minCpu}c / ${os.minMemMb >= 1024 ? (os.minMemMb / 1024) + 'GB' : os.minMemMb + 'MB'} / ${os.minDiskGb}GB`"></span>
+                                    <span x-show="os.licensePrice > 0" class="font-semibold text-blue-700" x-text="`+$${Number(os.licensePrice).toFixed(2)}/mo`"></span>
+                                </div>
                             </div>
                         </div>
                     </label>
                 </template>
             </div>
+
+            <div x-show="planRequirementWarning" x-cloak class="mt-4 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-800" x-text="planRequirementWarning"></div>
         </section>
 
-        <!-- Step 4: Configuration & Credentials -->
+        <!-- Step 6: Access Credentials -->
         <section class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
             <div class="flex items-center gap-2.5">
-                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">4</span>
-                <h2 class="text-base font-semibold text-slate-900">Hostname &amp; credentials</h2>
+                <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">6</span>
+                <h2 class="text-base font-semibold text-slate-900">Access credentials</h2>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                    <label asp-for="Hostname" class="block text-sm font-semibold text-slate-700 mb-1.5">Hostname</label>
-                    <input asp-for="Hostname"
-                           class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
-                    <span asp-validation-for="Hostname" class="block mt-1 text-sm text-rose-600"></span>
+                    <label asp-for="RootUsername" class="block text-sm font-semibold text-slate-700 mb-1.5">
+                        Username <span class="text-slate-400 font-normal">(defaults to template user)</span>
+                    </label>
+                    <input asp-for="RootUsername"
+                           x-model="username"
+                           @@input="onUsernameInput()"
+                           :placeholder="selectedTemplateObj?.user || 'ubuntu'"
+                           autocomplete="username"
+                           class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    <span asp-validation-for="RootUsername" class="block mt-1 text-sm text-rose-600"></span>
                 </div>
                 <div>
-                    <label asp-for="RootPassword" class="block text-sm font-semibold text-slate-700 mb-1.5">Root / admin password</label>
-                    <input asp-for="RootPassword" type="password"
-                           class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
-                           placeholder="Minimum 8 characters" />
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                        <label asp-for="RootPassword" class="block text-sm font-semibold text-slate-700">
+                            Password
+                            <span x-show="isWindowsTemplate" x-cloak class="text-rose-600 font-semibold">*</span>
+                        </label>
+                        <button type="button" @@click="generatePassword()"
+                                class="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer">
+                            Generate
+                        </button>
+                    </div>
+                    <div class="relative">
+                        <input asp-for="RootPassword"
+                               x-ref="passwordInput"
+                               :type="showPassword ? 'text' : 'password'"
+                               :required="isWindowsTemplate"
+                               autocomplete="new-password"
+                               class="w-full rounded-xl border border-slate-300 bg-white pl-3.5 pr-10 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
+                               placeholder="Minimum 8 characters" />
+                        <button type="button" @@click="showPassword = !showPassword"
+                                :aria-label="showPassword ? 'Hide password' : 'Show password'"
+                                class="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer">
+                            <svg x-show="!showPassword" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                                <circle cx="12" cy="12" r="3" />
+                            </svg>
+                            <svg x-show="showPassword" x-cloak class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                                <line x1="1" y1="1" x2="23" y2="23" />
+                            </svg>
+                        </button>
+                    </div>
                     <span asp-validation-for="RootPassword" class="block mt-1 text-sm text-rose-600"></span>
                 </div>
             </div>
 
-            <div>
+            <div x-show="isWindowsTemplate" x-cloak class="rounded-xl bg-blue-50 border border-blue-200 px-4 py-3 text-sm text-blue-900">
+                Windows Server templates use <strong>Cloudbase-Init</strong> with Administrator password &amp; RDP/Console access. SSH public key injection is skipped automatically.
+            </div>
+
+            <div x-show="!isWindowsTemplate">
                 <label asp-for="SshPublicKey" class="block text-sm font-semibold text-slate-700 mb-1.5">
                     SSH public key <span class="text-slate-400 font-normal">(optional)</span>
                 </label>
                 <textarea asp-for="SshPublicKey" rows="2"
                           class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none"
                           placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA..."></textarea>
-            </div>
-        </section>
-
-        <!-- Step 5: Post-Install Linux Scripts (Optional, Linux Templates Only) -->
-        <input type="hidden" name="SelectedScriptsJson" :value="selectedScriptsPayload()" />
-        <section x-show="!isWindowsTemplate && allScripts.length > 0" x-cloak class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
-            <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2.5">
-                    <span class="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-sm font-bold flex items-center justify-center tabular-nums">5</span>
-                    <h2 class="text-base font-semibold text-slate-900">Post-install Linux scripts <span class="text-slate-400 font-normal text-sm">(optional)</span></h2>
-                </div>
-                <span class="text-xs text-slate-500">Runs automatically over SSH after first boot</span>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <template x-for="s in allScripts" :key="s.id">
-                    <div :class="selectedScripts[s.id] ? 'border-blue-600 bg-blue-50/40 ring-1 ring-blue-600' : 'border-slate-200 bg-white hover:border-slate-300'"
-                         class="rounded-xl border p-4 transition-colors space-y-3">
-                        <label class="flex items-start gap-3 cursor-pointer">
-                            <input type="checkbox" :checked="!!selectedScripts[s.id]" @@change="toggleScript(s)"
-                                   class="mt-1 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
-                            <div class="min-w-0 flex-1">
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <span class="font-semibold text-sm text-slate-900" x-text="s.name"></span>
-                                    <span x-show="s.postAction === 'RegisterDockerHost'"
-                                          class="px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-100 text-blue-700">Auto-registers Docker Host</span>
-                                </div>
-                                <div class="text-xs text-slate-500 mt-1" x-text="s.desc"></div>
-                                <div class="flex flex-wrap items-center gap-1 mt-2">
-                                    <template x-for="d in s.distros" :key="d">
-                                        <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[11px]" x-text="d"></span>
-                                    </template>
-                                </div>
-                            </div>
-                        </label>
-
-                        <div x-show="selectedScripts[s.id] && s.variables && s.variables.length > 0" class="pt-2 border-t border-slate-200/80">
-                            <button type="button" @@click="expandedScriptVars[s.id] = !expandedScriptVars[s.id]"
-                                    class="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer">
-                                <span x-text="expandedScriptVars[s.id] ? 'Hide custom variables' : 'Customize variables (' + s.variables.length + ')'"></span>
-                            </button>
-                            <div x-show="expandedScriptVars[s.id]" class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                <template x-for="v in s.variables" :key="v.key">
-                                    <div>
-                                        <label class="block text-xs font-semibold text-slate-700 mb-1" x-text="v.label"></label>
-                                        <input :type="v.isSecret ? 'password' : 'text'"
-                                               x-model="scriptVars[s.id][v.key]"
-                                               :placeholder="v.defaultValue || v.desc"
-                                               class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-blue-600 outline-none" />
-                                    </div>
-                                </template>
-                            </div>
-                        </div>
-                    </div>
-                </template>
             </div>
         </section>
 

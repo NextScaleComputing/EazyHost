@@ -29,6 +29,7 @@ public class VmDeployViewModel
     public Guid? ProxmoxNodeId { get; set; }
     public Guid? ProjectId { get; set; }
     public Guid? IpGroupId { get; set; }
+    public Guid? IpAddressId { get; set; }
 
     [Required]
     public Guid VmPlanId { get; set; }
@@ -40,12 +41,18 @@ public class VmDeployViewModel
     [RegularExpression(@"^[a-zA-Z0-9][a-zA-Z0-9\-\.]*[a-zA-Z0-9]$", ErrorMessage = "Hostname may contain letters, numbers, dots, and hyphens.")]
     public string Hostname { get; set; } = string.Empty;
 
+    [StringLength(500)]
+    public string? Notes { get; set; }
+
+    [StringLength(32)]
+    [RegularExpression(@"^[a-zA-Z_][a-zA-Z0-9._-]{0,31}$", ErrorMessage = "Username must start with a letter or underscore and contain only letters, numbers, dots, hyphens, or underscores.")]
+    public string? RootUsername { get; set; }
+
     [Required, StringLength(64, MinimumLength = 8)]
     [DataType(DataType.Password)]
     public string RootPassword { get; set; } = string.Empty;
 
     public string? SshPublicKey { get; set; }
-    public string? SelectedScriptsJson { get; set; }
 
     public decimal UserBalance { get; set; }
     public List<ProxmoxCluster> Clusters { get; set; } = new();
@@ -53,7 +60,6 @@ public class VmDeployViewModel
     public List<IpGroup> IpGroups { get; set; } = new();
     public List<VmPlan> Plans { get; set; } = new();
     public List<OsTemplate> Templates { get; set; } = new();
-    public List<VmProvisioningScript> ProvisioningScripts { get; set; } = new();
 }
 
 public class VmDetailsViewModel

@@ -78,3 +78,17 @@ public enum HypervisorType
     ProxmoxBackupServer = 2,
     DockerHost = 3
 }
+
+public enum OsFamily
+{
+    Linux = 0,
+    Windows = 1,
+    Other = 2
+}
+
+public enum TemplateProvisioningMethod
+{
+    CloudInit = 0,
+    CloudbaseInit = 1,
+    None = 2
+}

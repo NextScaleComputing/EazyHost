@@ -1,0 +1,409 @@
+@model EazyHost.Web.Models.AlertSettingsViewModel
+@using EazyHost.Core.Enums
+@{
+    ViewData["Title"] = "Alerts & Channels";
+
+    string SeverityBadge(AlertSeverity s) => s switch
+    {
+        AlertSeverity.Critical => "bg-rose-50 text-rose-700 border-rose-200",
+        AlertSeverity.Warning => "bg-amber-50 text-amber-700 border-amber-200",
+        _ => "bg-blue-50 text-blue-700 border-blue-200"
+    };
+}
+
+<div class="w-full px-5 sm:px-7 py-6 space-y-6"
+     x-data="{
+         ruleDrawerOpen: false,
+         editRule: { id: '', name: '', ruleType: '', severity: 'Warning', thresholdPercent: 90, hysteresisPercent: 5, consecutiveFailuresRequired: 2, isEnabled: true, hasThreshold: true },
+         channelDrawerOpen: false,
+         channelIsEdit: false,
+         editChannel: { id: '', name: '', channelType: 'Discord', webhookUrl: '', signingSecret: '', minSeverity: 'Warning', notifyOnResolved: true, isEnabled: true },
+         openRuleDrawer(r) {
+             this.editRule = { ...r };
+             this.ruleDrawerOpen = true;
+         },
+         openCreateChannel() {
+             this.channelIsEdit = false;
+             this.editChannel = { id: '', name: '', channelType: 'Discord', webhookUrl: '', signingSecret: '', minSeverity: 'Warning', notifyOnResolved: true, isEnabled: true };
+             this.channelDrawerOpen = true;
+         },
+         openEditChannel(c) {
+             this.channelIsEdit = true;
+             this.editChannel = { ...c, webhookUrl: '', signingSecret: '' };
+             this.channelDrawerOpen = true;
+         }
+     }">
+
+    <!-- Page Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-600 flex items-center justify-center shrink-0">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Alerts &amp; Notification Channels</h1>
+                <p class="text-xs text-slate-500 mt-0.5">Configure threshold rules, anti-flapping hysteresis, and Discord / Slack / JSON webhook destinations.</p>
+            </div>
+        </div>
+
+        <button type="button" @@click="openCreateChannel()"
+                class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors cursor-pointer">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            Add Channel
+        </button>
+    </div>
+
+    <!-- Worker Configuration Summary Strip -->
+    <div class="bg-white rounded-xl border border-slate-200 px-5 py-3.5 flex flex-wrap items-center gap-6 text-xs text-slate-600">
+        <div>
+            <span class="text-slate-400">Monitor Worker:</span>
+            <span class="ml-1 font-semibold @(Model.Options.Enabled ? "text-emerald-700" : "text-rose-600")">@(Model.Options.Enabled ? "Enabled" : "Disabled")</span>
+        </div>
+        <div>
+            <span class="text-slate-400">Poll Interval:</span>
+            <span class="ml-1 font-mono font-semibold text-slate-900">@(Model.Options.PollIntervalSeconds)s</span>
+        </div>
+        <div>
+            <span class="text-slate-400">Snapshot Cadence:</span>
+            <span class="ml-1 font-mono font-semibold text-slate-900">Every @(Model.Options.SnapshotIntervalMinutes)m</span>
+        </div>
+        <div>
+            <span class="text-slate-400">Snapshot Retention:</span>
+            <span class="ml-1 font-mono font-semibold text-slate-900">@Model.Options.SnapshotRetentionDays days</span>
+        </div>
+        <div>
+            <span class="text-slate-400">VM Status Sync:</span>
+            <span class="ml-1 font-semibold text-slate-900">@(Model.Options.VmStatusSyncEnabled ? "Active" : "Off")</span>
+        </div>
+    </div>
+
+    <!-- Alert Rules Table -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200">
+            <h2 class="text-base font-semibold text-slate-900">Alert Rules</h2>
+            <p class="text-xs text-slate-500">Evaluated automatically on every background health check cycle.</p>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-xs font-semibold text-slate-500">
+                    <tr>
+                        <th class="px-5 py-3 text-left">Rule</th>
+                        <th class="px-5 py-3 text-left">Severity</th>
+                        <th class="px-5 py-3 text-left">Threshold / Hysteresis</th>
+                        <th class="px-5 py-3 text-left">Consecutive Checks</th>
+                        <th class="px-5 py-3 text-left">Status</th>
+                        <th class="px-5 py-3 text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    @foreach (var r in Model.Rules)
+                    {
+                        var hasThreshold = r.RuleType is AlertRuleType.NodeCpuHigh or AlertRuleType.NodeMemoryHigh or AlertRuleType.NodeStorageHigh;
+                        <tr class="hover:bg-slate-50/70">
+                            <td class="px-5 py-3.5">
+                                <div class="font-semibold text-slate-900">@r.Name</div>
+                                <div class="text-xs font-mono text-slate-400">@r.RuleType</div>
+                            </td>
+                            <td class="px-5 py-3.5">
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-md border text-xs font-semibold @SeverityBadge(r.Severity)">@r.Severity</span>
+                            </td>
+                            <td class="px-5 py-3.5 font-mono text-xs text-slate-700">
+                                @if (hasThreshold && r.ThresholdPercent.HasValue)
+                                {
+                                    <span>&ge; @r.ThresholdPercent.Value.ToString("F1")% (resolve &le; @(Math.Max(0, r.ThresholdPercent.Value - r.HysteresisPercent).ToString("F1"))%)</span>
+                                }
+                                else
+                                {
+                                    <span class="text-slate-400">State transition</span>
+                                }
+                            </td>
+                            <td class="px-5 py-3.5 font-mono text-xs text-slate-700">@r.ConsecutiveFailuresRequired poll(s)</td>
+                            <td class="px-5 py-3.5">
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-md border text-xs font-semibold @(r.IsEnabled ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-500 border-slate-200")">
+                                    @(r.IsEnabled ? "Enabled" : "Disabled")
+                                </span>
+                            </td>
+                            <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                <div class="inline-flex items-center gap-1.5">
+                                    <button type="button"
+                                            @@click='openRuleDrawer({
+                                                id: "@r.Id",
+                                                name: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(r.Name)),
+                                                ruleType: "@r.RuleType",
+                                                severity: "@r.Severity",
+                                                thresholdPercent: @(r.ThresholdPercent?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "90"),
+                                                hysteresisPercent: @r.HysteresisPercent.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                                                consecutiveFailuresRequired: @r.ConsecutiveFailuresRequired,
+                                                isEnabled: @(r.IsEnabled ? "true" : "false"),
+                                                hasThreshold: @(hasThreshold ? "true" : "false")
+                                            })'
+                                            class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer">
+                                        Edit
+                                    </button>
+                                    <form method="post" action="/AlertSettings/Rules/Toggle/@r.Id">
+                                        @Html.AntiForgeryToken()
+                                        <button type="submit"
+                                                class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer">
+                                            @(r.IsEnabled ? "Disable" : "Enable")
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Notification Channels Card -->
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+            <div>
+                <h2 class="text-base font-semibold text-slate-900">Notification Channels</h2>
+                <p class="text-xs text-slate-500">Webhook URLs and HMAC signing secrets are encrypted at rest with ASP.NET Core DataProtection.</p>
+            </div>
+        </div>
+
+        @if (Model.Channels.Count == 0)
+        {
+            <div class="px-6 py-10 text-center">
+                <div class="text-sm font-semibold text-slate-900">No notification channels configured</div>
+                <p class="mt-1 text-xs text-slate-500">Add a Discord, Slack, or Generic JSON Webhook channel to receive real-time alert notifications.</p>
+            </div>
+        }
+        else
+        {
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                    <thead class="bg-slate-50 text-xs font-semibold text-slate-500">
+                        <tr>
+                            <th class="px-5 py-3 text-left">Channel</th>
+                            <th class="px-5 py-3 text-left">Endpoint</th>
+                            <th class="px-5 py-3 text-left">Min Severity</th>
+                            <th class="px-5 py-3 text-left">Delivery</th>
+                            <th class="px-5 py-3 text-right">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @foreach (var ch in Model.Channels)
+                        {
+                            <tr class="hover:bg-slate-50/70">
+                                <td class="px-5 py-3.5">
+                                    <div class="flex items-center gap-2">
+                                        <span class="font-semibold text-slate-900">@ch.Name</span>
+                                        <span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-semibold">@ch.ChannelType</span>
+                                        @if (!ch.IsEnabled)
+                                        {
+                                            <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-500 text-[11px] font-medium">Disabled</span>
+                                        }
+                                    </div>
+                                    <div class="text-[11px] text-slate-400 mt-0.5">
+                                        @(ch.NotifyOnResolved ? "Notifies on Open & Resolved" : "Notifies on Open only")
+                                        @(ch.HasSigningSecret ? " · HMAC signed" : "")
+                                    </div>
+                                </td>
+                                <td class="px-5 py-3.5 font-mono text-xs text-slate-600">@ch.MaskedWebhookUrl</td>
+                                <td class="px-5 py-3.5">
+                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-md border text-xs font-semibold @SeverityBadge(ch.MinSeverity)">@ch.MinSeverity</span>
+                                </td>
+                                <td class="px-5 py-3.5 text-xs">
+                                    @if (!string.IsNullOrWhiteSpace(ch.LastError))
+                                    {
+                                        <div class="text-rose-600 truncate max-w-xs" title="@ch.LastError">@ch.LastError</div>
+                                    }
+                                    else if (ch.LastDeliveredAtUtc.HasValue)
+                                    {
+                                        <div class="text-emerald-700 font-mono">OK · @ch.LastDeliveredAtUtc.Value.ToString("MMM dd HH:mm") UTC</div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-slate-400">Never sent</span>
+                                    }
+                                </td>
+                                <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1.5">
+                                        <form method="post" action="/AlertSettings/Channels/Test/@ch.Id">
+                                            @Html.AntiForgeryToken()
+                                            <button type="submit" class="px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 cursor-pointer">
+                                                Test
+                                            </button>
+                                        </form>
+                                        <button type="button"
+                                                @@click='openEditChannel({
+                                                    id: "@ch.Id",
+                                                    name: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(ch.Name)),
+                                                    channelType: "@ch.ChannelType",
+                                                    minSeverity: "@ch.MinSeverity",
+                                                    notifyOnResolved: @(ch.NotifyOnResolved ? "true" : "false"),
+                                                    isEnabled: @(ch.IsEnabled ? "true" : "false")
+                                                })'
+                                                class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer">
+                                            Edit
+                                        </button>
+                                        <form method="post" action="/AlertSettings/Channels/Toggle/@ch.Id">
+                                            @Html.AntiForgeryToken()
+                                            <button type="submit" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer">
+                                                @(ch.IsEnabled ? "Disable" : "Enable")
+                                            </button>
+                                        </form>
+                                        <form method="post" action="/AlertSettings/Channels/Delete/@ch.Id" onsubmit="return confirm('Delete this notification channel?');">
+                                            @Html.AntiForgeryToken()
+                                            <button type="submit" class="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-xs font-medium text-rose-600 cursor-pointer">
+                                                Delete
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    <!-- Edit Rule Slide-Over Drawer -->
+    <div x-show="ruleDrawerOpen" x-cloak class="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]" @@click.self="ruleDrawerOpen = false">
+        <div class="w-full max-w-md bg-white h-full shadow-xl border-l border-slate-200 flex flex-col">
+            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                <h3 class="text-base font-semibold text-slate-900">Edit Alert Rule</h3>
+                <button type="button" @@click="ruleDrawerOpen = false" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">&times;</button>
+            </div>
+            <form method="post" action="/AlertSettings/Rules/Update" class="flex-1 overflow-y-auto p-6 space-y-4">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="Id" :value="editRule.id" />
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Rule Name</label>
+                    <input type="text" name="Name" x-model="editRule.name" required
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none" />
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Severity</label>
+                    <select name="Severity" x-model="editRule.severity"
+                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-blue-500 outline-none">
+                        <option value="Info">Info</option>
+                        <option value="Warning">Warning</option>
+                        <option value="Critical">Critical</option>
+                    </select>
+                </div>
+
+                <template x-if="editRule.hasThreshold">
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Threshold (%)</label>
+                            <input type="number" step="0.5" min="1" max="100" name="ThresholdPercent" x-model="editRule.thresholdPercent" required
+                                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-blue-500 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Hysteresis (%)</label>
+                            <input type="number" step="0.5" min="0" max="50" name="HysteresisPercent" x-model="editRule.hysteresisPercent" required
+                                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-blue-500 outline-none" />
+                        </div>
+                    </div>
+                </template>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Consecutive Failures Required</label>
+                    <input type="number" min="1" max="20" name="ConsecutiveFailuresRequired" x-model="editRule.consecutiveFailuresRequired" required
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-blue-500 outline-none" />
+                    <p class="text-[11px] text-slate-400 mt-1">Prevents false alerts from brief spikes or transient network blips.</p>
+                </div>
+
+                <label class="flex items-center gap-2.5 pt-1 cursor-pointer">
+                    <input type="hidden" name="IsEnabled" :value="editRule.isEnabled ? 'true' : 'false'" />
+                    <input type="checkbox" x-model="editRule.isEnabled" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                    <span class="text-sm font-medium text-slate-700">Rule Enabled</span>
+                </label>
+
+                <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
+                    <button type="button" @@click="ruleDrawerOpen = false" class="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer">Cancel</button>
+                    <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer">Save Rule</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Add / Edit Channel Slide-Over Drawer -->
+    <div x-show="channelDrawerOpen" x-cloak class="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]" @@click.self="channelDrawerOpen = false">
+        <div class="w-full max-w-md bg-white h-full shadow-xl border-l border-slate-200 flex flex-col">
+            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                <h3 class="text-base font-semibold text-slate-900" x-text="channelIsEdit ? 'Edit Notification Channel' : 'Add Notification Channel'"></h3>
+                <button type="button" @@click="channelDrawerOpen = false" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">&times;</button>
+            </div>
+            <form method="post" :action="channelIsEdit ? '/AlertSettings/Channels/Update' : '/AlertSettings/Channels/Create'" class="flex-1 overflow-y-auto p-6 space-y-4">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="Id" :value="editChannel.id" />
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Channel Name</label>
+                    <input type="text" name="Name" x-model="editChannel.name" required placeholder="e.g. Ops Discord"
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 outline-none" />
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Channel Type</label>
+                    <select name="ChannelType" x-model="editChannel.channelType"
+                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-blue-500 outline-none">
+                        <option value="Discord">Discord Webhook</option>
+                        <option value="Slack">Slack Incoming Webhook</option>
+                        <option value="GenericWebhook">Generic JSON Webhook</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">
+                        Webhook URL
+                        <span x-show="channelIsEdit" class="font-normal text-slate-400">(leave blank to keep existing)</span>
+                    </label>
+                    <input type="url" name="WebhookUrl" x-model="editChannel.webhookUrl" :required="!channelIsEdit" placeholder="https://..."
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-blue-500 outline-none" />
+                </div>
+
+                <div x-show="editChannel.channelType === 'GenericWebhook'">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">
+                        HMAC-SHA256 Signing Secret <span class="font-normal text-slate-400">(optional)</span>
+                    </label>
+                    <input type="password" name="SigningSecret" x-model="editChannel.signingSecret" placeholder="Sent in X-EazyHost-Signature header"
+                           class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-blue-500 outline-none" />
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Minimum Severity</label>
+                    <select name="MinSeverity" x-model="editChannel.minSeverity"
+                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-blue-500 outline-none">
+                        <option value="Info">Info (All)</option>
+                        <option value="Warning">Warning &amp; Critical</option>
+                        <option value="Critical">Critical Only</option>
+                    </select>
+                </div>
+
+                <div class="space-y-2 pt-1">
+                    <label class="flex items-center gap-2.5 cursor-pointer">
+                        <input type="hidden" name="NotifyOnResolved" :value="editChannel.notifyOnResolved ? 'true' : 'false'" />
+                        <input type="checkbox" x-model="editChannel.notifyOnResolved" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                        <span class="text-sm font-medium text-slate-700">Send notification when incident resolves</span>
+                    </label>
+                    <label class="flex items-center gap-2.5 cursor-pointer">
+                        <input type="hidden" name="IsEnabled" :value="editChannel.isEnabled ? 'true' : 'false'" />
+                        <input type="checkbox" x-model="editChannel.isEnabled" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                        <span class="text-sm font-medium text-slate-700">Channel Enabled</span>
+                    </label>
+                </div>
+
+                <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
+                    <button type="button" @@click="channelDrawerOpen = false" class="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 cursor-pointer">Cancel</button>
+                    <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer" x-text="channelIsEdit ? 'Save Channel' : 'Create Channel'"></button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

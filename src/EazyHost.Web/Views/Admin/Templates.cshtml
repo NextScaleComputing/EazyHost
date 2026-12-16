@@ -5,13 +5,13 @@
 }
 
 <div class="w-full px-5 sm:px-7 py-6 space-y-6"
-     x-data="{
-         drawerOpen: false,
-         editOpen: false,
-         editItem: { id: 0, clusterId: 0, name: '', slug: '', proxmoxTemplateVmId: 0, templatePath: '', defaultUsername: '', description: '' },
-         openEdit(el) { this.editItem = JSON.parse(el.dataset.item); this.editOpen = true; }
-     }"
-     @@keydown.escape.window="drawerOpen = false; editOpen = false">
+     x-data="window.eazyTemplatesPage({
+         defaultNodeId: '@(Model.ProxmoxNodes.FirstOrDefault()?.Id.ToString() ?? "")',
+         defaultClusterId: '@(Model.Clusters.FirstOrDefault(c => c.HypervisorType == HypervisorType.Proxmox)?.Id.ToString() ?? "")'
+     })"
+     x-init="init()"
+     @@keydown.escape.window="drawerOpen = false; editOpen = false; builderOpen = false; finalizeOpen = false; importOpen = false">
+    @Html.AntiForgeryToken()
     <!-- Page Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div class="flex items-center gap-3">
@@ -24,11 +24,90 @@
             </div>
             <h1 class="text-2xl font-bold text-slate-900 tracking-tight">OS Templates</h1>
         </div>
-        <button type="button" @@click="drawerOpen = true"
-                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer self-start sm:self-auto">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-            Add Template
-        </button>
+        <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            @if (Model.ProxmoxNodes.Any())
+            {
+                <button type="button" @@click="openImport()"
+                        class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                    <svg class="w-4 h-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                    Import from Proxmox
+                </button>
+                <button type="button" @@click="openBuilder()"
+                        class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="3" /></svg>
+                    Build from ISO
+                </button>
+            }
+            <button type="button" @@click="drawerOpen = true"
+                    class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                Add Template
+            </button>
+        </div>
+    </div>
+
+    <!-- Active Proxmox Template Builder VMs (VMID 9000-9999) -->
+    <div x-show="activeBuilders.length > 0" x-cloak class="bg-white rounded-xl border border-blue-200 overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200 bg-blue-50/50 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-blue-600"></span>
+                <h2 class="text-sm font-semibold text-slate-900">Active Template Builders <span class="text-slate-500 font-normal tabular-nums" x-text="`(${activeBuilders.length})`"></span></h2>
+            </div>
+            <button type="button" @@click="loadActiveBuilders()" :disabled="loadingBuilders"
+                    class="text-xs font-semibold text-blue-700 hover:text-blue-800 cursor-pointer">
+                <span x-text="loadingBuilders ? 'Refreshing...' : 'Refresh'"></span>
+            </button>
+        </div>
+        <div class="divide-y divide-slate-100">
+            <template x-for="b in activeBuilders" :key="`${b.nodeId}-${b.vmId}`">
+                <div class="px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span class="font-semibold text-slate-900" x-text="b.name"></span>
+                            <span class="px-2 py-0.5 rounded-md text-xs font-mono font-semibold bg-blue-50 text-blue-700 border border-blue-200" x-text="`VMID ${b.vmId}`"></span>
+                            <span class="px-2 py-0.5 rounded-md text-xs font-semibold border"
+                                  :class="b.status === 'running' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'"
+                                  x-text="b.status"></span>
+                        </div>
+                        <div class="text-xs text-slate-500 font-mono mt-0.5"
+                             x-text="`${b.clusterName} / ${b.nodeName} · ${b.maxCpu}c / ${formatBytes(b.maxMemBytes)} / ${formatBytes(b.maxDiskBytes)}`"></div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <a :href="`/Templates/Builder/Console?nodeId=${b.nodeId}&vmId=${b.vmId}&name=${encodeURIComponent(b.name)}`"
+                           target="_blank"
+                           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors">
+                            Console
+                        </a>
+                        <template x-if="b.status !== 'running'">
+                            <button type="button" @@click="powerBuilder(b, 0)"
+                                    class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer">
+                                Start
+                            </button>
+                        </template>
+                        <template x-if="b.status === 'running'">
+                            <button type="button" @@click="powerBuilder(b, 3)"
+                                    class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 text-slate-700 hover:text-amber-700 text-xs font-semibold cursor-pointer">
+                                Shutdown
+                            </button>
+                        </template>
+                        <template x-if="b.status === 'running'">
+                            <button type="button" @@click="powerBuilder(b, 1)"
+                                    class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 text-xs font-semibold cursor-pointer">
+                                Force Stop
+                            </button>
+                        </template>
+                        <button type="button" @@click="openFinalize(b)"
+                                class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer">
+                            Finalize &amp; Convert
+                        </button>
+                        <button type="button" @@click="deleteBuilder(b)"
+                                class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 text-xs font-semibold cursor-pointer">
+                            Delete
+                        </button>
+                    </div>
+                </div>
+            </template>
+        </div>
     </div>
 
     <!-- Single Unified Templates Table -->
@@ -48,6 +127,7 @@
                         <th class="px-5 py-3 text-left">Template</th>
                         <th class="px-5 py-3 text-left">Cluster</th>
                         <th class="px-5 py-3 text-left">VMID / VHDX Path</th>
+                        <th class="px-5 py-3 text-left">Min Specs &amp; License</th>
                         <th class="px-5 py-3 text-left">Node Replicas</th>
                         <th class="px-5 py-3 text-left">Default user</th>
                         <th class="px-5 py-3 text-left">Status</th>
@@ -58,17 +138,53 @@
                     @foreach (var t in Model.Templates)
                     {
                         var isHv = t.ProxmoxCluster?.HypervisorType == HypervisorType.HyperV;
-                        var editJson = System.Text.Json.JsonSerializer.Serialize(new { id = t.Id, clusterId = t.ProxmoxClusterId?.ToString() ?? "", name = t.Name, slug = t.Slug, proxmoxTemplateVmId = t.ProxmoxTemplateVmId, templatePath = t.TemplatePath ?? "", defaultUsername = t.DefaultUsername, description = t.Description ?? "" });
-                        var searchText = $"{t.Name} {t.Slug} {t.Description} {t.ProxmoxCluster?.Name} {t.ProxmoxTemplateVmId} {t.TemplatePath} {t.DefaultUsername}".ToLowerInvariant();
+                        var editJson = System.Text.Json.JsonSerializer.Serialize(new
+                        {
+                            id = t.Id,
+                            clusterId = t.ProxmoxClusterId?.ToString() ?? "",
+                            name = t.Name,
+                            slug = t.Slug,
+                            proxmoxTemplateVmId = t.ProxmoxTemplateVmId,
+                            templatePath = t.TemplatePath ?? "",
+                            defaultUsername = t.DefaultUsername,
+                            description = t.Description ?? "",
+                            osFamily = (int)t.OsFamily,
+                            osVersion = t.OsVersion ?? "",
+                            edition = t.Edition ?? "",
+                            provisioningMethod = (int)t.ProvisioningMethod,
+                            minCpuCores = t.MinCpuCores,
+                            minMemoryMb = t.MinMemoryMb,
+                            minDiskGb = t.MinDiskGb,
+                            licenseMonthlyPrice = t.LicenseMonthlyPrice
+                        });
+                        var searchText = $"{t.Name} {t.Slug} {t.Description} {t.OsFamily} {t.OsVersion} {t.Edition} {t.ProxmoxCluster?.Name} {t.ProxmoxTemplateVmId} {t.TemplatePath} {t.DefaultUsername}".ToLowerInvariant();
                         <tr class="template-row hover:bg-slate-50/80 transition-colors duration-150" data-search="@searchText">
                             <td class="px-5 py-3.5">
                                 <div class="flex items-center gap-3">
                                     @UiIconHelper.OsIcon(t.Name, "w-9 h-9")
                                     <div>
-                                        <div class="font-semibold text-slate-900">@t.Name</div>
-                                        @if (!string.IsNullOrWhiteSpace(t.Description))
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <span class="font-semibold text-slate-900">@t.Name</span>
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border @(t.OsFamily == OsFamily.Windows ? "bg-sky-50 text-sky-700 border-sky-200" : "bg-slate-100 text-slate-600 border-slate-200")">
+                                                @t.OsFamily
+                                            </span>
+                                            @if (t.ProvisioningMethod == TemplateProvisioningMethod.CloudbaseInit)
+                                            {
+                                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                                                    Cloudbase-Init
+                                                </span>
+                                            }
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(t.Edition) || !string.IsNullOrWhiteSpace(t.Description))
                                         {
-                                            <div class="text-[13px] text-slate-500">@t.Description</div>
+                                            <div class="text-[13px] text-slate-500">
+                                                @if (!string.IsNullOrWhiteSpace(t.Edition))
+                                                {
+                                                    <span class="font-medium text-slate-600">@t.Edition</span>
+                                                    @if (!string.IsNullOrWhiteSpace(t.Description)) { <text> &middot; </text> }
+                                                }
+                                                @t.Description
+                                            </div>
                                         }
                                     </div>
                                 </div>
@@ -88,6 +204,14 @@
                             </td>
                             <td class="px-5 py-3.5 font-mono text-[13px] font-semibold text-blue-700 max-w-[260px] truncate" title="@(isHv ? t.TemplatePath : t.ProxmoxTemplateVmId.ToString())">
                                 @(isHv ? (t.TemplatePath ?? "—") : t.ProxmoxTemplateVmId.ToString())
+                            </td>
+                            <td class="px-5 py-3.5 whitespace-nowrap">
+                                <div class="font-mono text-xs text-slate-700 tabular-nums">
+                                    @(t.MinCpuCores)c / @(t.MinMemoryMb >= 1024 ? $"{t.MinMemoryMb / 1024.0:0.#} GB" : $"{t.MinMemoryMb} MB") / @(t.MinDiskGb) GB
+                                </div>
+                                <div class="text-xs mt-0.5 @(t.LicenseMonthlyPrice > 0 ? "text-blue-700 font-semibold" : "text-slate-400")">
+                                    @(t.LicenseMonthlyPrice > 0 ? $"+${t.LicenseMonthlyPrice:0.00}/mo license" : "No license fee")
+                                </div>
                             </td>
                             <td class="px-5 py-3.5">
                                 @if (!isHv && t.ProxmoxClusterId.HasValue)
@@ -169,7 +293,7 @@
                         </tr>
                     }
                     <tr id="template-empty-filter" class="hidden">
-                        <td colspan="7" class="px-5 py-10 text-center text-sm text-slate-500">No templates match your search.</td>
+                        <td colspan="8" class="px-5 py-10 text-center text-sm text-slate-500">No templates match your search.</td>
                     </tr>
                 </tbody>
             </table>
@@ -200,23 +324,69 @@
                             }
                         </select>
                     </div>
-                    <div>
-                        <label class="block font-semibold text-slate-700 mb-1.5">Template name</label>
-                        <input name="Name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Ubuntu 24.04 LTS" />
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">OS Family</label>
+                            <select name="OsFamily" x-model="addFamily" @@change="onAddFamilyChange()" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                <option value="0">Linux</option>
+                                <option value="1">Windows</option>
+                                <option value="2">Other</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Provisioning</label>
+                            <select name="ProvisioningMethod" x-model="addProvMethod" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                <option value="0">Cloud-Init</option>
+                                <option value="1">Cloudbase-Init</option>
+                                <option value="2">None</option>
+                            </select>
+                        </div>
                     </div>
                     <div>
-                        <label class="block font-semibold text-slate-700 mb-1.5">Slug</label>
-                        <input name="Slug" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="ubuntu-24-04" />
+                        <label class="block font-semibold text-slate-700 mb-1.5">Template name</label>
+                        <input name="Name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Windows Server 2025" />
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Slug</label>
+                            <input name="Slug" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="windows-2025" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">OS Version</label>
+                            <input name="OsVersion" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="2025 / 24.04 LTS" />
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">Edition</label>
+                        <input name="Edition" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="Standard (Desktop Experience)" />
                     </div>
                     <div class="grid grid-cols-2 gap-3">
                         <div>
                             <label class="block font-semibold text-slate-700 mb-1.5">Proxmox VMID</label>
-                            <input name="ProxmoxTemplateVmId" type="number" value="0" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="9000" />
+                            <input name="ProxmoxTemplateVmId" type="number" value="0" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" placeholder="9011" />
                         </div>
                         <div>
                             <label class="block font-semibold text-slate-700 mb-1.5">Default user</label>
-                            <input name="DefaultUsername" value="ubuntu" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            <input name="DefaultUsername" x-model="addDefaultUser" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                         </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2.5">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Min vCPU</label>
+                            <input name="MinCpuCores" type="number" min="1" x-model="addMinCpu" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Min RAM (MB)</label>
+                            <input name="MinMemoryMb" type="number" min="128" step="128" x-model="addMinMem" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Min Disk (GB)</label>
+                            <input name="MinDiskGb" type="number" min="1" x-model="addMinDisk" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">License surcharge ($ / month)</label>
+                        <input name="LicenseMonthlyPrice" type="number" min="0" step="0.01" value="0" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                     </div>
                     <div>
                         <label class="block font-semibold text-slate-700 mb-1.5">Golden VHDX Path (Hyper-V)</label>
@@ -260,13 +430,41 @@
                             }
                         </select>
                     </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">OS Family</label>
+                            <select name="osFamily" x-model="editItem.osFamily" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                <option value="0">Linux</option>
+                                <option value="1">Windows</option>
+                                <option value="2">Other</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Provisioning</label>
+                            <select name="provisioningMethod" x-model="editItem.provisioningMethod" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                <option value="0">Cloud-Init</option>
+                                <option value="1">Cloudbase-Init</option>
+                                <option value="2">None</option>
+                            </select>
+                        </div>
+                    </div>
                     <div>
                         <label class="block font-semibold text-slate-700 mb-1.5">Template name</label>
                         <input name="name" :value="editItem.name" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                     </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Slug</label>
+                            <input name="slug" :value="editItem.slug" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">OS Version</label>
+                            <input name="osVersion" :value="editItem.osVersion" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
                     <div>
-                        <label class="block font-semibold text-slate-700 mb-1.5">Slug</label>
-                        <input name="slug" :value="editItem.slug" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        <label class="block font-semibold text-slate-700 mb-1.5">Edition</label>
+                        <input name="edition" :value="editItem.edition" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                     </div>
                     <div class="grid grid-cols-2 gap-3">
                         <div>
@@ -277,6 +475,24 @@
                             <label class="block font-semibold text-slate-700 mb-1.5">Default user</label>
                             <input name="defaultUsername" :value="editItem.defaultUsername" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                         </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2.5">
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Min vCPU</label>
+                            <input name="minCpuCores" type="number" min="1" :value="editItem.minCpuCores" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Min RAM (MB)</label>
+                            <input name="minMemoryMb" type="number" min="128" step="128" :value="editItem.minMemoryMb" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1.5">Min Disk (GB)</label>
+                            <input name="minDiskGb" type="number" min="1" :value="editItem.minDiskGb" required class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1.5">License surcharge ($ / month)</label>
+                        <input name="licenseMonthlyPrice" type="number" min="0" step="0.01" :value="editItem.licenseMonthlyPrice" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                     </div>
                     <div>
                         <label class="block font-semibold text-slate-700 mb-1.5">Golden VHDX Path (Hyper-V)</label>
@@ -294,10 +510,366 @@
             </div>
         </div>
     </div>
+
+    <partial name="~/Views/Admin/_TemplateBuilderDrawer.cshtml" model="Model" />
+    <partial name="~/Views/Admin/_FinalizeBuilderDrawer.cshtml" />
+    <partial name="~/Views/Admin/_ImportProxmoxTemplateDrawer.cshtml" model="Model" />
 </div>
 
 @section Scripts {
 <script>
+window.eazyTemplatesPage = function (cfg) {
+    return {
+        drawerOpen: false,
+        editOpen: false,
+        builderOpen: false,
+        finalizeOpen: false,
+        importOpen: false,
+
+        addFamily: '0',
+        addProvMethod: '0',
+        addDefaultUser: 'ubuntu',
+        addMinCpu: 1,
+        addMinMem: 512,
+        addMinDisk: 10,
+
+        editItem: { id: 0, clusterId: 0, name: '', slug: '', proxmoxTemplateVmId: 0, templatePath: '', defaultUsername: '', description: '', osFamily: 0, osVersion: '', edition: '', provisioningMethod: 0, minCpuCores: 1, minMemoryMb: 512, minDiskGb: 10, licenseMonthlyPrice: 0 },
+
+        activeBuilders: [],
+        loadingBuilders: false,
+
+        loadingResources: false,
+        creatingBuilder: false,
+        builderError: '',
+        builderSuccess: '',
+        createdBuilder: null,
+        showIsoDownload: false,
+        nodeResources: { isoStorages: [], imageStorages: [], bridges: [], isos: [], suggestedVmId: 9020 },
+        builder: {
+            nodeId: cfg.defaultNodeId || '',
+            osFamily: '1',
+            name: 'win2025-template',
+            vmId: 9020,
+            cpuCores: 4,
+            memoryMb: 8192,
+            diskGb: 60,
+            diskStorage: '',
+            bridge: 'vmbr0',
+            isoVolume: '',
+            virtIoIsoVolume: '',
+            useUefi: true,
+            useTpm: true,
+            startImmediately: true
+        },
+        isoDl: { storage: '', url: '', filename: 'windows-server-2025.iso', running: false, statusText: '', logTail: '' },
+
+        finalizeItem: {
+            nodeId: '', vmId: 0, name: '', slug: '', description: '', osFamily: '1', osVersion: '2025',
+            edition: 'Standard', provisioningMethod: '1', defaultUsername: 'Administrator',
+            minCpuCores: 2, minMemoryMb: 4096, minDiskGb: 50, attachCloudInitDrive: true, queueClusterSync: true
+        },
+
+        importClusterId: cfg.defaultClusterId || '',
+        discovering: false,
+        importCandidates: [],
+        importError: '',
+        importMessage: '',
+        importedAny: false,
+
+        init() {
+            if (cfg.defaultNodeId) this.loadActiveBuilders();
+        },
+        csrfToken() {
+            const el = document.querySelector('input[name="__RequestVerificationToken"]');
+            return el ? el.value : '';
+        },
+        formatBytes(b) {
+            if (!b || b <= 0) return '0 B';
+            const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+            const i = Math.min(units.length - 1, Math.floor(Math.log(b) / Math.log(1024)));
+            return `${(b / Math.pow(1024, i)).toFixed(i >= 3 ? 1 : 0)} ${units[i]}`;
+        },
+        onAddFamilyChange() {
+            if (this.addFamily === '1') {
+                this.addProvMethod = '1'; this.addDefaultUser = 'Administrator';
+                this.addMinCpu = 2; this.addMinMem = 4096; this.addMinDisk = 50;
+            } else {
+                this.addProvMethod = '0'; this.addDefaultUser = 'ubuntu';
+                this.addMinCpu = 1; this.addMinMem = 512; this.addMinDisk = 10;
+            }
+        },
+        openEdit(el) {
+            this.editItem = JSON.parse(el.dataset.item);
+            this.editOpen = true;
+        },
+        openBuilder() {
+            this.builderError = '';
+            this.builderSuccess = '';
+            this.createdBuilder = null;
+            this.builderOpen = true;
+            if (this.builder.nodeId) this.loadNodeResources();
+        },
+        onBuilderOsFamilyChange() {
+            const isWin = this.builder.osFamily === '1';
+            this.builder.useUefi = isWin;
+            this.builder.useTpm = isWin;
+            this.builder.cpuCores = isWin ? 4 : 2;
+            this.builder.memoryMb = isWin ? 8192 : 2048;
+            this.builder.diskGb = isWin ? 60 : 20;
+            if (!isWin) this.builder.virtIoIsoVolume = '';
+        },
+        async loadNodeResources() {
+            if (!this.builder.nodeId) return;
+            this.loadingResources = true;
+            this.builderError = '';
+            try {
+                const resp = await fetch(`/Templates/Builder/NodeResources?nodeId=${encodeURIComponent(this.builder.nodeId)}`);
+                const data = await resp.json();
+                if (!resp.ok) throw new Error(data.error || 'Failed to load node resources.');
+                this.nodeResources = data;
+                this.builder.vmId = data.suggestedVmId || 9020;
+                if (data.imageStorages?.length && !data.imageStorages.some(s => s.storage === this.builder.diskStorage))
+                    this.builder.diskStorage = data.imageStorages[0].storage;
+                if (data.isoStorages?.length && !data.isoStorages.some(s => s.storage === this.isoDl.storage))
+                    this.isoDl.storage = data.isoStorages[0].storage;
+                if (data.bridges?.length && !data.bridges.includes(this.builder.bridge))
+                    this.builder.bridge = data.bridges[0];
+                const virtio = (data.isos || []).find(i => i.filename.toLowerCase().includes('virtio'));
+                if (virtio && this.builder.osFamily === '1' && !this.builder.virtIoIsoVolume)
+                    this.builder.virtIoIsoVolume = virtio.volId;
+                if ((data.isos || []).length === 0) this.showIsoDownload = true;
+            } catch (e) {
+                this.builderError = e.message;
+            } finally {
+                this.loadingResources = false;
+            }
+        },
+        async startIsoDownload() {
+            if (!this.isoDl.url || !this.isoDl.filename) {
+                this.builderError = 'Please provide both an ISO download URL and a filename.';
+                return;
+            }
+            const form = new URLSearchParams({
+                __RequestVerificationToken: this.csrfToken(),
+                nodeId: this.builder.nodeId,
+                storage: this.isoDl.storage,
+                url: this.isoDl.url,
+                filename: this.isoDl.filename
+            });
+            await this.runDownloadTask('/Templates/Builder/DownloadIso', form, this.isoDl.filename);
+        },
+        async startVirtIoDownload() {
+            const form = new URLSearchParams({
+                __RequestVerificationToken: this.csrfToken(),
+                nodeId: this.builder.nodeId,
+                storage: this.isoDl.storage
+            });
+            await this.runDownloadTask('/Templates/Builder/DownloadVirtIo', form, 'virtio-win.iso');
+        },
+        async runDownloadTask(endpoint, form, label) {
+            this.builderError = '';
+            this.isoDl.running = true;
+            this.isoDl.statusText = `Starting download of ${label} on Proxmox...`;
+            this.isoDl.logTail = '';
+            try {
+                const resp = await fetch(endpoint, { method: 'POST', body: form });
+                const data = await resp.json();
+                if (!resp.ok) throw new Error(data.error || 'Download failed to start.');
+                await this.pollTask(data.upid, label);
+                await this.loadNodeResources();
+                const match = (this.nodeResources.isos || []).find(i => i.filename.toLowerCase() === label.toLowerCase());
+                if (match) {
+                    if (label.toLowerCase().includes('virtio')) this.builder.virtIoIsoVolume = match.volId;
+                    else this.builder.isoVolume = match.volId;
+                }
+            } catch (e) {
+                this.builderError = e.message;
+                this.isoDl.statusText = `Failed: ${e.message}`;
+            } finally {
+                this.isoDl.running = false;
+            }
+        },
+        async pollTask(upid, label) {
+            for (let i = 0; i < 600; i++) {
+                const resp = await fetch(`/Templates/Builder/TaskStatus?nodeId=${encodeURIComponent(this.builder.nodeId)}&upid=${encodeURIComponent(upid)}`);
+                const st = await resp.json();
+                if (!resp.ok) throw new Error(st.error || 'Failed to poll task status.');
+                this.isoDl.logTail = st.logTail || '';
+                if (!st.isRunning) {
+                    if (!st.isOk) throw new Error(`Proxmox task failed: ${st.exitStatus || 'unknown error'}`);
+                    this.isoDl.statusText = `Downloaded ${label} successfully.`;
+                    return;
+                }
+                this.isoDl.statusText = `Downloading ${label} on Proxmox...`;
+                await new Promise(r => setTimeout(r, 2500));
+            }
+            throw new Error('Timed out waiting for ISO download task.');
+        },
+        async createBuilderVm() {
+            this.creatingBuilder = true;
+            this.builderError = '';
+            this.builderSuccess = '';
+            try {
+                const form = new URLSearchParams({
+                    __RequestVerificationToken: this.csrfToken(),
+                    nodeId: this.builder.nodeId,
+                    VmId: String(this.builder.vmId),
+                    Name: this.builder.name,
+                    OsFamily: String(this.builder.osFamily),
+                    CpuCores: String(this.builder.cpuCores),
+                    MemoryMb: String(this.builder.memoryMb),
+                    DiskGb: String(this.builder.diskGb),
+                    DiskStorage: this.builder.diskStorage,
+                    Bridge: this.builder.bridge,
+                    IsoVolume: this.builder.isoVolume,
+                    VirtIoIsoVolume: this.builder.virtIoIsoVolume || '',
+                    UseUefi: String(this.builder.useUefi),
+                    UseTpm: String(this.builder.useTpm),
+                    startImmediately: String(this.builder.startImmediately)
+                });
+                const resp = await fetch('/Templates/Builder/Create', { method: 'POST', body: form });
+                const data = await resp.json();
+                if (!resp.ok) throw new Error(data.error || 'Failed to create builder VM.');
+                this.createdBuilder = data;
+                this.builderSuccess = `Builder VM '${data.name}' (VMID ${data.vmId}) is ${data.status} on ${data.nodeName}.`;
+                await this.loadActiveBuilders();
+            } catch (e) {
+                this.builderError = e.message;
+            } finally {
+                this.creatingBuilder = false;
+            }
+        },
+        async loadActiveBuilders() {
+            this.loadingBuilders = true;
+            try {
+                const resp = await fetch('/Templates/Builder/Active');
+                if (resp.ok) this.activeBuilders = await resp.json();
+            } finally {
+                this.loadingBuilders = false;
+            }
+        },
+        async powerBuilder(b, action) {
+            const form = new URLSearchParams({
+                __RequestVerificationToken: this.csrfToken(),
+                nodeId: b.nodeId,
+                vmId: String(b.vmId),
+                action: String(action)
+            });
+            const resp = await fetch('/Templates/Builder/Power', { method: 'POST', body: form });
+            if (!resp.ok) {
+                const err = await resp.json().catch(() => ({}));
+                alert(err.error || 'Power action failed.');
+            }
+            await this.loadActiveBuilders();
+        },
+        async deleteBuilder(b) {
+            if (!confirm(`Delete builder VM '${b.name}' (VMID ${b.vmId}) from ${b.nodeName}?`)) return;
+            const form = new URLSearchParams({
+                __RequestVerificationToken: this.csrfToken(),
+                nodeId: b.nodeId,
+                vmId: String(b.vmId)
+            });
+            const resp = await fetch('/Templates/Builder/Delete', { method: 'POST', body: form });
+            if (!resp.ok) {
+                const err = await resp.json().catch(() => ({}));
+                alert(err.error || 'Delete failed.');
+            }
+            await this.loadActiveBuilders();
+        },
+        openFinalize(b) {
+            const isWin = b.name.toLowerCase().includes('win');
+            const slug = b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+            this.finalizeItem = {
+                nodeId: b.nodeId,
+                vmId: b.vmId,
+                name: isWin && b.name.includes('2025') ? 'Windows Server 2025' : b.name,
+                slug: slug || `template-${b.vmId}`,
+                description: isWin ? 'Windows Server with VirtIO & Cloudbase-Init' : 'Built from ISO via EazyHost',
+                osFamily: isWin ? '1' : '0',
+                osVersion: b.name.includes('2025') ? '2025' : '',
+                edition: isWin ? 'Standard' : '',
+                provisioningMethod: isWin ? '1' : '0',
+                defaultUsername: isWin ? 'Administrator' : 'ubuntu',
+                minCpuCores: isWin ? 2 : 1,
+                minMemoryMb: isWin ? 4096 : 512,
+                minDiskGb: isWin ? 50 : 10,
+                attachCloudInitDrive: true,
+                queueClusterSync: true
+            };
+            this.finalizeOpen = true;
+        },
+        onFinalizeFamilyChange() {
+            const isWin = this.finalizeItem.osFamily === '1';
+            this.finalizeItem.provisioningMethod = isWin ? '1' : '0';
+            this.finalizeItem.defaultUsername = isWin ? 'Administrator' : 'ubuntu';
+            this.finalizeItem.minCpuCores = isWin ? 2 : 1;
+            this.finalizeItem.minMemoryMb = isWin ? 4096 : 512;
+            this.finalizeItem.minDiskGb = isWin ? 50 : 10;
+        },
+        openImport() {
+            this.importError = '';
+            this.importMessage = '';
+            this.importedAny = false;
+            this.importOpen = true;
+            if (this.importClusterId) this.discoverTemplates();
+        },
+        async discoverTemplates() {
+            if (!this.importClusterId) return;
+            this.discovering = true;
+            this.importError = '';
+            try {
+                const resp = await fetch(`/Templates/Import/Discover?clusterId=${encodeURIComponent(this.importClusterId)}`);
+                const data = await resp.json();
+                if (!resp.ok) throw new Error(data.error || 'Discovery failed.');
+                this.importCandidates = data.map(c => ({
+                    ...c,
+                    editName: c.name,
+                    editSlug: c.suggestedSlug,
+                    editOsFamily: String(c.suggestedOsFamily),
+                    editUser: c.suggestedDefaultUsername,
+                    importing: false
+                }));
+            } catch (e) {
+                this.importError = e.message;
+                this.importCandidates = [];
+            } finally {
+                this.discovering = false;
+            }
+        },
+        async importCandidate(cand) {
+            cand.importing = true;
+            this.importError = '';
+            this.importMessage = '';
+            try {
+                const isWin = cand.editOsFamily === '1';
+                const form = new URLSearchParams({
+                    __RequestVerificationToken: this.csrfToken(),
+                    ClusterId: cand.clusterId,
+                    VmId: String(cand.vmId),
+                    Name: cand.editName,
+                    Slug: cand.editSlug,
+                    OsFamily: cand.editOsFamily,
+                    ProvisioningMethod: isWin ? '1' : '0',
+                    DefaultUsername: cand.editUser,
+                    MinCpuCores: String(isWin ? 2 : 1),
+                    MinMemoryMb: String(isWin ? 4096 : 512),
+                    MinDiskGb: String(isWin ? 50 : 10)
+                });
+                const resp = await fetch('/Templates/Import/Add', { method: 'POST', body: form });
+                const data = await resp.json();
+                if (!resp.ok) throw new Error(data.error || 'Import failed.');
+                cand.alreadyRegistered = true;
+                this.importedAny = true;
+                this.importMessage = `Imported '${data.name}' (VMID ${cand.vmId}).`;
+            } catch (e) {
+                this.importError = e.message;
+            } finally {
+                cand.importing = false;
+            }
+        }
+    };
+};
+
 document.addEventListener('DOMContentLoaded', () => {
     window.eazyFilterTable('template-search', '.template-row', 'template-empty-filter');
     @if (Model.Templates.Any(t => t.NodeReplicas.Any(r => r.Status is TemplateReplicaStatus.Queued or TemplateReplicaStatus.Syncing)))

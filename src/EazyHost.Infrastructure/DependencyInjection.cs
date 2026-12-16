@@ -59,11 +59,22 @@ public static class DependencyInjection
         services.AddSingleton<ISshScriptRunner, SshScriptRunner>();
         services.AddScoped<IVmScriptService, VmScriptService>();
         services.AddScoped<ITemplateSyncService, TemplateSyncService>();
+        services.AddScoped<ITemplateBuilderService, TemplateBuilderService>();
         services.AddSingleton<ProxmoxSshMigrationRunner>();
         services.AddScoped<IVmMigrationService, VmMigrationService>();
         services.AddMemoryCache();
         services.AddHttpClient("OAuth", client => client.Timeout = TimeSpan.FromSeconds(15));
         services.AddScoped<IOAuthService, OAuthService>();
+
+        services.Configure<EazyHost.Core.Models.MonitoringOptions>(
+            configuration.GetSection(EazyHost.Core.Models.MonitoringOptions.SectionName));
+        services.AddHttpClient(AlertNotificationService.WebhookHttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10));
+        services.AddSingleton<MonitoringStreakTracker>();
+        services.AddScoped<IAlertNotificationService, AlertNotificationService>();
+        services.AddScoped<IAlertEvaluationService, AlertEvaluationService>();
+        services.AddScoped<IHealthMonitorService, HealthMonitorService>();
+        services.AddScoped<IAlertManagementService, AlertManagementService>();
+        services.AddScoped<IMcpApiKeyService, McpApiKeyService>();
 
         var logChannel = new SystemLogChannel();
         services.AddSingleton(logChannel);
@@ -77,8 +88,29 @@ public static class DependencyInjection
             services.AddHostedService<VmScriptWorker>();
             services.AddHostedService<TemplateSyncWorker>();
             services.AddHostedService<VmMigrationWorker>();
+            services.AddHostedService<HealthMonitorWorker>();
         }
 
         return services;
+    }
+
+    public static IdentityBuilder AddEazyHostWebIdentity(this IServiceCollection services) =>
+        services.AddIdentity<ApplicationUser, IdentityRole>(ConfigureIdentityOptions)
+            .AddEntityFrameworkStores<EazyHostDbContext>()
+            .AddDefaultTokenProviders();
+
+    public static IdentityBuilder AddEazyHostApiIdentity(this IServiceCollection services) =>
+        services.AddIdentityCore<ApplicationUser>(ConfigureIdentityOptions)
+            .AddRoles<IdentityRole>()
+            .AddEntityFrameworkStores<EazyHostDbContext>()
+            .AddDefaultTokenProviders();
+
+    private static void ConfigureIdentityOptions(IdentityOptions options)
+    {
+        options.Password.RequireDigit = true;
+        options.Password.RequiredLength = 8;
+        options.Password.RequireNonAlphanumeric = false;
+        options.Password.RequireUppercase = true;
+        options.User.RequireUniqueEmail = true;
     }
 }

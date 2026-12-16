@@ -73,9 +73,9 @@ public class MockProxmoxService : IProxmoxService
     public Task<string> DeleteVmOnNodeAsync(ProxmoxNode node, string nodeName, int vmId, CancellationToken ct = default)
         => DeleteVmAsync(node, vmId, ct);
 
-    public async Task ConfigureVmAsync(ProxmoxNode node, int vmId, int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, CancellationToken ct = default)
+    public async Task ConfigureVmAsync(ProxmoxNode node, int vmId, int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, string? description = null, OsFamily osFamily = OsFamily.Linux, CancellationToken ct = default)
     {
-        _logger.LogInformation("[MockProxmox] Configuring VM {VmId}: {Cores} vCPU, {Mem}MB RAM, IP={Ip}, GW={Gw}", vmId, cpuCores, memoryMb, ipCidr, gateway);
+        _logger.LogInformation("[MockProxmox] Configuring {OsFamily} VM {VmId}: {Cores} vCPU, {Mem}MB RAM, IP={Ip}, GW={Gw}", osFamily, vmId, cpuCores, memoryMb, ipCidr, gateway);
         await Task.Delay(600, ct);
     }
 
@@ -234,4 +234,54 @@ public class MockProxmoxService : IProxmoxService
                 new() { Id = "194", Name = "Temperature_Celsius", Value = "66", Worst = "55", Threshold = "0", Raw = "34" }
             }
         });
+
+    public Task<ProxmoxNodeBuildResources> GetNodeBuildResourcesAsync(ProxmoxNode node, CancellationToken ct = default) =>
+        Task.FromResult(new ProxmoxNodeBuildResources
+        {
+            NodeId = node.Id,
+            NodeName = node.NodeName,
+            SuggestedVmId = 9020,
+            IsoStorages = new List<ProxmoxStorageInfo>
+            {
+                new() { Storage = "local", Type = "dir", Content = "iso,vztmpl", Active = true, AvailBytes = 100L * 1024 * 1024 * 1024, TotalBytes = 200L * 1024 * 1024 * 1024 }
+            },
+            ImageStorages = new List<ProxmoxStorageInfo>
+            {
+                new() { Storage = node.StoragePool, Type = "lvmthin", Content = "images,rootdir", Active = true, AvailBytes = 500L * 1024 * 1024 * 1024, TotalBytes = 1000L * 1024 * 1024 * 1024 }
+            },
+            Bridges = new List<string> { node.BridgeName },
+            Isos = new List<ProxmoxIsoInfo>
+            {
+                new() { VolId = "local:iso/virtio-win.iso", Storage = "local", Filename = "virtio-win.iso", SizeBytes = 700L * 1024 * 1024 }
+            }
+        });
+
+    public Task<string> DownloadIsoFromUrlAsync(ProxmoxNode node, string storage, string url, string filename, CancellationToken ct = default)
+    {
+        _logger.LogInformation("[MockProxmox] Downloading ISO {Filename} from {Url} to {Storage}", filename, url, storage);
+        return Task.FromResult($"UPID:{node.NodeName}:mock:download:{filename}");
+    }
+
+    public Task<ProxmoxTaskStatusInfo> GetTaskStatusAsync(ProxmoxNode node, string upid, CancellationToken ct = default) =>
+        Task.FromResult(new ProxmoxTaskStatusInfo
+        {
+            Upid = upid,
+            Status = "stopped",
+            ExitStatus = "OK",
+            LogTail = "TASK OK"
+        });
+
+    public Task<string> CreateTemplateBuilderVmAsync(ProxmoxNode node, ProxmoxCreateBuilderVmRequest request, CancellationToken ct = default)
+    {
+        _logger.LogInformation("[MockProxmox] Creating template builder VM {VmId} ({Name}) with ISO {Iso}", request.VmId, request.Name, request.IsoVolume);
+        VmStates[request.VmId] = "stopped";
+        return Task.FromResult($"UPID:{node.NodeName}:mock:qmcreate:{request.VmId}");
+    }
+
+    public Task FinalizeBuilderVmToTemplateAsync(ProxmoxNode node, int vmId, string? cloudInitStorage, bool attachCloudInitDrive, CancellationToken ct = default)
+    {
+        _logger.LogInformation("[MockProxmox] Finalizing builder VM {VmId} to template (cloudInit={CloudInit})", vmId, attachCloudInitDrive);
+        VmStates.TryRemove(vmId, out _);
+        return Task.CompletedTask;
+    }
 }

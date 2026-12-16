@@ -319,31 +319,46 @@ public class ProxmoxApiService : IProxmoxService
         return doc.RootElement.GetProperty("data").GetString() ?? string.Empty;
     }
 
-    public async Task ConfigureVmAsync(ProxmoxNode node, int vmId, int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, CancellationToken ct = default)
+    public async Task ConfigureVmAsync(ProxmoxNode node, int vmId, int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, string? description = null, OsFamily osFamily = OsFamily.Linux, CancellationToken ct = default)
     {
         using var client = await CreateClientAsync(node, ct);
+        var form = BuildConfigureVmForm(cpuCores, memoryMb, ipCidr, gateway, rootUser, rootPassword, sshPublicKey, description, osFamily);
+
+        var resp = await client.PostAsync($"nodes/{node.NodeName}/qemu/{vmId}/config", new FormUrlEncodedContent(form), ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Proxmox config failed ({resp.StatusCode}): {body}");
+    }
+
+    public static Dictionary<string, string> BuildConfigureVmForm(int cpuCores, int memoryMb, string ipCidr, string gateway, string rootUser, string? rootPassword, string? sshPublicKey, string? description = null, OsFamily osFamily = OsFamily.Linux)
+    {
         var ipCfg = string.IsNullOrWhiteSpace(gateway) ? $"ip={ipCidr}" : $"ip={ipCidr},gw={gateway}";
+        var isWindows = osFamily == OsFamily.Windows;
         var form = new Dictionary<string, string>
         {
             ["sockets"] = "1",
             ["cores"] = cpuCores.ToString(),
             ["memory"] = memoryMb.ToString(),
             ["balloon"] = "0",
-            ["vga"] = "std",
             ["ipconfig0"] = ipCfg,
             ["ciuser"] = rootUser
         };
 
+        // Preserve template's configured VGA/display adapter (e.g. VirtIO/QXL/std) for Windows templates.
+        if (!isWindows)
+            form["vga"] = "std";
+
         if (!string.IsNullOrWhiteSpace(rootPassword))
             form["cipassword"] = rootPassword;
 
-        if (!string.IsNullOrWhiteSpace(sshPublicKey))
+        // Windows + Cloudbase-Init uses password/RDP by default; skip Proxmox sshkeys injection.
+        if (!isWindows && !string.IsNullOrWhiteSpace(sshPublicKey))
             form["sshkeys"] = Uri.EscapeDataString(sshPublicKey.Trim());
 
-        var resp = await client.PostAsync($"nodes/{node.NodeName}/qemu/{vmId}/config", new FormUrlEncodedContent(form), ct);
-        var body = await resp.Content.ReadAsStringAsync(ct);
-        if (!resp.IsSuccessStatusCode)
-            throw new InvalidOperationException($"Proxmox config failed ({resp.StatusCode}): {body}");
+        if (!string.IsNullOrWhiteSpace(description))
+            form["description"] = description.Trim();
+
+        return form;
     }
 
     public async Task ResizeDiskAsync(ProxmoxNode node, int vmId, string diskName, int sizeGb, CancellationToken ct = default)
@@ -1114,6 +1129,204 @@ public class ProxmoxApiService : IProxmoxService
         catch { /* non-fatal if disks/list fails or lacks Sys.Audit */ }
 
         return disks.OrderBy(d => d.DevPath, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    public async Task<ProxmoxNodeBuildResources> GetNodeBuildResourcesAsync(ProxmoxNode node, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var result = new ProxmoxNodeBuildResources
+        {
+            NodeId = node.Id,
+            NodeName = node.NodeName
+        };
+
+        var stResp = await client.GetAsync($"nodes/{node.NodeName}/storage", ct);
+        if (stResp.IsSuccessStatusCode)
+        {
+            using var stDoc = JsonDocument.Parse(await stResp.Content.ReadAsStringAsync(ct));
+            foreach (var s in stDoc.RootElement.GetProperty("data").EnumerateArray())
+            {
+                var info = new ProxmoxStorageInfo
+                {
+                    Storage = ReadJsonScalar(s, "storage") ?? "",
+                    Type = ReadJsonScalar(s, "type") ?? "",
+                    Content = ReadJsonScalar(s, "content") ?? "",
+                    UsedBytes = long.TryParse(ReadJsonScalar(s, "used"), out var u) ? u : 0,
+                    TotalBytes = long.TryParse(ReadJsonScalar(s, "total"), out var t) ? t : 0,
+                    AvailBytes = long.TryParse(ReadJsonScalar(s, "avail"), out var a) ? a : 0,
+                    Active = !s.TryGetProperty("active", out var act) || act.GetInt32() == 1
+                };
+                if (!info.Active || string.IsNullOrWhiteSpace(info.Storage)) continue;
+                if (info.Content.Contains("iso", StringComparison.OrdinalIgnoreCase)) result.IsoStorages.Add(info);
+                if (info.Content.Contains("images", StringComparison.OrdinalIgnoreCase)) result.ImageStorages.Add(info);
+            }
+        }
+
+        foreach (var isoSt in result.IsoStorages.Take(6))
+        {
+            try
+            {
+                var isoResp = await client.GetAsync($"nodes/{node.NodeName}/storage/{Uri.EscapeDataString(isoSt.Storage)}/content?content=iso", ct);
+                if (!isoResp.IsSuccessStatusCode) continue;
+                using var isoDoc = JsonDocument.Parse(await isoResp.Content.ReadAsStringAsync(ct));
+                foreach (var iso in isoDoc.RootElement.GetProperty("data").EnumerateArray())
+                {
+                    var volId = ReadJsonScalar(iso, "volid");
+                    if (string.IsNullOrWhiteSpace(volId)) continue;
+                    var slashIdx = volId.LastIndexOf('/');
+                    var filename = slashIdx >= 0 ? volId[(slashIdx + 1)..] : volId;
+                    result.Isos.Add(new ProxmoxIsoInfo
+                    {
+                        VolId = volId,
+                        Storage = isoSt.Storage,
+                        Filename = filename,
+                        SizeBytes = long.TryParse(ReadJsonScalar(iso, "size"), out var sz) ? sz : 0
+                    });
+                }
+            }
+            catch { /* non-fatal per storage */ }
+        }
+
+        try
+        {
+            var netResp = await client.GetAsync($"nodes/{node.NodeName}/network?type=bridge", ct);
+            if (netResp.IsSuccessStatusCode)
+            {
+                using var netDoc = JsonDocument.Parse(await netResp.Content.ReadAsStringAsync(ct));
+                foreach (var n in netDoc.RootElement.GetProperty("data").EnumerateArray())
+                {
+                    var iface = ReadJsonScalar(n, "iface");
+                    if (!string.IsNullOrWhiteSpace(iface)) result.Bridges.Add(iface);
+                }
+            }
+        }
+        catch { /* non-fatal */ }
+
+        if (result.Bridges.Count == 0)
+            result.Bridges.Add(string.IsNullOrWhiteSpace(node.BridgeName) ? "vmbr0" : node.BridgeName);
+
+        result.Isos = result.Isos.OrderBy(i => i.Filename, StringComparer.OrdinalIgnoreCase).ToList();
+        result.SuggestedVmId = await GetNextAvailableTemplateVmIdAsync(node, 9000, 9999, ct);
+        return result;
+    }
+
+    public async Task<string> DownloadIsoFromUrlAsync(ProxmoxNode node, string storage, string url, string filename, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var form = new Dictionary<string, string>
+        {
+            ["content"] = "iso",
+            ["url"] = url,
+            ["filename"] = filename
+        };
+        var resp = await client.PostAsync($"nodes/{node.NodeName}/storage/{Uri.EscapeDataString(storage)}/download-url", new FormUrlEncodedContent(form), ct);
+        var body = await EnsureSuccessAsync(resp, "DownloadIsoFromUrl");
+        return ReadUpid(body);
+    }
+
+    public async Task<ProxmoxTaskStatusInfo> GetTaskStatusAsync(ProxmoxNode node, string upid, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var taskNode = ParseTaskNodeFromUpid(upid, node.NodeName);
+        var encodedUpid = Uri.EscapeDataString(upid);
+
+        var resp = await client.GetAsync($"nodes/{taskNode}/tasks/{encodedUpid}/status", ct);
+        var body = await EnsureSuccessAsync(resp, "GetTaskStatus");
+        using var doc = JsonDocument.Parse(body);
+        var data = doc.RootElement.GetProperty("data");
+
+        var info = new ProxmoxTaskStatusInfo
+        {
+            Upid = upid,
+            Status = ReadJsonScalar(data, "status") ?? "running",
+            ExitStatus = ReadJsonScalar(data, "exitstatus")
+        };
+
+        try
+        {
+            var logResp = await client.GetAsync($"nodes/{taskNode}/tasks/{encodedUpid}/log?start=0&limit=500", ct);
+            if (logResp.IsSuccessStatusCode)
+            {
+                using var logDoc = JsonDocument.Parse(await logResp.Content.ReadAsStringAsync(ct));
+                var lines = logDoc.RootElement.GetProperty("data").EnumerateArray()
+                    .Select(x => ReadJsonScalar(x, "t") ?? "")
+                    .Where(t => !string.IsNullOrWhiteSpace(t))
+                    .TakeLast(5)
+                    .ToList();
+                if (lines.Count > 0) info.LogTail = string.Join("\n", lines);
+            }
+        }
+        catch { /* non-fatal */ }
+
+        return info;
+    }
+
+    public async Task<string> CreateTemplateBuilderVmAsync(ProxmoxNode node, ProxmoxCreateBuilderVmRequest request, CancellationToken ct = default)
+    {
+        using var client = await CreateClientAsync(node, ct);
+        var storage = string.IsNullOrWhiteSpace(request.DiskStorage) ? node.StoragePool : request.DiskStorage.Trim();
+        var bridge = string.IsNullOrWhiteSpace(request.Bridge) ? node.BridgeName : request.Bridge.Trim();
+
+        var form = new Dictionary<string, string>
+        {
+            ["vmid"] = request.VmId.ToString(),
+            ["name"] = request.Name,
+            ["cores"] = Math.Max(1, request.CpuCores).ToString(),
+            ["sockets"] = "1",
+            ["memory"] = Math.Max(512, request.MemoryMb).ToString(),
+            ["cpu"] = "host",
+            ["scsihw"] = "virtio-scsi-single",
+            ["agent"] = "1",
+            ["net0"] = $"virtio,bridge={bridge}",
+            ["scsi0"] = $"{storage}:{Math.Max(10, request.DiskGb)},discard=on,ssd=1",
+            ["ide0"] = $"{request.IsoVolume},media=cdrom",
+            ["boot"] = "order=ide0;scsi0",
+            ["ostype"] = request.OsFamily == OsFamily.Windows ? "win11" : "l26",
+            ["description"] = string.IsNullOrWhiteSpace(request.Description)
+                ? "[EazyHost Template Builder]"
+                : $"[EazyHost Template Builder] {request.Description.Trim()}"
+        };
+
+        if (request.OsFamily == OsFamily.Windows)
+        {
+            form["machine"] = "q35";
+            form["tablet"] = "1";
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.VirtIoIsoVolume))
+            form["ide2"] = $"{request.VirtIoIsoVolume.Trim()},media=cdrom";
+
+        if (request.UseUefi)
+        {
+            form["bios"] = "ovmf";
+            form["efidisk0"] = $"{storage}:1,efitype=4m,pre-enrolled-keys=1";
+        }
+
+        if (request.UseTpm)
+            form["tpmstate0"] = $"{storage}:1,version=v2.0";
+
+        var resp = await client.PostAsync($"nodes/{node.NodeName}/qemu", new FormUrlEncodedContent(form), ct);
+        var body = await EnsureSuccessAsync(resp, "CreateTemplateBuilderVm");
+        return ReadUpid(body);
+    }
+
+    public async Task FinalizeBuilderVmToTemplateAsync(ProxmoxNode node, int vmId, string? cloudInitStorage, bool attachCloudInitDrive, CancellationToken ct = default)
+    {
+        var stats = await GetVmStatsAsync(node, vmId, ct);
+        if (stats.Status.Equals("running", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"VM {vmId} is still running. Please shut down (or run Sysprep /shutdown) before converting to a template.");
+
+        var storage = string.IsNullOrWhiteSpace(cloudInitStorage) ? node.StoragePool : cloudInitStorage.Trim();
+        var updates = new Dictionary<string, string>
+        {
+            ["ide0"] = "none,media=cdrom",
+            ["ide2"] = attachCloudInitDrive ? $"{storage}:cloudinit" : "none,media=cdrom",
+            ["boot"] = "order=scsi0",
+            ["agent"] = "1"
+        };
+
+        await UpdateVmConfigAsync(node, vmId, updates, ct);
+        await ConvertToTemplateAsync(node, node.NodeName, vmId, ct);
     }
 
     private static async Task<string> EnsureSuccessAsync(HttpResponseMessage resp, string operation)

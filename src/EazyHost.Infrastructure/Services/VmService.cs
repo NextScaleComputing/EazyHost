@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using EazyHost.Core.Entities;
 using EazyHost.Core.Enums;
 using EazyHost.Core.Interfaces;
@@ -55,8 +56,50 @@ public class VmService : IVmService
         return effective.HasValue ? (vm, false, effective) : (null, false, null);
     }
 
+    private static readonly Regex UsernameRegex = new(@"^[a-zA-Z_][a-zA-Z0-9._-]{0,31}$", RegexOptions.Compiled);
+
+    private static (string? Username, string? Error) ResolveUsername(string? requested, string templateDefault)
+    {
+        var candidate = string.IsNullOrWhiteSpace(requested)
+            ? (string.IsNullOrWhiteSpace(templateDefault) ? "root" : templateDefault.Trim())
+            : requested.Trim();
+
+        if (!UsernameRegex.IsMatch(candidate))
+            return (null, "Username must be 1–32 characters, start with a letter or underscore, and contain only letters, numbers, dots, hyphens, or underscores.");
+
+        return (candidate, null);
+    }
+
+    private static string? ValidateTemplateRequirements(OsTemplate template, VmPlan? plan, string? rootPassword)
+    {
+        if (plan != null)
+        {
+            if (template.MinCpuCores > 0 && plan.CpuCores < template.MinCpuCores)
+                return $"Template '{template.Name}' requires at least {template.MinCpuCores} vCPU core(s), but plan '{plan.Name}' only provides {plan.CpuCores}.";
+
+            if (template.MinMemoryMb > 0 && plan.MemoryMb < template.MinMemoryMb)
+                return $"Template '{template.Name}' requires at least {template.MinMemoryMb} MB RAM, but plan '{plan.Name}' only provides {plan.MemoryMb} MB.";
+
+            if (template.MinDiskGb > 0 && plan.DiskGb < template.MinDiskGb)
+                return $"Template '{template.Name}' requires at least {template.MinDiskGb} GB disk, but plan '{plan.Name}' only provides {plan.DiskGb} GB.";
+        }
+
+        if (template.OsFamily == OsFamily.Windows && string.IsNullOrWhiteSpace(rootPassword))
+            return $"Template '{template.Name}' is a Windows OS template and requires an Administrator password.";
+
+        return null;
+    }
+
     public async Task<ServiceResult<VirtualMachine>> DeployVmAsync(string userId, VmDeployRequest request, CancellationToken ct = default)
     {
+        if (request.ClusterId.HasValue)
+        {
+            var cluster = await _db.ProxmoxClusters.FirstOrDefaultAsync(c => c.Id == request.ClusterId.Value && c.IsActive, ct);
+            if (cluster == null) return ServiceResult<VirtualMachine>.Fail("Selected cluster is not available.");
+            if (cluster.HypervisorType == HypervisorType.HyperV)
+                return ServiceResult<VirtualMachine>.Fail("Deploying new VMs to Hyper-V clusters is disabled. Please select a Proxmox VE cluster.");
+        }
+
         var plan = await _db.VmPlans.FirstOrDefaultAsync(p => p.Id == request.VmPlanId && p.IsActive, ct);
         if (plan == null) return ServiceResult<VirtualMachine>.Fail("Selected VM plan is not available.");
 
@@ -66,12 +109,20 @@ public class VmService : IVmService
             (!request.ClusterId.HasValue || t.ProxmoxClusterId == request.ClusterId.Value), ct);
         if (template == null) return ServiceResult<VirtualMachine>.Fail("Selected OS template is not available in this cluster.");
 
+        var templateValidationError = ValidateTemplateRequirements(template, plan, request.RootPassword);
+        if (templateValidationError != null)
+            return ServiceResult<VirtualMachine>.Fail(templateValidationError);
+
         var nodeQuery = _db.ProxmoxNodes
-            .Where(n => n.IsActive && n.HypervisorType != HypervisorType.ProxmoxBackupServer && (!request.ClusterId.HasValue || n.ProxmoxClusterId == request.ClusterId.Value));
+            .Where(n => n.IsActive && n.HypervisorType == HypervisorType.Proxmox && (!request.ClusterId.HasValue || n.ProxmoxClusterId == request.ClusterId.Value));
 
         ProxmoxNode? node;
         if (request.ProxmoxNodeId.HasValue)
         {
+            var requestedNode = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == request.ProxmoxNodeId.Value && n.IsActive, ct);
+            if (requestedNode != null && requestedNode.HypervisorType == HypervisorType.HyperV)
+                return ServiceResult<VirtualMachine>.Fail("Deploying new VMs to Hyper-V hosts is disabled. Please select a Proxmox VE host.");
+
             node = await nodeQuery.FirstOrDefaultAsync(n => n.Id == request.ProxmoxNodeId.Value, ct);
             if (node == null) return ServiceResult<VirtualMachine>.Fail("Selected target node is not active or does not belong to the chosen cluster.");
         }
@@ -81,19 +132,38 @@ public class VmService : IVmService
                 .OrderBy(n => n.VirtualMachines.Count(v => v.Status != VmStatus.Deleted))
                 .ThenBy(n => n.Id)
                 .FirstOrDefaultAsync(ct);
-            if (node == null) return ServiceResult<VirtualMachine>.Fail("No active host/node is configured in this cluster.");
+            if (node == null) return ServiceResult<VirtualMachine>.Fail("No active Proxmox VE host/node is configured in this cluster.");
         }
 
-        var hasFreeIp = request.IpGroupId.HasValue
-            ? await _db.IpAddresses.AnyAsync(ip =>
-                ip.VirtualMachineId == null && !ip.IsReserved && ip.IpGroupId == request.IpGroupId.Value, ct)
-            : await _db.IpAddresses.AnyAsync(ip =>
-                ip.VirtualMachineId == null && !ip.IsReserved &&
-                (ip.ProxmoxNodeId == node.Id ||
-                 (node.ProxmoxClusterId != null && ip.ProxmoxNodeId == null && ip.ProxmoxClusterId == node.ProxmoxClusterId) ||
-                 (ip.ProxmoxNodeId == null && ip.ProxmoxClusterId == null)), ct);
-        if (!hasFreeIp)
-            return ServiceResult<VirtualMachine>.Fail("No available IP addresses left in the selected IP group / IPAM pool.");
+        if (request.IpAddressId.HasValue)
+        {
+            var ipValid = await _db.IpAddresses.AnyAsync(ip =>
+                ip.Id == request.IpAddressId.Value &&
+                ip.VirtualMachineId == null &&
+                !ip.IsReserved &&
+                (!request.IpGroupId.HasValue || ip.IpGroupId == request.IpGroupId.Value), ct);
+            if (!ipValid)
+                return ServiceResult<VirtualMachine>.Fail("Selected IP address is no longer available or does not belong to the chosen IP group.");
+        }
+        else
+        {
+            var hasFreeIp = request.IpGroupId.HasValue
+                ? await _db.IpAddresses.AnyAsync(ip =>
+                    ip.VirtualMachineId == null && !ip.IsReserved && ip.IpGroupId == request.IpGroupId.Value, ct)
+                : await _db.IpAddresses.AnyAsync(ip =>
+                    ip.VirtualMachineId == null && !ip.IsReserved &&
+                    (ip.ProxmoxNodeId == node.Id ||
+                     (node.ProxmoxClusterId != null && ip.ProxmoxNodeId == null && ip.ProxmoxClusterId == node.ProxmoxClusterId) ||
+                     (ip.ProxmoxNodeId == null && ip.ProxmoxClusterId == null)), ct);
+            if (!hasFreeIp)
+                return ServiceResult<VirtualMachine>.Fail("No available IP addresses left in the selected IP group / IPAM pool.");
+        }
+
+        var (resolvedUsername, usernameError) = ResolveUsername(request.RootUsername, template.DefaultUsername);
+        if (usernameError != null)
+            return ServiceResult<VirtualMachine>.Fail(usernameError);
+
+        var effectiveSshKey = template.OsFamily == OsFamily.Windows ? null : request.SshPublicKey?.Trim();
 
         var vm = new VirtualMachine
         {
@@ -104,10 +174,10 @@ public class VmService : IVmService
             OsTemplateId = template.Id,
             Hostname = request.Hostname.Trim().ToLowerInvariant(),
             Status = VmStatus.Pending,
-            RootUsername = template.DefaultUsername,
+            RootUsername = resolvedUsername!,
             EncryptedInitialPassword = ProtectInitialPassword(request.RootPassword),
             InitialPasswordClearedAt = null,
-            SshPublicKey = request.SshPublicKey?.Trim(),
+            SshPublicKey = effectiveSshKey,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
@@ -115,7 +185,7 @@ public class VmService : IVmService
         _db.VirtualMachines.Add(vm);
         await _db.SaveChangesAsync(ct);
 
-        var assignedIp = await _ipam.AllocateIpAsync(node.Id, vm.Id, request.IpGroupId, ct);
+        var assignedIp = await _ipam.AllocateIpAsync(node.Id, vm.Id, request.IpGroupId, request.IpAddressId, ct);
         if (assignedIp == null)
         {
             _db.VirtualMachines.Remove(vm);
@@ -126,9 +196,8 @@ public class VmService : IVmService
         var payload = new ProvisioningPayload
         {
             RootPassword = request.RootPassword,
-            SshPublicKey = request.SshPublicKey,
-            PostInstallScripts = request.Scripts?.Count > 0 ? request.Scripts : null,
-            TriggeredByUserId = userId
+            SshPublicKey = effectiveSshKey,
+            Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim()
         };
 
         _db.ProvisioningJobs.Add(new ProvisioningJob
@@ -160,19 +229,30 @@ public class VmService : IVmService
             t.ProxmoxClusterId == vm.ProxmoxNode.ProxmoxClusterId, ct);
         if (template == null) return ServiceResult.Fail("Selected OS template is not available in this cluster.");
 
+        var plan = await _db.VmPlans.FirstOrDefaultAsync(p => p.Id == vm.VmPlanId, ct);
+        var templateValidationError = ValidateTemplateRequirements(template, plan, request.RootPassword);
+        if (templateValidationError != null)
+            return ServiceResult.Fail(templateValidationError);
+
+        var (resolvedUsername, usernameError) = ResolveUsername(request.RootUsername, template.DefaultUsername);
+        if (usernameError != null)
+            return ServiceResult.Fail(usernameError);
+
+        var effectiveSshKey = template.OsFamily == OsFamily.Windows ? null : request.SshPublicKey?.Trim();
+
         vm.Status = VmStatus.Rebuilding;
         vm.OsTemplateId = template.Id;
-        vm.RootUsername = template.DefaultUsername;
+        vm.RootUsername = resolvedUsername!;
         vm.EncryptedInitialPassword = ProtectInitialPassword(request.RootPassword);
         vm.InitialPasswordClearedAt = null;
-        vm.SshPublicKey = request.SshPublicKey?.Trim();
+        vm.SshPublicKey = effectiveSshKey;
         vm.UpdatedAt = DateTime.UtcNow;
 
         var payload = new ProvisioningPayload
         {
             NewOsTemplateId = template.Id,
             RootPassword = request.RootPassword,
-            SshPublicKey = request.SshPublicKey
+            SshPublicKey = effectiveSshKey
         };
 
         _db.ProvisioningJobs.Add(new ProvisioningJob

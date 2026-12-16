@@ -1,0 +1,234 @@
+@model EazyHost.Web.Models.AdminTemplatesViewModel
+
+<!-- Build Template from ISO Drawer -->
+<div x-show="builderOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="builder-drawer-title">
+    <div x-show="builderOpen" x-transition.opacity @@click="builderOpen = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+    <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+        <div x-show="builderOpen"
+             x-transition:enter="transform transition ease-out duration-200"
+             x-transition:enter-start="translate-x-full"
+             x-transition:enter-end="translate-x-0"
+             class="w-screen max-w-xl bg-white border-l border-slate-200 shadow-xl flex flex-col">
+            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                <div>
+                    <h2 id="builder-drawer-title" class="text-base font-bold text-slate-900">Build Template from ISO</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">Download an ISO to Proxmox, boot a builder VM in noVNC, install OS &amp; drivers, then convert to template.</p>
+                </div>
+                <button type="button" @@click="builderOpen = false" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer" aria-label="Close">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                </button>
+            </div>
+
+            <div class="p-6 space-y-5 overflow-y-auto flex-1 text-sm">
+                <template x-if="builderError">
+                    <div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700" x-text="builderError"></div>
+                </template>
+                <template x-if="builderSuccess">
+                    <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 space-y-2">
+                        <div class="font-semibold" x-text="builderSuccess"></div>
+                        <template x-if="createdBuilder">
+                            <div class="flex items-center gap-2 pt-1">
+                                <a :href="`/Templates/Builder/Console?nodeId=${createdBuilder.nodeId}&vmId=${createdBuilder.vmId}&name=${encodeURIComponent(createdBuilder.name)}`"
+                                   target="_blank"
+                                   class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs">
+                                    Open noVNC Console
+                                </a>
+                                <button type="button" @@click="builderOpen = false"
+                                        class="px-3 py-1.5 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 font-semibold text-xs cursor-pointer">
+                                    Done
+                                </button>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+
+                <!-- Step 1: Target Proxmox Node -->
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between">
+                        <label class="font-semibold text-slate-800">1. Target Proxmox Node</label>
+                        <button type="button" @@click="loadNodeResources()" :disabled="loadingResources || !builder.nodeId"
+                                class="text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:opacity-50 cursor-pointer">
+                            <span x-text="loadingResources ? 'Loading...' : 'Refresh storages & ISOs'"></span>
+                        </button>
+                    </div>
+                    <select x-model="builder.nodeId" @@change="loadNodeResources()"
+                            class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none">
+                        <option value="">Select a Proxmox node...</option>
+                        @foreach (var n in Model.ProxmoxNodes)
+                        {
+                            <option value="@n.Id">@n.Name (@n.NodeName)</option>
+                        }
+                    </select>
+                </div>
+
+                <!-- Step 2: ISO Image & URL Downloader -->
+                <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="font-semibold text-slate-800">2. OS ISO Image</span>
+                        <button type="button" @@click="showIsoDownload = !showIsoDownload"
+                                class="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer">
+                            <span x-text="showIsoDownload ? 'Hide URL downloader' : '+ Download ISO from URL'"></span>
+                        </button>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Primary Boot ISO</label>
+                        <select x-model="builder.isoVolume"
+                                class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-mono text-xs focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none">
+                            <option value="">-- Select ISO on Proxmox storage --</option>
+                            <template x-for="iso in nodeResources.isos" :key="iso.volId">
+                                <option :value="iso.volId" x-text="`${iso.filename} (${iso.storage} · ${formatBytes(iso.sizeBytes)})`"></option>
+                            </template>
+                        </select>
+                        <p x-show="builder.nodeId && !loadingResources && nodeResources.isos.length === 0" class="text-xs text-slate-500 mt-1">
+                            No ISO images found on this node yet. Use the URL downloader below.
+                        </p>
+                    </div>
+
+                    <!-- Download ISO from URL -->
+                    <div x-show="showIsoDownload" x-cloak class="rounded-xl border border-blue-200 bg-white p-3.5 space-y-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">ISO Storage</label>
+                                <select x-model="isoDl.storage"
+                                        class="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white text-xs font-mono focus:border-blue-600 outline-none">
+                                    <template x-for="st in nodeResources.isoStorages" :key="st.storage">
+                                        <option :value="st.storage" x-text="`${st.storage} (${formatBytes(st.availBytes)} free)`"></option>
+                                    </template>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Save Filename (.iso)</label>
+                                <input type="text" x-model="isoDl.filename" placeholder="windows-server-2025.iso"
+                                       class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-mono focus:border-blue-600 outline-none" />
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Direct ISO Download URL (redirects supported)</label>
+                            <input type="url" x-model="isoDl.url" placeholder="https://go.microsoft.com/fwlink/?linkid=..."
+                                   class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-mono focus:border-blue-600 outline-none" />
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button type="button" @@click="startIsoDownload()" :disabled="isoDl.running || !builder.nodeId || !isoDl.storage"
+                                    class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer">
+                                <span x-text="isoDl.running ? 'Downloading on Proxmox...' : 'Download ISO to Proxmox'"></span>
+                            </button>
+                            <button type="button" @@click="startVirtIoDownload()" :disabled="isoDl.running || !builder.nodeId || !isoDl.storage"
+                                    class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 text-xs font-semibold cursor-pointer">
+                                Download virtio-win.iso
+                            </button>
+                        </div>
+                        <template x-if="isoDl.statusText">
+                            <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs space-y-1">
+                                <div class="font-semibold text-slate-700" x-text="isoDl.statusText"></div>
+                                <pre x-show="isoDl.logTail" class="text-[11px] font-mono text-slate-500 whitespace-pre-wrap break-all max-h-24 overflow-y-auto" x-text="isoDl.logTail"></pre>
+                            </div>
+                        </template>
+                    </div>
+
+                    <!-- Optional VirtIO Drivers ISO -->
+                    <div x-show="builder.osFamily === '1'">
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">VirtIO Windows Drivers ISO <span class="font-normal text-slate-400">(recommended for Windows)</span></label>
+                        <select x-model="builder.virtIoIsoVolume"
+                                class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-mono text-xs focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none">
+                            <option value="">None</option>
+                            <template x-for="iso in nodeResources.isos" :key="`vio-${iso.volId}`">
+                                <option :value="iso.volId" x-text="iso.filename"></option>
+                            </template>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Step 3: Builder VM Hardware -->
+                <div class="space-y-3.5">
+                    <span class="block font-semibold text-slate-800">3. Builder VM Configuration</span>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">OS Family</label>
+                            <select x-model="builder.osFamily" @@change="onBuilderOsFamilyChange()"
+                                    class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white text-sm focus:border-blue-600 outline-none">
+                                <option value="1">Windows</option>
+                                <option value="0">Linux</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Builder VM Name</label>
+                            <input type="text" x-model="builder.name" placeholder="win2025-template"
+                                   class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono focus:border-blue-600 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Template VMID (9000–9999)</label>
+                            <input type="number" min="9000" max="9999" x-model.number="builder.vmId"
+                                   class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono focus:border-blue-600 outline-none" />
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">vCPU Cores</label>
+                            <input type="number" min="1" max="32" x-model.number="builder.cpuCores"
+                                   class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono focus:border-blue-600 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">RAM (MB)</label>
+                            <input type="number" min="512" step="512" x-model.number="builder.memoryMb"
+                                   class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono focus:border-blue-600 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Disk (GB)</label>
+                            <input type="number" min="10" x-model.number="builder.diskGb"
+                                   class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono focus:border-blue-600 outline-none" />
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">VM Disk Storage</label>
+                            <select x-model="builder.diskStorage"
+                                    class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white text-xs font-mono focus:border-blue-600 outline-none">
+                                <template x-for="st in nodeResources.imageStorages" :key="st.storage">
+                                    <option :value="st.storage" x-text="`${st.storage} (${formatBytes(st.availBytes)} free)`"></option>
+                                </template>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Network Bridge</label>
+                            <select x-model="builder.bridge"
+                                    class="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white text-xs font-mono focus:border-blue-600 outline-none">
+                                <template x-for="br in nodeResources.bridges" :key="br">
+                                    <option :value="br" x-text="br"></option>
+                                </template>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-5 pt-1 text-xs text-slate-700">
+                        <label class="inline-flex items-center gap-2 cursor-pointer">
+                            <input type="checkbox" x-model="builder.useUefi" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                            <span>UEFI (OVMF + EFI Disk)</span>
+                        </label>
+                        <label class="inline-flex items-center gap-2 cursor-pointer">
+                            <input type="checkbox" x-model="builder.useTpm" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                            <span>TPM 2.0 (required for Windows Server 2025)</span>
+                        </label>
+                        <label class="inline-flex items-center gap-2 cursor-pointer">
+                            <input type="checkbox" x-model="builder.startImmediately" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                            <span>Boot immediately</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2.5">
+                <button type="button" @@click="builderOpen = false"
+                        class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm cursor-pointer">
+                    Close
+                </button>
+                <button type="button" @@click="createBuilderVm()" :disabled="creatingBuilder || !builder.nodeId || !builder.isoVolume"
+                        class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-sm cursor-pointer">
+                    <span x-text="creatingBuilder ? 'Creating Builder VM...' : 'Create & Boot Builder VM'"></span>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>

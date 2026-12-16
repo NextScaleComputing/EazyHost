@@ -17,18 +17,20 @@
         ? "text-blue-600"
         : "text-slate-400 group-hover:text-slate-600";
 
-    var clustersActive = IsActive("Admin", "Clusters", "ClusterDetails");
-    var nodesActive = IsActive("Admin", "Nodes", "NodeDetails", "NodeDetailsLegacy");
+    var clustersActive = IsActive("Clusters");
+    var nodesActive = IsActive("Nodes");
     var storageActive = IsActive("Storage");
     var migrationsActive = IsActive("Migrations");
-    var ipActive = IsActive("Admin", "IpPool", "IpGroupDetails", "IpPoolAll");
-    var plansActive = IsActive("Admin", "Plans");
-    var templatesActive = IsActive("Admin", "Templates");
+    var ipActive = IsActive("Ipam");
+    var plansActive = IsActive("Plans");
+    var templatesActive = IsActive("Templates");
     var provisioningScriptsActive = IsActive("ProvisioningScripts");
     var dockerCatalogAdminActive = IsActive("DockerCatalogAdmin", "Index");
     var dockerRegistriesActive = IsActive("DockerCatalogAdmin", "Registries");
-    var usersActive = IsActive("Admin", "Users") || IsActive("Users", "Details");
+    var usersActive = IsActive("AdminUsers") || IsActive("Users", "Details");
     var oauthActive = IsActive("OAuthServers");
+    var mcpKeysActive = IsActive("McpKeys");
+    var alertSettingsActive = IsActive("AlertSettings");
     var logsActive = IsActive("Logs");
 }
 
@@ -225,6 +227,25 @@
                     <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                 </svg>
                 <span x-show="!sidebarCollapsed" class="truncate">OAuth Servers</span>
+            </a>
+
+            <a href="/McpKeys" title="MCP API Keys"
+               :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : 'px-3'"
+               class="group flex items-center gap-3 py-2 rounded-lg text-sm transition-colors duration-150 cursor-pointer @ItemClass(mcpKeysActive)">
+                <svg class="w-[18px] h-[18px] shrink-0 @IconClass(mcpKeysActive)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
+                </svg>
+                <span x-show="!sidebarCollapsed" class="truncate">MCP API Keys</span>
+            </a>
+
+            <a href="/AlertSettings" title="Alerts &amp; Channels"
+               :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : 'px-3'"
+               class="group flex items-center gap-3 py-2 rounded-lg text-sm transition-colors duration-150 cursor-pointer @ItemClass(alertSettingsActive)">
+                <svg class="w-[18px] h-[18px] shrink-0 @IconClass(alertSettingsActive)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                </svg>
+                <span x-show="!sidebarCollapsed" class="truncate">Alerts &amp; Channels</span>
             </a>
 
             <a href="/Logs" title="System Logs"

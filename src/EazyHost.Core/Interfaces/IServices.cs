@@ -14,7 +14,7 @@ public interface IWalletService
 
 public interface IIpamService
 {
-    Task<IpAddress?> AllocateIpAsync(Guid proxmoxNodeId, Guid virtualMachineId, Guid? ipGroupId = null, CancellationToken ct = default);
+    Task<IpAddress?> AllocateIpAsync(Guid proxmoxNodeId, Guid virtualMachineId, Guid? ipGroupId = null, Guid? ipAddressId = null, CancellationToken ct = default);
     Task<ServiceResult> AssignIpToVmAsync(Guid ipAddressId, Guid virtualMachineId, CancellationToken ct = default);
     Task ReleaseIpAsync(Guid virtualMachineId, CancellationToken ct = default);
     Task ReleaseIpByIdAsync(Guid ipAddressId, CancellationToken ct = default);
