@@ -1631,6 +1631,10 @@ namespace EazyHost.Infrastructure.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("EncryptedInitialPassword")
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)");
+
                     b.Property<string>("ExternalVmId")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -1639,6 +1643,9 @@ namespace EazyHost.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
+
+                    b.Property<DateTime?>("InitialPasswordClearedAt")
+                        .HasColumnType("datetime(6)");
 
                     b.Property<bool>("IsImported")
                         .HasColumnType("boolean");

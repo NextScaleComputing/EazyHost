@@ -23,6 +23,7 @@
     <PackageVersion Include="Npgsql" Version="9.0.3" />
 
     <!-- Infrastructure -->
+    <PackageVersion Include="QuestPDF" Version="2026.9.2" />
     <PackageVersion Include="SSH.NET" Version="2024.2.0" />
 
     <!-- Testing -->

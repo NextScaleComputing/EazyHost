@@ -200,13 +200,74 @@ public class VmServiceTests
         Assert.Equal("sysadmin", vm.RootUsername);
     }
 
+    [Fact]
+    public async Task InitialPasswordSecret_StoredOnDeploy_EnforcesPermissions_AndCanBeRemoved()
+    {
+        await using var db = TestDbFactory.Create();
+        var (cluster, _, plan, template, owner) = await SeedBaseTopologyAsync(db, addFreeIp: true);
+        var viewer = new ApplicationUser { Id = "viewer-sec", UserName = "viewer-sec@test.local", Email = "viewer-sec@test.local", FullName = "Viewer" };
+        var coAdmin = new ApplicationUser { Id = "coadmin-sec", UserName = "coadmin-sec@test.local", Email = "coadmin-sec@test.local", FullName = "CoAdmin" };
+        db.Users.AddRange(viewer, coAdmin);
+        await db.SaveChangesAsync();
+
+        var service = CreateVmService(db);
+        var deploy = await service.DeployVmAsync(owner.Id, new VmDeployRequest
+        {
+            ClusterId = cluster.Id,
+            VmPlanId = plan.Id,
+            OsTemplateId = template.Id,
+            Hostname = "secret-test-vm",
+            RootPassword = "InitialSecret#2026"
+        });
+
+        Assert.True(deploy.Success);
+        var vm = deploy.Data!;
+        Assert.False(string.IsNullOrWhiteSpace(vm.EncryptedInitialPassword));
+        Assert.NotEqual("InitialSecret#2026", vm.EncryptedInitialPassword);
+
+        db.VirtualMachineShares.AddRange(
+            new VirtualMachineShare { VirtualMachineId = vm.Id, SharedWithUserId = viewer.Id, Permission = VmSharePermission.Viewer },
+            new VirtualMachineShare { VirtualMachineId = vm.Id, SharedWithUserId = coAdmin.Id, Permission = VmSharePermission.CoAdmin }
+        );
+        await db.SaveChangesAsync();
+
+        var viewerReveal = await service.RevealInitialPasswordAsync(viewer.Id, vm.Id);
+        var ownerReveal = await service.RevealInitialPasswordAsync(owner.Id, vm.Id);
+        var coAdminReveal = await service.RevealInitialPasswordAsync(coAdmin.Id, vm.Id);
+
+        Assert.False(viewerReveal.Success);
+        Assert.True(ownerReveal.Success);
+        Assert.Equal("InitialSecret#2026", ownerReveal.Data);
+        Assert.True(coAdminReveal.Success);
+        Assert.Equal("InitialSecret#2026", coAdminReveal.Data);
+
+        var viewerRemove = await service.RemoveInitialPasswordAsync(viewer.Id, vm.Id);
+        Assert.False(viewerRemove.Success);
+
+        var ownerRemove = await service.RemoveInitialPasswordAsync(owner.Id, vm.Id);
+        Assert.True(ownerRemove.Success);
+        Assert.Null(vm.EncryptedInitialPassword);
+        Assert.NotNull(vm.InitialPasswordClearedAt);
+        Assert.Equal("ubuntu", vm.RootUsername);
+
+        var afterRemoveReveal = await service.RevealInitialPasswordAsync(owner.Id, vm.Id);
+        Assert.False(afterRemoveReveal.Success);
+    }
+
     private static VmService CreateVmService(EazyHost.Infrastructure.Data.EazyHostDbContext db) =>
         new(
             db,
             new WalletService(db),
             new IpamService(db),
             new MockProxmoxService(NullLogger<MockProxmoxService>.Instance),
-            new StubHyperVService());
+            new StubHyperVService(),
+            new StubSecretProtector());
+
+    private sealed class StubSecretProtector : ISecretProtector
+    {
+        public string Protect(string plaintext) => "enc:" + plaintext;
+        public string Unprotect(string ciphertext) => ciphertext.StartsWith("enc:", StringComparison.Ordinal) ? ciphertext[4..] : string.Empty;
+    }
 
     private static async Task<(ProxmoxCluster Cluster, ProxmoxNode Node, VmPlan Plan, OsTemplate Template, ApplicationUser User)>
         SeedBaseTopologyAsync(EazyHost.Infrastructure.Data.EazyHostDbContext db, bool addFreeIp)

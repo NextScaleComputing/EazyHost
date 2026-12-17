@@ -132,7 +132,14 @@ public class OsTemplateProvisioningTests
             new WalletService(db),
             new IpamService(db),
             new MockProxmoxService(NullLogger<MockProxmoxService>.Instance),
-            null!);
+            null!,
+            new PassThroughSecretProtector());
+
+    private sealed class PassThroughSecretProtector : EazyHost.Core.Interfaces.ISecretProtector
+    {
+        public string Protect(string plaintext) => "enc:" + plaintext;
+        public string Unprotect(string ciphertext) => ciphertext.StartsWith("enc:", StringComparison.Ordinal) ? ciphertext[4..] : string.Empty;
+    }
 
     private static async Task<(ProxmoxCluster Cluster, ProxmoxNode Node, VmPlan Plan, OsTemplate WinTemplate, ApplicationUser User)> SeedWindowsTopologyAsync(EazyHostDbContext db)
     {

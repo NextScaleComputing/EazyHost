@@ -8,6 +8,7 @@ builder.Services.AddControllersWithViews();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<EazyHost.Web.Services.GuacamoleProxyService>();
 builder.Services.AddSingleton<EazyHost.Web.Services.HyperVAgentPackageService>();
+builder.Services.AddSingleton<EazyHost.Web.Services.IVmPdfExportService, EazyHost.Web.Services.VmPdfExportService>();
 builder.Services.AddEazyHostInfrastructure(builder.Configuration);
 builder.Services.AddEazyHostWebIdentity();
 

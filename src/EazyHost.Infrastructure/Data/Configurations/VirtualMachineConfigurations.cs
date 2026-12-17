@@ -11,6 +11,7 @@ public sealed class VirtualMachineConfiguration : IEntityTypeConfiguration<Virtu
         e.Property(vm => vm.Hostname).HasMaxLength(128).IsRequired();
         e.Property(vm => vm.ExternalVmId).HasMaxLength(100);
         e.Property(vm => vm.RootUsername).HasMaxLength(64);
+        e.Property(vm => vm.EncryptedInitialPassword).HasMaxLength(2000);
         e.Property(vm => vm.LastError).HasMaxLength(1000);
 
         e.HasOne(vm => vm.User)

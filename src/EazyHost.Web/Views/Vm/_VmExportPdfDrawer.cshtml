@@ -1,0 +1,187 @@
+@model EazyHost.Web.Models.VmDetailsViewModel
+@using EazyHost.Core.Enums
+@{
+    var vm = Model.Vm;
+    var isWindows = EazyHost.Infrastructure.Services.VmScriptService.IsWindowsTemplate(vm.OsTemplate?.Name);
+    var defaultPort = isWindows ? 3389 : 22;
+    var defaultUsername = string.IsNullOrWhiteSpace(vm.RootUsername) ? (isWindows ? "Administrator" : "root") : vm.RootUsername;
+    var canManageSecret = Model.IsOwnerOrAdmin || Model.MySharePermission == VmSharePermission.CoAdmin;
+    var hasStoredSecret = canManageSecret && !string.IsNullOrEmpty(vm.EncryptedInitialPassword);
+    var fallbackFileNameJson = System.Text.Json.JsonSerializer.Serialize($"VM-{vm.Hostname}.pdf");
+}
+
+<div x-data="vmExportPdfDrawer(@fallbackFileNameJson, @(hasStoredSecret ? "true" : "false"))"
+     @@open-export-pdf-drawer.window="open = true; errorMsg = ''"
+     @@keydown.escape.window="if (!downloading) open = false">
+
+    <div x-show="open" x-cloak class="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="export-pdf-title">
+        <div x-show="open" x-transition.opacity @@click="if (!downloading) open = false" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+            <div x-show="open"
+                 x-transition:enter="transform transition ease-out duration-200"
+                 x-transition:enter-start="translate-x-full"
+                 x-transition:enter-end="translate-x-0"
+                 x-transition:leave="transform transition ease-in duration-150"
+                 x-transition:leave-start="translate-x-0"
+                 x-transition:leave-end="translate-x-full"
+                 class="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <h2 id="export-pdf-title" class="text-base font-bold text-slate-900">Export VM Info (A4 PDF)</h2>
+                        <div class="text-xs font-mono text-slate-500 mt-0.5 truncate">@vm.Hostname @(vm.AssignedIp != null ? $"· {vm.AssignedIp.Address}" : "")</div>
+                    </div>
+                    <button type="button" @@click="if (!downloading) open = false"
+                            class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                            aria-label="Close drawer">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <line x1="18" y1="6" x2="6" y2="18" />
+                            <line x1="6" y1="6" x2="18" y2="18" />
+                        </svg>
+                    </button>
+                </div>
+
+                <form action="/Vms/@vm.Id/ExportPdf" method="post" @@submit.prevent="submitPdf($el)" class="flex-1 overflow-y-auto flex flex-col">
+                    @Html.AntiForgeryToken()
+
+                    <div class="p-6 space-y-4 text-sm flex-1">
+                        <template x-if="errorMsg">
+                            <div class="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-800" x-text="errorMsg"></div>
+                        </template>
+
+                        <div class="grid grid-cols-3 gap-3">
+                            <div class="col-span-2">
+                                <label for="pdf-username" class="block font-semibold text-slate-700 mb-1.5">Username</label>
+                                <input id="pdf-username" name="Username" type="text" value="@defaultUsername" maxlength="64"
+                                       class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono text-sm focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            </div>
+                            <div>
+                                <label for="pdf-port" class="block font-semibold text-slate-700 mb-1.5">@(isWindows ? "RDP Port" : "SSH Port")</label>
+                                <input id="pdf-port" name="Port" type="number" min="1" max="65535" value="@defaultPort"
+                                       class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm tabular-nums focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            </div>
+                        </div>
+
+                        @if (hasStoredSecret)
+                        {
+                            <label class="flex items-start gap-2.5 p-3 rounded-xl border border-blue-200 bg-blue-50/70 cursor-pointer">
+                                <input type="checkbox" name="UseStoredPassword" value="true" x-model="useStoredPassword"
+                                       class="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+                                <span class="text-xs text-slate-700 leading-relaxed">
+                                    <strong class="font-semibold text-slate-900 block">Include stored initial password</strong>
+                                    Automatically embeds the encrypted initial password into this PDF unless overridden below.
+                                </span>
+                            </label>
+                        }
+
+                        <div>
+                            <div class="flex items-center justify-between mb-1.5">
+                                <label for="pdf-password" class="font-semibold text-slate-700">
+                                    <span x-text="useStoredPassword ? 'Override Password' : 'Password'"></span>
+                                    <span class="font-normal text-slate-400">(Optional)</span>
+                                </label>
+                                <button type="button" @@click="showPassword = !showPassword"
+                                        class="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                                        x-text="showPassword ? 'Hide' : 'Show'"></button>
+                            </div>
+                            <input id="pdf-password" name="Password" :type="showPassword ? 'text' : 'password'" maxlength="128"
+                                   autocomplete="new-password"
+                                   :placeholder="useStoredPassword ? 'Leave blank to use stored initial password' : 'Leave blank to omit password'"
+                                   class="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono text-sm focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            <p class="mt-1.5 text-xs text-slate-500">Printed directly into the downloaded PDF only — manual entries are never saved or logged.</p>
+                        </div>
+
+                        <div>
+                            <label for="pdf-prepared-for" class="block font-semibold text-slate-700 mb-1.5">Prepared For <span class="font-normal text-slate-400">(Optional)</span></label>
+                            <input id="pdf-prepared-for" name="PreparedFor" type="text" maxlength="120"
+                                   placeholder="e.g. DevOps Team / Customer Name"
+                                   class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+
+                        <div>
+                            <label for="pdf-notes" class="block font-semibold text-slate-700 mb-1.5">Notes / Remarks <span class="font-normal text-slate-400">(Optional)</span></label>
+                            <textarea id="pdf-notes" name="Notes" rows="3" maxlength="1500"
+                                      placeholder="Additional setup notes, firewall rules, app URLs, or handover remarks (English / ไทย)..."
+                                      class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none resize-y"></textarea>
+                        </div>
+
+                        <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
+                            <input type="checkbox" name="IncludeInfrastructure" value="true"
+                                   class="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+                            <span class="text-xs text-slate-700 leading-relaxed">
+                                <strong class="font-semibold text-slate-900 block">Include internal infrastructure details</strong>
+                                Adds Cluster, Host/Node name, and @(vm.ProxmoxNode.HypervisorType == EazyHost.Core.Enums.HypervisorType.HyperV ? "Hyper-V GUID" : "Proxmox VMID") to the PDF.
+                            </span>
+                        </label>
+                    </div>
+
+                    <div class="px-6 py-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                        <button type="button" @@click="if (!downloading) open = false"
+                                class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer">
+                            Cancel
+                        </button>
+                        <button type="submit" :disabled="downloading"
+                                class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                            <svg x-show="!downloading" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                <polyline points="7 10 12 15 17 10" />
+                                <line x1="12" y1="15" x2="12" y2="3" />
+                            </svg>
+                            <svg x-show="downloading" x-cloak class="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <circle cx="12" cy="12" r="10" stroke-opacity="0.25" />
+                                <path d="M22 12a10 10 0 0 1-10 10" />
+                            </svg>
+                            <span x-text="downloading ? 'Generating PDF...' : 'Download A4 PDF'"></span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function vmExportPdfDrawer(fallbackFileName, hasStoredSecret) {
+    return {
+        open: false,
+        showPassword: false,
+        useStoredPassword: !!hasStoredSecret,
+        downloading: false,
+        errorMsg: '',
+        async submitPdf(form) {
+            this.downloading = true;
+            this.errorMsg = '';
+            try {
+                const res = await fetch(form.action, {
+                    method: 'POST',
+                    body: new FormData(form)
+                });
+                if (!res.ok) {
+                    this.errorMsg = 'Could not generate PDF (HTTP ' + res.status + '). Please try again.';
+                    return;
+                }
+                const blob = await res.blob();
+                const disp = res.headers.get('content-disposition') || '';
+                const match = disp.match(/filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i);
+                const fileName = match ? decodeURIComponent(match[1] || match[2]) : fallbackFileName;
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = fileName;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                const pwdInput = form.querySelector('input[name=Password]');
+                if (pwdInput) pwdInput.value = '';
+                this.showPassword = false;
+                this.open = false;
+            } catch {
+                this.errorMsg = 'Network error while generating PDF.';
+            } finally {
+                this.downloading = false;
+            }
+        }
+    };
+}
+</script>

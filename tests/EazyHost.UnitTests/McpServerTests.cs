@@ -707,6 +707,8 @@ public class McpServerTests
         public Task<ServiceResult> DeleteVmAsync(string userId, Guid vmId, bool isAdmin = false, CancellationToken ct = default) => Task.FromResult(ServiceResult.Ok());
         public Task<ServiceResult> PowerActionAsync(string userId, Guid vmId, VmPowerAction action, bool isAdmin = false, CancellationToken ct = default) => Task.FromResult(ServiceResult.Ok());
         public Task<ServiceResult<ProxmoxVmStats>> GetVmStatsAsync(string userId, Guid vmId, bool isAdmin = false, CancellationToken ct = default) => Task.FromResult(ServiceResult<ProxmoxVmStats>.Ok(new ProxmoxVmStats { Status = "running" }));
+        public Task<ServiceResult<string>> RevealInitialPasswordAsync(string userId, Guid vmId, bool isAdmin = false, CancellationToken ct = default) => Task.FromResult(ServiceResult<string>.Fail("Not stored"));
+        public Task<ServiceResult> RemoveInitialPasswordAsync(string userId, Guid vmId, bool isAdmin = false, CancellationToken ct = default) => Task.FromResult(ServiceResult.Ok());
         public Task<ServiceResult<VirtualMachineShare>> ShareVmAsync(string ownerOrAdminUserId, Guid vmId, string targetEmail, VmSharePermission permission, bool isAdmin = false, CancellationToken ct = default) => Task.FromResult(ServiceResult<VirtualMachineShare>.Fail("Not implemented"));
         public Task<ServiceResult> UnshareVmAsync(string ownerOrAdminUserId, Guid vmId, string targetUserId, bool isAdmin = false, CancellationToken ct = default) => Task.FromResult(ServiceResult.Ok());
         public Task<ServiceResult<int>> ImportExistingVmsFromProxmoxAsync(string adminUserId, Guid? clusterId = null, Guid? nodeId = null, CancellationToken ct = default) => Task.FromResult(ServiceResult<int>.Ok(0));

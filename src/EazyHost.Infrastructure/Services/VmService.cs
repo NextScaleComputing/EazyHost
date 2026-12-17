@@ -16,15 +16,20 @@ public class VmService : IVmService
     private readonly IIpamService _ipam;
     private readonly IProxmoxService _proxmox;
     private readonly IHyperVService _hyperV;
+    private readonly ISecretProtector _protector;
 
-    public VmService(EazyHostDbContext db, IWalletService wallet, IIpamService ipam, IProxmoxService proxmox, IHyperVService hyperV)
+    public VmService(EazyHostDbContext db, IWalletService wallet, IIpamService ipam, IProxmoxService proxmox, IHyperVService hyperV, ISecretProtector protector)
     {
         _db = db;
         _wallet = wallet;
         _ipam = ipam;
         _proxmox = proxmox;
         _hyperV = hyperV;
+        _protector = protector;
     }
+
+    private string? ProtectInitialPassword(string? password) =>
+        string.IsNullOrWhiteSpace(password) ? null : _protector.Protect(password);
 
     private async Task<(VirtualMachine? Vm, bool IsOwner, VmSharePermission? SharePerm)> ResolveAccessAsync(string userId, Guid vmId, bool isAdmin, CancellationToken ct)
     {
@@ -170,6 +175,8 @@ public class VmService : IVmService
             Hostname = request.Hostname.Trim().ToLowerInvariant(),
             Status = VmStatus.Pending,
             RootUsername = resolvedUsername!,
+            EncryptedInitialPassword = ProtectInitialPassword(request.RootPassword),
+            InitialPasswordClearedAt = null,
             SshPublicKey = effectiveSshKey,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
@@ -236,6 +243,8 @@ public class VmService : IVmService
         vm.Status = VmStatus.Rebuilding;
         vm.OsTemplateId = template.Id;
         vm.RootUsername = resolvedUsername!;
+        vm.EncryptedInitialPassword = ProtectInitialPassword(request.RootPassword);
+        vm.InitialPasswordClearedAt = null;
         vm.SshPublicKey = effectiveSshKey;
         vm.UpdatedAt = DateTime.UtcNow;
 
@@ -841,5 +850,35 @@ public class VmService : IVmService
             return ServiceResult<int>.Fail(string.Join(" | ", errors));
 
         return ServiceResult<int>.Ok(imported);
+    }
+
+    public async Task<ServiceResult<string>> RevealInitialPasswordAsync(string userId, Guid vmId, bool isAdmin = false, CancellationToken ct = default)
+    {
+        var (vm, isOwner, sharePerm) = await ResolveAccessAsync(userId, vmId, isAdmin, ct);
+        if (vm == null) return ServiceResult<string>.Fail("Virtual machine not found.");
+        if (!isOwner && sharePerm != VmSharePermission.CoAdmin)
+            return ServiceResult<string>.Fail("Only the VM owner, Co-Admin, or administrator can view the initial password.");
+
+        if (string.IsNullOrWhiteSpace(vm.EncryptedInitialPassword))
+            return ServiceResult<string>.Fail("No stored initial password is available for this VM.");
+
+        var plaintext = _protector.Unprotect(vm.EncryptedInitialPassword);
+        return string.IsNullOrEmpty(plaintext)
+            ? ServiceResult<string>.Fail("Stored password could not be decrypted.")
+            : ServiceResult<string>.Ok(plaintext);
+    }
+
+    public async Task<ServiceResult> RemoveInitialPasswordAsync(string userId, Guid vmId, bool isAdmin = false, CancellationToken ct = default)
+    {
+        var (vm, isOwner, sharePerm) = await ResolveAccessAsync(userId, vmId, isAdmin, ct);
+        if (vm == null) return ServiceResult.Fail("Virtual machine not found.");
+        if (!isOwner && sharePerm != VmSharePermission.CoAdmin)
+            return ServiceResult.Fail("Only the VM owner, Co-Admin, or administrator can remove the stored secret.");
+
+        vm.EncryptedInitialPassword = null;
+        vm.InitialPasswordClearedAt = DateTime.UtcNow;
+        vm.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync(ct);
+        return ServiceResult.Ok();
     }
 }

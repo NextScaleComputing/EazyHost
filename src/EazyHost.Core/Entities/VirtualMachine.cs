@@ -25,6 +25,8 @@ public class VirtualMachine
     public string Hostname { get; set; } = string.Empty;
     public VmStatus Status { get; set; } = VmStatus.Pending;
     public string RootUsername { get; set; } = "root";
+    public string? EncryptedInitialPassword { get; set; }
+    public DateTime? InitialPasswordClearedAt { get; set; }
     public string? SshPublicKey { get; set; }
     public string? LastError { get; set; }
 
