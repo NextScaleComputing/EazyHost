@@ -14,15 +14,14 @@ namespace EazyHost.Infrastructure.Data.Migrations
             migrationBuilder.AddColumn<string>(
                 name: "EncryptedInitialPassword",
                 table: "VirtualMachines",
-                type: "varchar(2000)",
+                type: "character varying(2000)",
                 maxLength: 2000,
-                nullable: true)
-                .Annotation("MySql:CharSet", "utf8mb4");
+                nullable: true);
 
             migrationBuilder.AddColumn<DateTime>(
                 name: "InitialPasswordClearedAt",
                 table: "VirtualMachines",
-                type: "datetime(6)",
+                type: "timestamp with time zone",
                 nullable: true);
         }
 
