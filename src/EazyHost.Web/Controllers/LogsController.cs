@@ -117,13 +117,13 @@ public class LogsController : Controller
             query = query.Where(l => l.Source == source.Trim());
         if (!string.IsNullOrWhiteSpace(q))
         {
-            var term = q.Trim();
+            var term = q.Trim().ToLower();
             query = query.Where(l =>
-                l.Message.Contains(term) ||
-                l.Action.Contains(term) ||
-                (l.UserName != null && l.UserName.Contains(term)) ||
-                (l.RequestPath != null && l.RequestPath.Contains(term)) ||
-                (l.IpAddress != null && l.IpAddress.Contains(term)));
+                l.Message.ToLower().Contains(term) ||
+                l.Action.ToLower().Contains(term) ||
+                (l.UserName != null && l.UserName.ToLower().Contains(term)) ||
+                (l.RequestPath != null && l.RequestPath.ToLower().Contains(term)) ||
+                (l.IpAddress != null && l.IpAddress.ToLower().Contains(term)));
         }
 
         return query;

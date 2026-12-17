@@ -1,14 +1,35 @@
 services:
+  postgres:
+    image: postgres:17
+    container_name: eazyhost-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: "${DB_NAME:-eazyhost}"
+      POSTGRES_USER: "${DB_USER:-eazyhost}"
+      POSTGRES_PASSWORD: "${DB_PASSWORD}"
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - eazyhost-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-eazyhost} -d ${DB_NAME:-eazyhost}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   eazyhost-web:
     image: bitengine/eazyhost-web:latest
     container_name: eazyhost-web
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "5013:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       EnableHttpsRedirection: "false"
-      ConnectionStrings__DefaultConnection: "Server=${DB_HOST:-127.0.0.1};Port=${DB_PORT:-3306};Database=${DB_NAME:-EazyHost};User=${DB_USER:-root};Password=${DB_PASSWORD};AllowPublicKeyRetrieval=True;"
+      ConnectionStrings__DefaultConnection: "Host=${DB_HOST:-postgres};Port=${DB_PORT:-5432};Database=${DB_NAME:-eazyhost};Username=${DB_USER:-eazyhost};Password=${DB_PASSWORD};"
       Proxmox__UseMockProxmox: "false"
       DataProtection__KeysPath: "/root/.aspnet/DataProtection-Keys"
     volumes:
@@ -18,12 +39,15 @@ services:
     image: bitengine/eazyhost-api:latest
     container_name: eazyhost-api
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "5095:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       EnableHttpsRedirection: "false"
-      ConnectionStrings__DefaultConnection: "Server=${DB_HOST:-127.0.0.1};Port=${DB_PORT:-3306};Database=${DB_NAME:-EazyHost};User=${DB_USER:-root};Password=${DB_PASSWORD};AllowPublicKeyRetrieval=True;"
+      ConnectionStrings__DefaultConnection: "Host=${DB_HOST:-postgres};Port=${DB_PORT:-5432};Database=${DB_NAME:-eazyhost};Username=${DB_USER:-eazyhost};Password=${DB_PASSWORD};"
       Proxmox__UseMockProxmox: "false"
       Proxmox__RunProvisioningWorker: "false"
       Jwt__Issuer: "EazyHost.Api"
@@ -36,3 +60,6 @@ services:
       DataProtection__KeysPath: "/root/.aspnet/DataProtection-Keys"
     volumes:
       - /opt/eazyhost/dp-keys:/root/.aspnet/DataProtection-Keys
+
+volumes:
+  eazyhost-pgdata:

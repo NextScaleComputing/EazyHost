@@ -20,13 +20,11 @@ public static class DependencyInjection
         var connectionString = configuration.GetConnectionString("DefaultConnection")
             ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
 
-        var serverVersion = new MariaDbServerVersion(new Version(11, 4, 0));
-
         services.AddDbContext<EazyHostDbContext>(options =>
-            options.UseMySql(connectionString, serverVersion, mySqlOptions =>
+            options.UseNpgsql(connectionString, npgsqlOptions =>
             {
-                mySqlOptions.EnableRetryOnFailure(3);
-                mySqlOptions.MigrationsAssembly(typeof(EazyHostDbContext).Assembly.FullName);
+                npgsqlOptions.EnableRetryOnFailure(3);
+                npgsqlOptions.MigrationsAssembly(typeof(EazyHostDbContext).Assembly.FullName);
             }));
 
         services.Configure<ProxmoxOptions>(configuration.GetSection(ProxmoxOptions.SectionName));

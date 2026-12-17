@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\EazyHost.Core\EazyHost.Core.csproj" />
@@ -7,8 +7,14 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
-    <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="SSH.NET" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Archived legacy MariaDB/Pomelo migrations kept for reference until cutover is complete -->
+    <Compile Remove="Data\Migrations.MariaDb.Archive\**\*.cs" />
+    <None Include="Data\Migrations.MariaDb.Archive\**\*.cs" />
   </ItemGroup>
 
 </Project>
