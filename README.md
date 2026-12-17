@@ -1,6 +1,6 @@
 # EazyHost — Multi-Hypervisor & Docker Cloud Hosting Platform
 
-An enterprise Virtual Machine and Container hosting control panel powered by **ASP.NET Core (.NET 10)**, **MariaDB (EF Core)**, **Proxmox VE**, **Microsoft Hyper-V**, **Proxmox Backup Server (PBS)**, and **Docker Compose**.
+An enterprise Virtual Machine and Container hosting control panel powered by **ASP.NET Core (.NET 10)**, **PostgreSQL 17 (EF Core)**, **Proxmox VE**, **Microsoft Hyper-V**, **Proxmox Backup Server (PBS)**, and **Docker Compose**.
 
 ---
 
@@ -11,7 +11,7 @@ The solution (`EazyHost.slnx`) uses root-level `Directory.Build.props` and Centr
 | Project | Purpose |
 | --- | --- |
 | `src/EazyHost.Core` | UI-agnostic domain entities, enums, DTOs/models, service interfaces, and security utilities (`ApiKeyValidator`). |
-| `src/EazyHost.Infrastructure` | EF Core (`EazyHostDbContext` + `Data/Configurations/`), Pomelo MariaDB provider, Identity setup, Proxmox VE / PBS / Hyper-V / Docker Host / Docker Agent / NAS / OAuth / SSH / IPAM / Wallet / VM & Migration services, and background workers (`ProvisioningWorker`, `VmScriptWorker`, `TemplateSyncWorker`, `VmMigrationWorker`). |
+| `src/EazyHost.Infrastructure` | EF Core (`EazyHostDbContext` + `Data/Configurations/`), Npgsql PostgreSQL provider, Identity setup, Proxmox VE / PBS / Hyper-V / Docker Host / Docker Agent / NAS / OAuth / SSH / IPAM / Wallet / VM & Migration services, and background workers (`ProvisioningWorker`, `VmScriptWorker`, `TemplateSyncWorker`, `VmMigrationWorker`). |
 | `src/EazyHost.Web` | ASP.NET Core MVC + Tailwind CSS + Alpine.js admin & customer control panel, noVNC & Guacamole (`guacd`) WebSocket console proxies, audit logging, and automatic startup database migration. |
 | `src/EazyHost.Api` | JWT-authenticated REST API, Streamable HTTP MCP server (`/mcp`), and Scalar OpenAPI documentation with config-driven CORS (`Cors:AllowedOrigins`). |
 | `src/EazyHost.DockerAgent` | Lightweight host agent deployed on managed Linux Docker nodes (`X-Api-Key` protected). |
@@ -48,13 +48,12 @@ chmod 700 /opt/eazyhost/dp-keys
 Edit `.env` with your environment values:
 
 ```env
-# Use your MariaDB server LAN IP or Docker network service name — NOT 127.0.0.1
-# when running inside Docker bridge networking.
-DB_HOST=192.168.1.10
-DB_PORT=3306
-DB_NAME=EazyHost
-DB_USER=root
-DB_PASSWORD=your_strong_mariadb_password
+# PostgreSQL connection (uses the bundled `postgres:17` service in docker-compose.yml by default)
+DB_HOST=postgres
+DB_PORT=5432
+DB_NAME=eazyhost
+DB_USER=eazyhost
+DB_PASSWORD=your_strong_postgres_password
 
 # At least 32 random characters (e.g. `openssl rand -base64 48`)
 JWT_SECRET_KEY=your_long_random_jwt_signing_key_at_least_32_chars
@@ -62,7 +61,7 @@ JWT_SECRET_KEY=your_long_random_jwt_signing_key_at_least_32_chars
 
 > **Important:**
 > - The file must be named **`.env`** (in the same directory as `docker-compose.yml`) so Docker Compose loads it automatically.
-> - Do **not** set `DB_HOST=127.0.0.1` in bridge networking — inside a container, `127.0.0.1` resolves to the container itself rather than the host's MariaDB instance.
+> - `docker-compose.yml` includes a `postgres:17` service with a persistent volume (`eazyhost-pgdata`) and binds `127.0.0.1:5432:5432` for local backups (`pg_dump`). If using an external PostgreSQL server instead, set `DB_HOST` to its LAN IP or hostname (not `127.0.0.1`).
 > - Both `eazyhost-web` and `eazyhost-api` mount `/opt/eazyhost/dp-keys` so they share ASP.NET Core DataProtection keys (used to encrypt/decrypt stored node & OAuth secrets).
 
 ### 2. Start the Stack
@@ -188,11 +187,11 @@ docker build -f src/EazyHost.DockerAgent/Dockerfile -t bitengine/eazyhost-docker
 ### Prerequisites
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/)
-- MariaDB 10.6+ / MySQL 8+
+- PostgreSQL 16+ (bundled `postgres:17` in `docker-compose.yml`)
 
 ### Run Locally
 
-1. Configure `src/EazyHost.Web/appsettings.Development.json` and `src/EazyHost.Api/appsettings.Development.json` (both gitignored) with your MariaDB `ConnectionStrings:DefaultConnection` and `Jwt:SecretKey`. For production API deployments, configure allowed browser origins under `Cors:AllowedOrigins`.
+1. Configure `src/EazyHost.Web/appsettings.Development.json` and `src/EazyHost.Api/appsettings.Development.json` (both gitignored) with your PostgreSQL `ConnectionStrings:DefaultConnection` and `Jwt:SecretKey`. For production API deployments, configure allowed browser origins under `Cors:AllowedOrigins`.
 2. Build, test, and run:
    ```bash
    dotnet build EazyHost.slnx
@@ -208,6 +207,6 @@ docker build -f src/EazyHost.DockerAgent/Dockerfile -t bitengine/eazyhost-docker
 
 | Symptom | Likely Cause | Fix |
 | --- | --- | --- |
-| `eazyhost-web` crash-loops (`Restarting (139)`) with `Unable to connect to any of the specified MySQL hosts` on `127.0.0.1` | Missing `.env` file (or typo in filename), or `DB_HOST` omitted/set to `127.0.0.1` | Verify `.env` exists next to `docker-compose.yml` with `DB_HOST=<mariadb-host-ip>` and run `docker compose up -d`. |
+| `eazyhost-web` crash-loops (`Restarting (139)`) with `Failed to connect to ...:5432` | Missing `.env` file (or typo in filename), or `DB_HOST` set to an unreachable address | Verify `.env` exists next to `docker-compose.yml` with `DB_HOST=postgres` (or your PostgreSQL host IP) and run `docker compose up -d`. |
 | First startup takes ~30s before listening on `:5013` | Fresh DB seeds a placeholder Proxmox node and `DbSeeder` attempts an initial VM import until timeout | Normal on first boot; once up, configure your real Proxmox nodes in Admin → Nodes. |
 | `qmstart` fails with `volume 'local:snippets/<file>.yaml' does not exist` | Template uses a node-local `cicustom` snippet that isn't present on the target cluster node | Copy `/var/lib/vz/snippets/<file>.yaml` to the target node (or remove `cicustom` from the VM/template). |

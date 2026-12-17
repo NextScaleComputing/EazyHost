@@ -21,7 +21,6 @@
     <ProjectReference Include="..\..\src\EazyHost.Api\EazyHost.Api.csproj" />
     <ProjectReference Include="..\..\src\EazyHost.DockerAgent\EazyHost.DockerAgent.csproj" />
     <ProjectReference Include="..\..\src\EazyHost.HyperVAgent\EazyHost.HyperVAgent.csproj" />
-    <ProjectReference Include="..\..\tools\EazyHost.DbMigrator\EazyHost.DbMigrator.csproj" />
   </ItemGroup>
 
 </Project>

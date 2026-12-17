@@ -18,10 +18,6 @@
     <PackageVersion Include="Microsoft.Extensions.Identity.Stores" Version="9.0.4" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.4" />
 
-    <!-- Data Transfer CLI (one-off MariaDB -> PostgreSQL migrator) -->
-    <PackageVersion Include="MySqlConnector" Version="2.5.0" />
-    <PackageVersion Include="Npgsql" Version="9.0.3" />
-
     <!-- Infrastructure -->
     <PackageVersion Include="QuestPDF" Version="2026.9.2" />
     <PackageVersion Include="SSH.NET" Version="2024.2.0" />

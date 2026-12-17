@@ -11,10 +11,4 @@
     <PackageReference Include="SSH.NET" />
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- Archived legacy MariaDB/Pomelo migrations kept for reference until cutover is complete -->
-    <Compile Remove="Data\Migrations.MariaDb.Archive\**\*.cs" />
-    <None Include="Data\Migrations.MariaDb.Archive\**\*.cs" />
-  </ItemGroup>
-
 </Project>
