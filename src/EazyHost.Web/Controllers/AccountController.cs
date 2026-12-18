@@ -1,6 +1,5 @@
 using EazyHost.Core.Entities;
 using EazyHost.Core.Interfaces;
-using EazyHost.Web.Models;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 
@@ -29,28 +28,8 @@ public class AccountController : Controller
             return RedirectToAction("Index", "Vm");
 
         ViewBag.OAuthServers = await _oauthService.GetActiveAsync();
-        return View(new LoginViewModel { ReturnUrl = returnUrl });
-    }
-
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Login(LoginViewModel model)
-    {
-        if (!ModelState.IsValid)
-        {
-            ViewBag.OAuthServers = await _oauthService.GetActiveAsync();
-            return View(model);
-        }
-
-        var result = await _signInManager.PasswordSignInAsync(
-            model.Email, model.Password, model.RememberMe, lockoutOnFailure: false);
-
-        if (result.Succeeded)
-            return RedirectToLocal(model.ReturnUrl);
-
-        ModelState.AddModelError(string.Empty, "Invalid email or password.");
-        ViewBag.OAuthServers = await _oauthService.GetActiveAsync();
-        return View(model);
+        ViewBag.ReturnUrl = returnUrl;
+        return View();
     }
 
     [HttpGet("/Account/OAuth/Login/{slug}")]
