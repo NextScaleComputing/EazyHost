@@ -112,6 +112,8 @@ public class AdminNodeDetailsViewModel
     public Dictionary<Guid, ProxmoxClusterVmInfo> LiveSpecs { get; set; } = new();
     public List<PbsBackupSnapshot> Backups { get; set; } = new();
     public DockerHostOverview? Docker { get; set; }
+    public DockerAgentHostStatus? AgentStatus { get; set; }
+    public List<DockerAgentStackInfo> AgentStacks { get; set; } = new();
     public int FreeIpCount { get; set; }
     public int TotalIpCount { get; set; }
 }

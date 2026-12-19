@@ -732,7 +732,9 @@ public class VmController : Controller
                         MemoryTotalBytes = agentStatus.MemoryTotalBytes
                     },
                     Vms = new List<EazyHost.Core.Entities.VirtualMachine>(),
-                    Docker = null
+                    Docker = null,
+                    AgentStatus = agentStatus,
+                    AgentStacks = agentStacks
                 };
             }
             else

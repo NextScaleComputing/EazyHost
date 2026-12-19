@@ -26,7 +26,7 @@
                 <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-mono text-slate-600">
                     <span>@node.NodeName</span>
                     <span class="text-slate-300">|</span>
-                    <span>@(node.Host.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? node.Host : $"https://{node.Host}:{node.Port}")</span>
+                    <span>@(!string.IsNullOrWhiteSpace(node.DockerAgentUrl) ? node.DockerAgentUrl : node.Host.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? node.Host : $"http{(node.Port is 9443 or 2376 or 443 ? "s" : "")}://{node.Host}:{node.Port}")</span>
                     @if (!string.IsNullOrWhiteSpace(node.DockerBaseDomain))
                     {
                         <span class="text-slate-300">|</span>
@@ -75,6 +75,10 @@
     @if (st.IsOnline && Model.Docker != null)
     {
         <partial name="~/Views/Admin/_DockerHostDashboard.cshtml" model="Model" />
+    }
+    else if (st.IsOnline && Model.AgentStatus?.IsOnline == true)
+    {
+        <partial name="~/Views/DockerHosts/_DockerAgentDashboard.cshtml" model="Model" />
     }
     else if (!st.IsOnline)
     {

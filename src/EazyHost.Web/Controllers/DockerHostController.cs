@@ -14,12 +14,19 @@ public class DockerHostController : Controller
 {
     private readonly EazyHostDbContext _db;
     private readonly IDockerHostService _docker;
+    private readonly IDockerAgentService _dockerAgent;
+    private readonly ILogger<DockerHostController> _logger;
 
-    public DockerHostController(EazyHostDbContext db, IDockerHostService docker)
+    public DockerHostController(EazyHostDbContext db, IDockerHostService docker, IDockerAgentService dockerAgent, ILogger<DockerHostController> logger)
     {
         _db = db;
         _docker = docker;
+        _dockerAgent = dockerAgent;
+        _logger = logger;
     }
+
+    private static bool IsAgentNode(ProxmoxNode node) =>
+        !string.IsNullOrWhiteSpace(node.DockerAgentUrl) || node.Port == 8543;
 
     [HttpGet("/DockerHosts/{id:guid}")]
     public async Task<IActionResult> Details(Guid id)
@@ -35,6 +42,42 @@ public class DockerHostController : Controller
             new("Docker Hosts", "/DockerHosts"),
             new(node.Name)
         };
+
+        if (IsAgentNode(node))
+        {
+            var agentStatus = await _dockerAgent.GetHostStatusAsync(node);
+            var agentStacks = new List<EazyHost.Core.Models.DockerAgentStackInfo>();
+            if (agentStatus.IsOnline)
+            {
+                try
+                {
+                    agentStacks = await _dockerAgent.ListStacksAsync(node);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to list DockerAgent stacks for {Node}", node.Name);
+                }
+            }
+
+            return View("~/Views/DockerHosts/Details.cshtml", new AdminNodeDetailsViewModel
+            {
+                Node = node,
+                LiveStatus = new EazyHost.Core.Models.ProxmoxNodeStatus
+                {
+                    IsOnline = agentStatus.IsOnline,
+                    ErrorMessage = agentStatus.ErrorMessage,
+                    Version = $"Docker {agentStatus.DockerVersion} · Agent {agentStatus.AgentVersion}",
+                    CpuCores = agentStatus.CpuCores,
+                    CpuModel = $"{agentStatus.OperatingSystem} ({agentStatus.Architecture})",
+                    MemoryTotalBytes = agentStatus.MemoryTotalBytes
+                },
+                Vms = new List<VirtualMachine>(),
+                AgentStatus = agentStatus,
+                AgentStacks = agentStacks,
+                TotalIpCount = node.IpAddresses.Count,
+                FreeIpCount = node.IpAddresses.Count(ip => ip.VirtualMachineId == null && !ip.IsReserved)
+            });
+        }
 
         var liveStatus = await _docker.TestConnectionAsync(node);
         var dockerOverview = liveStatus.IsOnline
@@ -57,6 +100,19 @@ public class DockerHostController : Controller
     {
         var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == id && n.HypervisorType == HypervisorType.DockerHost);
         if (node == null) return NotFound(new { isOnline = false, errorMessage = "Docker host not found." });
+        if (IsAgentNode(node))
+        {
+            var agentStatus = await _dockerAgent.GetHostStatusAsync(node);
+            return Json(new EazyHost.Core.Models.ProxmoxNodeStatus
+            {
+                IsOnline = agentStatus.IsOnline,
+                ErrorMessage = agentStatus.ErrorMessage,
+                Version = $"Docker {agentStatus.DockerVersion} · Agent {agentStatus.AgentVersion}",
+                CpuCores = agentStatus.CpuCores,
+                CpuModel = $"{agentStatus.OperatingSystem} ({agentStatus.Architecture})",
+                MemoryTotalBytes = agentStatus.MemoryTotalBytes
+            });
+        }
         return Json(await _docker.TestConnectionAsync(node));
     }
 
