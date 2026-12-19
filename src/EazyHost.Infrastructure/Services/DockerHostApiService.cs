@@ -16,7 +16,10 @@ public class DockerHostApiService : IDockerHostService
         _logger = logger;
     }
 
-    private static bool IsPortainerNode(ProxmoxNode node) => !string.IsNullOrWhiteSpace(node.ApiTokenSecret);
+    private static bool IsPortainerNode(ProxmoxNode node) =>
+        !string.IsNullOrWhiteSpace(node.ApiTokenSecret) &&
+        string.IsNullOrWhiteSpace(node.DockerAgentUrl) &&
+        node.Port != 8543;
 
     private static int GetPortainerEndpointId(ProxmoxNode node)
     {

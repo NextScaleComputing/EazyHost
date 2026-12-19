@@ -24,6 +24,7 @@ public class VmController : Controller
     private readonly IProxmoxService _proxmox;
     private readonly IHyperVService _hyperV;
     private readonly IDockerHostService _docker;
+    private readonly IDockerAgentService _dockerAgent;
     private readonly IVmScriptService _vmScripts;
     private readonly GuacamoleProxyService _guac;
     private readonly IVmPdfExportService _pdfExport;
@@ -31,7 +32,7 @@ public class VmController : Controller
     private readonly ILogger<VmController> _logger;
     private static readonly TimeSpan LiveSpecsCacheTtl = TimeSpan.FromMinutes(5);
 
-    public VmController(EazyHostDbContext db, IVmService vmService, IIpamService ipam, IWalletService wallet, IProxmoxService proxmox, IHyperVService hyperV, IDockerHostService docker, IVmScriptService vmScripts, GuacamoleProxyService guac, IVmPdfExportService pdfExport, IMemoryCache cache, ILogger<VmController> logger)
+    public VmController(EazyHostDbContext db, IVmService vmService, IIpamService ipam, IWalletService wallet, IProxmoxService proxmox, IHyperVService hyperV, IDockerHostService docker, IDockerAgentService dockerAgent, IVmScriptService vmScripts, GuacamoleProxyService guac, IVmPdfExportService pdfExport, IMemoryCache cache, ILogger<VmController> logger)
     {
         _db = db;
         _vmService = vmService;
@@ -40,6 +41,7 @@ public class VmController : Controller
         _proxmox = proxmox;
         _hyperV = hyperV;
         _docker = docker;
+        _dockerAgent = dockerAgent;
         _vmScripts = vmScripts;
         _guac = guac;
         _pdfExport = pdfExport;
@@ -696,18 +698,55 @@ public class VmController : Controller
 
         var dockerNode = await FindLinkedDockerHostNodeAsync(vm);
         AdminNodeDetailsViewModel? dockerModel = null;
+        DockerAgentHostStatus? agentStatus = null;
+        var agentStacks = new List<DockerAgentStackInfo>();
 
         if (dockerNode != null)
         {
-            var status = await _docker.TestConnectionAsync(dockerNode);
-            var overview = status.IsOnline ? await _docker.GetOverviewAsync(dockerNode) : null;
-            dockerModel = new AdminNodeDetailsViewModel
+            var isAgentNode = !string.IsNullOrWhiteSpace(dockerNode.DockerAgentUrl) || dockerNode.Port == 8543;
+            if (isAgentNode)
             {
-                Node = dockerNode,
-                LiveStatus = status,
-                Vms = new List<EazyHost.Core.Entities.VirtualMachine>(),
-                Docker = overview
-            };
+                agentStatus = await _dockerAgent.GetHostStatusAsync(dockerNode);
+                if (agentStatus.IsOnline)
+                {
+                    try
+                    {
+                        agentStacks = await _dockerAgent.ListStacksAsync(dockerNode);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to list DockerAgent stacks for {Node}", dockerNode.Name);
+                    }
+                }
+
+                dockerModel = new AdminNodeDetailsViewModel
+                {
+                    Node = dockerNode,
+                    LiveStatus = new ProxmoxNodeStatus
+                    {
+                        IsOnline = agentStatus.IsOnline,
+                        ErrorMessage = agentStatus.ErrorMessage,
+                        Version = $"Docker {agentStatus.DockerVersion} · Agent {agentStatus.AgentVersion}",
+                        CpuCores = agentStatus.CpuCores,
+                        CpuModel = $"{agentStatus.OperatingSystem} ({agentStatus.Architecture})",
+                        MemoryTotalBytes = agentStatus.MemoryTotalBytes
+                    },
+                    Vms = new List<EazyHost.Core.Entities.VirtualMachine>(),
+                    Docker = null
+                };
+            }
+            else
+            {
+                var status = await _docker.TestConnectionAsync(dockerNode);
+                var overview = status.IsOnline ? await _docker.GetOverviewAsync(dockerNode) : null;
+                dockerModel = new AdminNodeDetailsViewModel
+                {
+                    Node = dockerNode,
+                    LiveStatus = status,
+                    Vms = new List<EazyHost.Core.Entities.VirtualMachine>(),
+                    Docker = overview
+                };
+            }
         }
 
         var vmDetails = new VmDetailsViewModel
@@ -727,7 +766,9 @@ public class VmController : Controller
         {
             VmDetails = vmDetails,
             DockerHostNode = dockerNode,
-            DockerHostModel = dockerModel
+            DockerHostModel = dockerModel,
+            AgentStatus = agentStatus,
+            AgentStacks = agentStacks
         });
     }
 

@@ -121,6 +121,8 @@ public class VmDockerViewModel
     public VmDetailsViewModel VmDetails { get; set; } = null!;
     public ProxmoxNode? DockerHostNode { get; set; }
     public AdminNodeDetailsViewModel? DockerHostModel { get; set; }
+    public DockerAgentHostStatus? AgentStatus { get; set; }
+    public List<DockerAgentStackInfo> AgentStacks { get; set; } = new();
 }
 
 public class AdminStorageDetailsViewModel
