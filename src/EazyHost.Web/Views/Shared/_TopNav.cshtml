@@ -44,17 +44,19 @@
             </svg>
         </button>
 
-        <a href="@homeUrl" class="flex items-center gap-3 cursor-pointer" title="EazyHost">
-            <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
-                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="2" y="3" width="20" height="7" rx="1.5" />
-                    <rect x="2" y="14" width="20" height="7" rx="1.5" />
-                    <line x1="6" y1="6.5" x2="6.01" y2="6.5" />
-                    <line x1="6" y1="17.5" x2="6.01" y2="17.5" />
-                </svg>
-            </div>
-            <div x-show="!sidebarCollapsed" class="flex items-baseline whitespace-nowrap overflow-hidden">
-                <span class="text-[18px] font-bold tracking-tight text-slate-900">EazyHost</span>
+        <a href="@homeUrl"
+           class="no-underline inline-flex items-center gap-2 rounded-lg px-1.5 py-1 text-slate-900 hover:bg-slate-100/80 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+           title="AdvanceMaker Hosting">
+            <img src="~/images/logo-v2.png"
+                 alt="AdvanceMaker Hosting"
+                 class="w-7 h-7 rounded-lg object-cover shrink-0 border border-slate-200/80" />
+            <div x-show="!sidebarCollapsed" class="flex items-center gap-1.5 whitespace-nowrap overflow-hidden">
+                <span class="text-xl font-black tracking-tight text-slate-900 truncate leading-none">
+                    Advance<span class="text-blue-600">Maker</span>
+                </span>
+                <span class="text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200/80 leading-none shrink-0">
+                    Hosting
+                </span>
             </div>
         </a>
     </div>
