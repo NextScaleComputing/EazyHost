@@ -1,0 +1,183 @@
+@model EazyHost.Web.Models.VmDockerViewModel
+@using EazyHost.Core.Enums
+@{
+    var vm = Model.VmDetails.Vm;
+    var dockerNode = Model.DockerHostNode;
+    var dm = Model.DockerHostModel;
+    var isOnline = dm?.LiveStatus.IsOnline == true;
+    var hasDockerData = isOnline && dm?.Docker != null;
+    var vmIp = vm.AssignedIp?.Address ?? vm.Hostname;
+    var apiKey = dockerNode?.ApiTokenSecret ?? "YOUR-STRONG-RANDOM-API-KEY";
+    var stacksPath = string.IsNullOrWhiteSpace(dockerNode?.DockerStacksPath) ? "/opt/eazyhost/stacks" : dockerNode.DockerStacksPath;
+    var port = dockerNode != null && dockerNode.Port > 0 ? dockerNode.Port : 8543;
+    var agentUrl = dockerNode?.DockerAgentUrl ?? $"http://{vmIp}:{port}";
+
+    var installCmd = $@"docker run -d \
+  --name eazyhost-docker-agent \
+  --restart unless-stopped \
+  -p {port}:8543 \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v {stacksPath}:{stacksPath} \
+  -e DockerAgent__ApiKey=""{apiKey}"" \
+  -e DockerAgent__StacksBasePath=""{stacksPath}"" \
+  bitengine/eazyhost-dockeragent:latest";
+
+    ViewData["Title"] = $"Docker · {vm.Hostname}";
+}
+
+@section CustomLeftMenu {
+    <partial name="_VmLeftMenu" model="Model.VmDetails" />
+}
+
+<div class="w-full px-5 sm:px-7 py-6 space-y-6">
+    <!-- Header -->
+    <div class="bg-white rounded-xl border border-slate-200 p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div class="flex items-start gap-4 min-w-0">
+            <div class="w-12 h-12 rounded-xl border bg-blue-50 border-blue-200 flex items-center justify-center shrink-0">
+                @UiIconHelper.HypervisorIcon(HypervisorType.DockerHost, "w-6 h-6")
+            </div>
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <h1 class="text-2xl font-bold text-slate-900 tracking-tight truncate">@vm.Hostname</h1>
+                    @UiIconHelper.HypervisorBadge(HypervisorType.DockerHost)
+                    @if (dockerNode == null)
+                    {
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border bg-slate-100 text-slate-600 border-slate-200">
+                            Not Enabled
+                        </span>
+                    }
+                    else if (isOnline)
+                    {
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                            Agent Online
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border bg-amber-50 text-amber-800 border-amber-200">
+                            <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                            Waiting for Agent
+                        </span>
+                    }
+                </div>
+                <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-mono text-slate-600">
+                    <span>@vmIp</span>
+                    @if (dockerNode != null)
+                    {
+                        <span class="text-slate-300">|</span>
+                        <span>@agentUrl</span>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5 text-sm shrink-0">
+            <a href="/Vms/@vm.Id"
+               class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 transition-colors duration-150">
+                Back to VM
+            </a>
+            @if (dockerNode != null)
+            {
+                <a href="/DockerHosts/@dockerNode.Id"
+                   class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 transition-colors duration-150">
+                    Open in Docker Hosts
+                </a>
+                <a href="/Vm/Details/@vm.Id/Docker"
+                   class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
+                    Check Connection
+                </a>
+                <form action="/Vm/Details/@vm.Id/Docker/Disable" method="post" class="inline"
+                      onsubmit="return confirm('Remove DockerHost role from @vm.Hostname?');">
+                    @Html.AntiForgeryToken()
+                    <button type="submit"
+                            class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 font-semibold text-rose-700 transition-colors duration-150 cursor-pointer">
+                        Disable Role
+                    </button>
+                </form>
+            }
+        </div>
+    </div>
+
+    @if (dockerNode == null)
+    {
+        <div class="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+            <h2 class="text-base font-semibold text-slate-900">DockerHost role is not enabled for this VM</h2>
+            <p class="text-sm text-slate-600">Enable the DockerHost role to register this VM as a Docker host and manage its containers via EazyHost.DockerAgent.</p>
+            <form action="/Vm/Details/@vm.Id/Docker/Enable" method="post">
+                @Html.AntiForgeryToken()
+                <button type="submit"
+                        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors duration-150 cursor-pointer">
+                    Enable DockerHost Role
+                </button>
+            </form>
+        </div>
+    }
+    else if (hasDockerData)
+    {
+        <partial name="~/Views/Admin/_DockerHostDashboard.cshtml" model="dm" />
+    }
+    else
+    {
+        <!-- Install DockerAgent Guide -->
+        <div class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
+                <div>
+                    <h2 class="text-base font-semibold text-slate-900">Install EazyHost.DockerAgent on this VM</h2>
+                    <p class="text-sm text-slate-600 mt-1">
+                        No data received from DockerAgent at <code class="font-mono text-slate-800">@agentUrl</code>. Follow the steps below to install and connect the agent.
+                    </p>
+                </div>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(dm?.LiveStatus.ErrorMessage))
+            {
+                <div class="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-900">
+                    <strong class="font-semibold">Connection status:</strong> @dm.LiveStatus.ErrorMessage
+                </div>
+            }
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+                <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                    <div class="text-xs font-semibold text-slate-500">Agent Endpoint</div>
+                    <div class="mt-1 flex items-center justify-between gap-2">
+                        <code class="font-mono text-slate-900 font-semibold truncate">@agentUrl</code>
+                        <button type="button" onclick="eazyCopy('@agentUrl', this)" class="text-xs font-semibold text-blue-600 hover:underline shrink-0 cursor-pointer">Copy</button>
+                    </div>
+                </div>
+                <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                    <div class="text-xs font-semibold text-slate-500">Stacks Base Path</div>
+                    <div class="mt-1 flex items-center justify-between gap-2">
+                        <code class="font-mono text-slate-900 font-semibold truncate">@stacksPath</code>
+                        <button type="button" onclick="eazyCopy('@stacksPath', this)" class="text-xs font-semibold text-blue-600 hover:underline shrink-0 cursor-pointer">Copy</button>
+                    </div>
+                </div>
+                <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                    <div class="text-xs font-semibold text-slate-500">API Key (X-Api-Key)</div>
+                    <div class="mt-1 flex items-center justify-between gap-2">
+                        <code class="font-mono text-slate-900 font-semibold truncate">@apiKey</code>
+                        <button type="button" onclick="eazyCopy('@apiKey', this)" class="text-xs font-semibold text-blue-600 hover:underline shrink-0 cursor-pointer">Copy</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-semibold text-slate-900">1. Run DockerAgent container on <span class="font-mono">@vm.Hostname</span></h3>
+                    <button type="button" onclick="eazyCopy(document.getElementById('docker-agent-cmd').textContent, this)"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer">
+                        Copy command
+                    </button>
+                </div>
+                <pre id="docker-agent-cmd" class="rounded-xl bg-slate-900 text-slate-100 p-4 text-[13px] font-mono overflow-x-auto leading-relaxed">@installCmd</pre>
+            </div>
+
+            <div class="space-y-2 text-sm text-slate-600">
+                <h3 class="font-semibold text-slate-900">2. Allow port <code class="font-mono text-slate-800">@port/tcp</code> and verify</h3>
+                <p>Ensure the VM firewall permits inbound TCP traffic on port <code class="font-mono text-slate-800">@port</code> from the EazyHost server, then click <strong>Check Connection</strong> above.</p>
+                <p class="text-xs text-slate-500">Note: If the image <code class="font-mono">bitengine/eazyhost-dockeragent:latest</code> is not yet available on Docker Hub or this VM, build it from the EazyHost repo using <code class="font-mono">docker build -f src/EazyHost.DockerAgent/Dockerfile -t bitengine/eazyhost-dockeragent:latest .</code>.</p>
+            </div>
+        </div>
+    }
+</div>

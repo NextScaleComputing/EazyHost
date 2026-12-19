@@ -69,7 +69,7 @@
              this.logsLoading = true;
              this.logsError = '';
              try {
-                 const res = await fetch(`/Nodes/@node.Id/Docker/ContainerLogs?containerId=${encodeURIComponent(this.logsContainerId)}&tail=${this.logsTail}`);
+                 const res = await fetch(`/DockerHosts/@node.Id/Docker/ContainerLogs?containerId=${encodeURIComponent(this.logsContainerId)}&tail=${this.logsTail}`);
                  const data = await res.json();
                  if (!res.ok) throw new Error(data.error || 'Failed to read container logs.');
                  this.logsText = data.logs || '(No log output)';
@@ -167,7 +167,7 @@
                                 </button>
                                 @if (!isRun)
                                 {
-                                    <form action="/Nodes/@node.Id/Docker/ContainerAction" method="post" class="inline">
+                                    <form action="/DockerHosts/@node.Id/Docker/ContainerAction" method="post" class="inline">
                                         @Html.AntiForgeryToken()
                                         <input type="hidden" name="containerId" value="@c.Id" />
                                         <input type="hidden" name="action" value="start" />
@@ -176,20 +176,20 @@
                                 }
                                 else
                                 {
-                                    <form action="/Nodes/@node.Id/Docker/ContainerAction" method="post" class="inline">
+                                    <form action="/DockerHosts/@node.Id/Docker/ContainerAction" method="post" class="inline">
                                         @Html.AntiForgeryToken()
                                         <input type="hidden" name="containerId" value="@c.Id" />
                                         <input type="hidden" name="action" value="restart" />
                                         <button type="submit" class="px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-[13px] cursor-pointer">Restart</button>
                                     </form>
-                                    <form action="/Nodes/@node.Id/Docker/ContainerAction" method="post" class="inline">
+                                    <form action="/DockerHosts/@node.Id/Docker/ContainerAction" method="post" class="inline">
                                         @Html.AntiForgeryToken()
                                         <input type="hidden" name="containerId" value="@c.Id" />
                                         <input type="hidden" name="action" value="stop" />
                                         <button type="submit" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-[13px] cursor-pointer">Stop</button>
                                     </form>
                                 }
-                                <form action="/Nodes/@node.Id/Docker/ContainerAction" method="post" class="inline"
+                                <form action="/DockerHosts/@node.Id/Docker/ContainerAction" method="post" class="inline"
                                       onsubmit="return confirm('Remove container @c.Name?');">
                                     @Html.AntiForgeryToken()
                                     <input type="hidden" name="containerId" value="@c.Id" />
@@ -238,7 +238,7 @@
                             <span class="px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @sBadge">@s.Status</span>
                         </td>
                         <td class="px-5 py-3.5 text-right">
-                            <form action="/Nodes/@node.Id/Docker/RestartStack" method="post" class="inline"
+                            <form action="/DockerHosts/@node.Id/Docker/RestartStack" method="post" class="inline"
                                   onsubmit="return confirm('Restart all containers in stack @s.Name?');">
                                 @Html.AntiForgeryToken()
                                 <input type="hidden" name="stackName" value="@s.Name" />
@@ -256,13 +256,13 @@
     <!-- Images Tab -->
     <div x-show="tab === 'images'" x-cloak>
         <div class="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 text-sm">
-            <form action="/Nodes/@node.Id/Docker/PullImage" method="post" class="flex items-center gap-2 flex-1 max-w-md">
+            <form action="/DockerHosts/@node.Id/Docker/PullImage" method="post" class="flex items-center gap-2 flex-1 max-w-md">
                 @Html.AntiForgeryToken()
                 <input name="imageName" required placeholder="Pull image (e.g. nginx:latest or bitengine/eazyhost-web:latest)"
                        class="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 font-mono text-[13px] focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                 <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer shrink-0">Pull</button>
             </form>
-            <form action="/Nodes/@node.Id/Docker/PruneImages" method="post"
+            <form action="/DockerHosts/@node.Id/Docker/PruneImages" method="post"
                   onsubmit="return confirm('Prune all unused Docker images on @node.Name?');">
                 @Html.AntiForgeryToken()
                 <button type="submit" class="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">

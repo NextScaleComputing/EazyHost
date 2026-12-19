@@ -9,6 +9,7 @@ using EazyHost.Web.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace EazyHost.Web.Controllers;
 
@@ -19,26 +20,27 @@ public class NodesController : Controller
     private readonly IProxmoxService _proxmox;
     private readonly IHyperVService _hyperV;
     private readonly IProxmoxBackupService _pbs;
-    private readonly IDockerHostService _docker;
     private readonly IVmService _vmService;
     private readonly ISecretProtector _protector;
+    private readonly IMemoryCache _cache;
+    private static readonly TimeSpan LiveSpecsCacheTtl = TimeSpan.FromMinutes(5);
 
     public NodesController(
         EazyHostDbContext db,
         IProxmoxService proxmox,
         IHyperVService hyperV,
         IProxmoxBackupService pbs,
-        IDockerHostService docker,
         IVmService vmService,
-        ISecretProtector protector)
+        ISecretProtector protector,
+        IMemoryCache cache)
     {
         _db = db;
         _proxmox = proxmox;
         _hyperV = hyperV;
         _pbs = pbs;
-        _docker = docker;
         _vmService = vmService;
         _protector = protector;
+        _cache = cache;
     }
 
     [HttpGet("/Nodes")]
@@ -53,6 +55,7 @@ public class NodesController : Controller
             .Include(n => n.ProxmoxCluster)
             .Include(n => n.VirtualMachines)
             .Include(n => n.IpAddresses)
+            .Where(n => n.HypervisorType != HypervisorType.DockerHost)
             .AsQueryable();
 
         if (clusterId.HasValue)
@@ -90,13 +93,16 @@ public class NodesController : Controller
     [HttpGet("/Admin/NodeDetails/{id:guid}")]
     public async Task<IActionResult> NodeDetailsLegacy(Guid id)
     {
-        var clusterId = await _db.ProxmoxNodes
+        var nodeInfo = await _db.ProxmoxNodes
             .Where(n => n.Id == id)
-            .Select(n => n.ProxmoxClusterId)
+            .Select(n => new { n.ProxmoxClusterId, n.HypervisorType })
             .FirstOrDefaultAsync();
 
-        if (clusterId.HasValue)
-            return Redirect($"/Clusters/{clusterId.Value}/Nodes/{id}");
+        if (nodeInfo?.HypervisorType == HypervisorType.DockerHost)
+            return Redirect($"/DockerHosts/{id}");
+
+        if (nodeInfo?.ProxmoxClusterId.HasValue == true)
+            return Redirect($"/Clusters/{nodeInfo.ProxmoxClusterId.Value}/Nodes/{id}");
 
         return await NodeDetails(Guid.Empty, id);
     }
@@ -109,6 +115,8 @@ public class NodesController : Controller
             .Include(n => n.IpAddresses)
             .FirstOrDefaultAsync(n => n.Id == id && (clusterId == Guid.Empty || n.ProxmoxClusterId == clusterId));
         if (node == null) return NotFound();
+        if (node.HypervisorType == HypervisorType.DockerHost)
+            return Redirect($"/DockerHosts/{node.Id}");
 
         ViewData["Breadcrumbs"] = node.ProxmoxCluster != null
             ? new List<BreadcrumbItem>
@@ -130,11 +138,7 @@ public class NodesController : Controller
             ? await _pbs.GetBackupsAsync(node)
             : new List<PbsBackupSnapshot>();
 
-        var dockerOverview = node.HypervisorType == HypervisorType.DockerHost && liveStatus.IsOnline
-            ? await _docker.GetOverviewAsync(node)
-            : null;
-
-        var vms = node.HypervisorType is HypervisorType.ProxmoxBackupServer or HypervisorType.DockerHost
+        var vms = node.HypervisorType == HypervisorType.ProxmoxBackupServer
             ? new List<VirtualMachine>()
             : await _db.VirtualMachines
                 .Include(v => v.User)
@@ -147,112 +151,59 @@ public class NodesController : Controller
                 .ThenBy(v => v.Hostname)
                 .ToListAsync();
 
+        var liveSpecs = liveStatus.IsOnline && node.HypervisorType != HypervisorType.ProxmoxBackupServer && vms.Count > 0
+            ? await LoadNodeVmLiveSpecsAsync(node, vms)
+            : new Dictionary<Guid, ProxmoxClusterVmInfo>();
+
         return View("~/Views/Admin/NodeDetails.cshtml", new AdminNodeDetailsViewModel
         {
             Node = node,
             LiveStatus = liveStatus,
             Vms = vms,
+            LiveSpecs = liveSpecs,
             Backups = backups,
-            Docker = dockerOverview,
             TotalIpCount = node.IpAddresses.Count,
             FreeIpCount = node.IpAddresses.Count(ip => ip.VirtualMachineId == null && !ip.IsReserved)
         });
     }
 
-    [HttpPost("/Nodes/{id:guid}/Docker/ContainerAction")]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> DockerContainerAction(Guid id, string containerId, string action)
+    private async Task<Dictionary<Guid, ProxmoxClusterVmInfo>> LoadNodeVmLiveSpecsAsync(ProxmoxNode node, List<VirtualMachine> vms)
     {
-        var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == id && n.HypervisorType == HypervisorType.DockerHost);
-        if (node == null) return NotFound();
-        try
-        {
-            await _docker.ContainerActionAsync(node, containerId, action);
-            TempData["Success"] = $"Container action '{action}' completed.";
-        }
-        catch (Exception ex)
-        {
-            TempData["Error"] = ex.Message;
-        }
-        return Redirect(NodeDetailsUrl(node));
-    }
+        var cacheKey = node.HypervisorType == HypervisorType.HyperV
+            ? $"vm-live-specs:hv-node:{node.Id}"
+            : (node.ProxmoxClusterId.HasValue ? $"vm-live-specs:cluster:{node.ProxmoxClusterId.Value}" : $"vm-live-specs:node:{node.Id}");
 
-    [HttpGet("/Nodes/{id:guid}/Docker/ContainerLogs")]
-    public async Task<IActionResult> DockerContainerLogs(Guid id, string containerId, int tail = 200)
-    {
-        var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == id && n.HypervisorType == HypervisorType.DockerHost);
-        if (node == null) return NotFound(new { error = "Docker host not found." });
-        try
-        {
-            var logs = await _docker.GetContainerLogsAsync(node, containerId, tail);
-            return Json(new { logs });
-        }
-        catch (Exception ex)
-        {
-            return BadRequest(new { error = ex.Message });
-        }
-    }
-
-    [HttpPost("/Nodes/{id:guid}/Docker/PullImage")]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> DockerPullImage(Guid id, string imageName)
-    {
-        var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == id && n.HypervisorType == HypervisorType.DockerHost);
-        if (node == null) return NotFound();
-        if (string.IsNullOrWhiteSpace(imageName))
-        {
-            TempData["Error"] = "Image name is required (e.g. nginx:latest).";
-        }
-        else
+        if (!_cache.TryGetValue<List<ProxmoxClusterVmInfo>>(cacheKey, out var items) || items == null)
         {
             try
             {
-                await _docker.PullImageAsync(node, imageName);
-                TempData["Success"] = $"Pulled image '{imageName.Trim()}'.";
+                items = node.HypervisorType == HypervisorType.HyperV
+                    ? await _hyperV.ListClusterVmsAsync(node)
+                    : await _proxmox.ListClusterVmsAsync(node);
+                _cache.Set(cacheKey, items, LiveSpecsCacheTtl);
             }
-            catch (Exception ex)
+            catch
             {
-                TempData["Error"] = ex.Message;
+                return new Dictionary<Guid, ProxmoxClusterVmInfo>();
             }
         }
-        return Redirect(NodeDetailsUrl(node));
-    }
 
-    [HttpPost("/Nodes/{id:guid}/Docker/PruneImages")]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> DockerPruneImages(Guid id)
-    {
-        var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == id && n.HypervisorType == HypervisorType.DockerHost);
-        if (node == null) return NotFound();
-        try
-        {
-            var reclaimed = await _docker.PruneImagesAsync(node);
-            var mb = reclaimed / (1024.0 * 1024.0);
-            TempData["Success"] = $"Pruned unused Docker images (reclaimed {mb:F1} MB).";
-        }
-        catch (Exception ex)
-        {
-            TempData["Error"] = ex.Message;
-        }
-        return Redirect(NodeDetailsUrl(node));
-    }
+        var result = new Dictionary<Guid, ProxmoxClusterVmInfo>();
+        var byVmId = items.Where(x => x.VmId > 0).GroupBy(x => x.VmId).ToDictionary(x => x.Key, x => x.First());
+        var byExtId = items.Where(x => !string.IsNullOrWhiteSpace(x.ExternalVmId))
+            .GroupBy(x => x.ExternalVmId!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
 
-    [HttpPost("/Nodes/{id:guid}/Docker/RestartStack")]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> DockerRestartStack(Guid id, string stackName)
-    {
-        var node = await _db.ProxmoxNodes.FirstOrDefaultAsync(n => n.Id == id && n.HypervisorType == HypervisorType.DockerHost);
-        if (node == null) return NotFound();
-        try
+        foreach (var vm in vms)
         {
-            var count = await _docker.RestartStackAsync(node, stackName);
-            TempData["Success"] = $"Restarted stack '{stackName}' ({count} container(s)).";
+            if (node.HypervisorType == HypervisorType.HyperV && !string.IsNullOrWhiteSpace(vm.ExternalVmId) &&
+                byExtId.TryGetValue(vm.ExternalVmId, out var hvInfo))
+                result[vm.Id] = hvInfo;
+            else if (vm.ProxmoxVmId.HasValue && byVmId.TryGetValue(vm.ProxmoxVmId.Value, out var pveInfo))
+                result[vm.Id] = pveInfo;
         }
-        catch (Exception ex)
-        {
-            TempData["Error"] = ex.Message;
-        }
-        return Redirect(NodeDetailsUrl(node));
+
+        return result;
     }
 
     [HttpGet("/Nodes/{id:guid}/DiskSmart")]
@@ -291,6 +242,12 @@ public class NodesController : Controller
             return Redirect("/Clusters");
         }
 
+        if (node.HypervisorType == HypervisorType.DockerHost)
+        {
+            TempData["Error"] = "Please add Docker hosts from the Docker Hosts page.";
+            return Redirect("/DockerHosts");
+        }
+
         if (string.IsNullOrWhiteSpace(node.Name) || string.IsNullOrWhiteSpace(node.Host) || string.IsNullOrWhiteSpace(node.NodeName))
         {
             TempData["Error"] = "Name, Host, and Node Name are required.";
@@ -320,6 +277,12 @@ public class NodesController : Controller
     {
         var node = await _db.ProxmoxNodes.FindAsync(id);
         if (node == null) return RedirectToAction(nameof(Nodes));
+
+        if (hypervisorType == HypervisorType.DockerHost)
+        {
+            TempData["Error"] = "Please manage Docker hosts from the Docker Hosts page.";
+            return Redirect("/DockerHosts");
+        }
 
         if (proxmoxClusterId.HasValue)
         {
@@ -412,7 +375,6 @@ public class NodesController : Controller
     {
         HypervisorType.HyperV => _hyperV.TestConnectionAsync(node),
         HypervisorType.ProxmoxBackupServer => _pbs.TestConnectionAsync(node),
-        HypervisorType.DockerHost => _docker.TestConnectionAsync(node),
         _ => _proxmox.TestConnectionAsync(node)
     };
 

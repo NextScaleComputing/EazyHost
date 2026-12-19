@@ -283,18 +283,39 @@
                 <h2 class="text-base font-semibold text-slate-900">Project &amp; details</h2>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4"
+                 x-data="{
+                     projectId: '@(Model.ProjectId?.ToString() ?? "")',
+                     hostname: '@(Model.Hostname ?? "")',
+                     selectedSuffix: '@(Model.HostnameSuffix ?? "")',
+                     projectSuffixMap: @System.Text.Json.JsonSerializer.Serialize(
+                         Model.Projects.ToDictionary(
+                             pr => pr.Id.ToString(),
+                             pr => pr.VmSuffixes.OrderByDescending(s => s.IsDefault).ThenBy(s => s.Suffix).Select(s => s.Suffix).ToList()
+                         )
+                     ),
+                     get activeSuffixes() { return this.projectSuffixMap[this.projectId] || []; },
+                     onProjectChange() {
+                         const list = this.activeSuffixes;
+                         this.selectedSuffix = list.length > 0 ? list[0] : '';
+                     }
+                 }"
+                 x-init="if (!selectedSuffix && activeSuffixes.length > 0) selectedSuffix = activeSuffixes[0]">
                 <div>
-                    <label asp-for="Hostname" class="block text-sm font-semibold text-slate-700 mb-1.5">Hostname</label>
-                    <input asp-for="Hostname"
+                    <label asp-for="Hostname" class="block text-sm font-semibold text-slate-700 mb-1.5"
+                           x-text="activeSuffixes.length > 0 ? 'VM Name (prefix)' : 'Hostname'"></label>
+                    <input asp-for="Hostname" x-model="hostname"
                            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
                     <span asp-validation-for="Hostname" class="block mt-1 text-sm text-rose-600"></span>
+                    <div x-show="activeSuffixes.length > 0" x-cloak class="mt-1.5 text-xs text-slate-500">
+                        Final hostname: <strong class="font-mono text-slate-800" x-text="(hostname.trim() || 'name') + '.' + selectedSuffix"></strong>
+                    </div>
                 </div>
                 <div>
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">
                         Project tag <span class="text-slate-400 font-normal">(optional)</span>
                     </label>
-                    <select name="ProjectId"
+                    <select name="ProjectId" x-model="projectId" @@change="onProjectChange()"
                             class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-700 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
                         <option value="">No project (Personal / Unassigned)</option>
                         @foreach (var proj in Model.Projects)
@@ -302,6 +323,18 @@
                             <option value="@proj.Id" selected="@(Model.ProjectId == proj.Id)">@proj.Name @(string.IsNullOrWhiteSpace(proj.Code) ? "" : $"({proj.Code})")</option>
                         }
                     </select>
+                </div>
+                <div x-show="activeSuffixes.length > 0" x-cloak class="md:col-span-2">
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">
+                        Project hostname suffix <span class="text-rose-500">*</span>
+                    </label>
+                    <select name="HostnameSuffix" x-model="selectedSuffix" :required="activeSuffixes.length > 0"
+                            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                        <template x-for="sfx in activeSuffixes" :key="sfx">
+                            <option :value="sfx" x-text="'.' + sfx"></option>
+                        </template>
+                    </select>
+                    <span asp-validation-for="HostnameSuffix" class="block mt-1 text-sm text-rose-600"></span>
                 </div>
             </div>
 

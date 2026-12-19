@@ -16,6 +16,7 @@ Builds and pushes updated EazyHost container images to Docker Hub (`bitengine/ea
 - **Services & Images**:
   - `eazyhost-web` — `bitengine/eazyhost-web:latest` (`src/EazyHost.Web/Dockerfile`, exposed on `http://172.18.0.5:5013`)
   - `eazyhost-api` — `bitengine/eazyhost-api:latest` (`src/EazyHost.Api/Dockerfile`, exposed on `http://172.18.0.5:5095`)
+  - `eazyhost-dockeragent` — `bitengine/eazyhost-dockeragent:latest` (`src/EazyHost.DockerAgent/Dockerfile`, deployed on managed Linux Docker Hosts on port `8543`)
   - `eazyhost-guacd` — `guacamole/guacd:1.5.5`
 
 > **Security**: Never hardcode or commit SSH or `sudo` passwords in this skill or anywhere in the repository. Authenticate with an SSH key or prompt the user for the password at runtime (in-memory only).
@@ -25,7 +26,7 @@ Builds and pushes updated EazyHost container images to Docker Hub (`bitengine/ea
 1. **Determine which service(s) changed**:
    - Web-only changes (`src/EazyHost.Web/`): build & push `bitengine/eazyhost-web:latest`, pull `eazyhost-web`.
    - API-only changes (`src/EazyHost.Api/`): build & push `bitengine/eazyhost-api:latest`, pull `eazyhost-api`.
-   - Shared changes (`src/EazyHost.Core/` or `src/EazyHost.Infrastructure/`): build, push, and pull **both** `eazyhost-web` and `eazyhost-api`.
+   - Shared changes (`src/EazyHost.Core/` or `src/EazyHost.Infrastructure/`): build, push, and pull **both** `eazyhost-web` and `eazyhost-api` (and rebuild `bitengine/eazyhost-dockeragent:latest` if `src/EazyHost.Core/` or `src/EazyHost.DockerAgent/` changed).
 
 2. **Build and push image(s) from the repository root**:
    ```powershell
@@ -36,6 +37,10 @@ Builds and pushes updated EazyHost container images to Docker Hub (`bitengine/ea
    # API (when API, Core, or Infrastructure changed)
    docker build -f src/EazyHost.Api/Dockerfile -t bitengine/eazyhost-api:latest .
    docker push bitengine/eazyhost-api:latest
+
+   # DockerAgent (when DockerAgent or Core changed)
+   docker build -f src/EazyHost.DockerAgent/Dockerfile -t bitengine/eazyhost-dockeragent:latest .
+   docker push bitengine/eazyhost-dockeragent:latest
    ```
 
 3. **Pull latest image(s) and restart on `172.18.0.5`**:

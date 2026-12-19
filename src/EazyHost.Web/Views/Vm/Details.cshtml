@@ -182,10 +182,11 @@
                         <div class="px-3.5 py-1.5 text-xs font-semibold text-slate-400">VM Settings</div>
                         @if (!isHyperV && isProvisioned)
                         {
-                            <a href="/Vms/@vm.Id/Settings#resize" class="flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-blue-50 hover:text-blue-700 font-medium">
+                            <button type="button" @@click="moreOpen = false; $dispatch('open-resize-hardware-modal')"
+                                    class="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-blue-50 hover:text-blue-700 font-medium text-left cursor-pointer">
                                 <svg class="w-4 h-4 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" /><line x1="21" y1="3" x2="14" y2="10" /><line x1="3" y1="21" x2="10" y2="14" /></svg>
-                                Resize Hardware Profile
-                            </a>
+                                Resize Hardware
+                            </button>
                         }
                         @if (Model.IsOwnerOrAdmin)
                         {
@@ -193,6 +194,16 @@
                                 <svg class="w-4 h-4 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg>
                                 Shared Access
                             </a>
+                        }
+                        @if (User.IsInRole("Admin"))
+                        {
+                            <form action="/Vm/Details/@vm.Id/Docker/Enable" method="post" class="block">
+                                @Html.AntiForgeryToken()
+                                <button type="submit" class="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 hover:bg-blue-50 hover:text-blue-700 font-medium text-left cursor-pointer">
+                                    <svg class="w-4 h-4 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg>
+                                    DockerHost Role
+                                </button>
+                            </form>
                         }
                         @if (canRebuild)
                         {
@@ -216,6 +227,11 @@
     </div>
 
     <partial name="_VmExportPdfDrawer" model="Model" />
+
+    @if (!isHyperV && isProvisioned && canRebuild)
+    {
+        <partial name="_VmResizeHardwareModal" model="Model" />
+    }
 
     @if (isHyperV && isProvisioned && (Model.ProxmoxTargetNodes.Any() || Model.MigrationJobs.Any()))
     {
@@ -376,11 +392,54 @@
             </div>
 
             <!-- Connection Details -->
-            <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-            <div class="flex items-center gap-2 pb-3 border-b border-slate-100">
-                <svg class="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9" /><line x1="3.6" y1="9" x2="20.4" y2="9" /><line x1="3.6" y1="15" x2="20.4" y2="15" /></svg>
-                <h2 class="text-base font-semibold text-slate-900">Connection details</h2>
+            <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4" x-data="{ editingIp: false }">
+            <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <div class="flex items-center gap-2">
+                    <svg class="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9" /><line x1="3.6" y1="9" x2="20.4" y2="9" /><line x1="3.6" y1="15" x2="20.4" y2="15" /></svg>
+                    <h2 class="text-base font-semibold text-slate-900">Connection details</h2>
+                </div>
+                @if (User.IsInRole("Admin"))
+                {
+                    <button type="button" @@click="editingIp = !editingIp"
+                            class="text-sm font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
+                            x-text="editingIp ? 'Cancel' : 'Edit IP'"></button>
+                }
             </div>
+            @if (User.IsInRole("Admin"))
+            {
+                <form x-show="editingIp" x-cloak action="/Vms/SetIpAddress" method="post" class="space-y-3 rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-sm">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="id" value="@vm.Id" />
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">IPv4 Address</label>
+                        <input name="ipAddress" type="text" required
+                               value="@(vm.AssignedIp?.Address ?? "")"
+                               placeholder="e.g. 172.18.5.10"
+                               class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    </div>
+                    <div class="grid grid-cols-3 gap-2">
+                        <div class="col-span-2">
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Gateway <span class="font-normal text-slate-400">(optional)</span></label>
+                            <input name="gateway" type="text"
+                                   value="@(vm.AssignedIp?.Gateway ?? "")"
+                                   placeholder="Auto from IP group"
+                                   class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">CIDR</label>
+                            <input name="cidrPrefix" type="number" min="1" max="32"
+                                   value="@(vm.AssignedIp?.CidrPrefix.ToString() ?? "")"
+                                   placeholder="24"
+                                   class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
+                    <p class="text-xs text-slate-500">If not found in IPAM, the IP will be added automatically (matching an IP group by CIDR when available) and linked to this VM.</p>
+                    <div class="flex items-center justify-end gap-2">
+                        <button type="button" @@click="editingIp = false" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 font-semibold cursor-pointer">Cancel</button>
+                        <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer">Save IP</button>
+                    </div>
+                </form>
+            }
             <div class="space-y-3 text-sm">
                 <div class="flex items-center justify-between py-2 border-b border-slate-100">
                     <span class="text-slate-500">Static IPv4</span>
@@ -508,6 +567,11 @@
         </div>
     }
 
+    <!-- Section 5: Notes -->
+    <div x-show="activeTab === 'notes'" x-cloak>
+        <partial name="_VmNotesPanel" model="Model" />
+    </div>
+
     @if (Model.IsOwnerOrAdmin)
     {
         <!-- Rename VM Slide-Over Drawer -->
@@ -528,12 +592,43 @@
                             <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
                         </button>
                     </div>
-                    <form asp-action="Rename" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+                    <form asp-action="Rename" method="post" class="flex-1 overflow-y-auto p-6 space-y-4 text-sm"
+                          x-data="{
+                              suffixes: @System.Text.Json.JsonSerializer.Serialize(Model.ProjectSuffixes.Select(s => s.Suffix)),
+                              selectedSuffix: '@(Model.ProjectSuffixes.FirstOrDefault(s => vm.Hostname.EndsWith("." + s.Suffix, StringComparison.OrdinalIgnoreCase))?.Suffix ?? Model.ProjectSuffixes.FirstOrDefault(s => s.IsDefault)?.Suffix ?? "")',
+                              rawName: @System.Text.Json.JsonSerializer.Serialize(
+                                  Model.ProjectSuffixes.FirstOrDefault(s => vm.Hostname.EndsWith("." + s.Suffix, StringComparison.OrdinalIgnoreCase)) is { } matched
+                                      ? vm.Hostname[..^(matched.Suffix.Length + 1)]
+                                      : vm.Hostname
+                              )
+                          }">
                         <input type="hidden" name="id" value="@vm.Id" />
-                        <div>
-                            <label class="block font-semibold text-slate-700 mb-1.5">Display name / Hostname</label>
-                            <input name="hostname" value="@vm.Hostname" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
-                        </div>
+                        @if (Model.ProjectSuffixes.Any())
+                        {
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">VM Name</label>
+                                <input name="hostname" x-model="rawName" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            </div>
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">Project Suffix <span class="text-rose-500">*</span></label>
+                                <select name="hostnameSuffix" x-model="selectedSuffix" required class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                    @foreach (var s in Model.ProjectSuffixes)
+                                    {
+                                        <option value="@s.Suffix">.@s.Suffix @(s.IsDefault ? "(Default)" : "")</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-600">
+                                Result: <strong class="font-mono text-slate-900" x-text="(rawName.trim() || 'name') + '.' + selectedSuffix"></strong>
+                            </div>
+                        }
+                        else
+                        {
+                            <div>
+                                <label class="block font-semibold text-slate-700 mb-1.5">Display name / Hostname</label>
+                                <input name="hostname" value="@vm.Hostname" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                            </div>
+                        }
                         <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-2.5">
                             <button type="button" @@click="renameOpen = false" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">Cancel</button>
                             <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150 cursor-pointer">Save Name</button>

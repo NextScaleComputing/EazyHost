@@ -28,6 +28,7 @@ public class VmDeployViewModel
 
     public Guid? ProxmoxNodeId { get; set; }
     public Guid? ProjectId { get; set; }
+    public string? HostnameSuffix { get; set; }
     public Guid? IpGroupId { get; set; }
     public Guid? IpAddressId { get; set; }
 
@@ -81,6 +82,8 @@ public class VmDetailsViewModel
     public string? SnapshotBackupError { get; set; }
     public List<VmProvisioningScript> ProvisioningScripts { get; set; } = new();
     public List<VmScriptExecution> ScriptExecutions { get; set; } = new();
+    public List<VmNote> Notes { get; set; } = new();
+    public List<ProjectVmSuffix> ProjectSuffixes { get; set; } = new();
     public List<ProxmoxNode> MigrationTargetNodes { get; set; } = new();
     public List<ProxmoxNode> ProxmoxTargetNodes { get; set; } = new();
     public List<VmMigrationJob> MigrationJobs { get; set; } = new();

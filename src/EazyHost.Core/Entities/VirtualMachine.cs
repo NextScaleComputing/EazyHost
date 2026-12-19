@@ -34,6 +34,7 @@ public class VirtualMachine
     public ICollection<ProvisioningJob> ProvisioningJobs { get; set; } = new List<ProvisioningJob>();
     public ICollection<VirtualMachineShare> Shares { get; set; } = new List<VirtualMachineShare>();
     public ICollection<VmScriptExecution> ScriptExecutions { get; set; } = new List<VmScriptExecution>();
+    public ICollection<VmNote> Notes { get; set; } = new List<VmNote>();
 
     public bool IsImported { get; set; } = false;
     public DateTime? AlertsMutedUntilUtc { get; set; }

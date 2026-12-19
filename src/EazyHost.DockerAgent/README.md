@@ -14,7 +14,7 @@ Lightweight Docker Compose execution agent for managing EazyHost **DockerApp Cat
 Build the image from the repository root:
 
 ```bash
-docker build -f src/EazyHost.DockerAgent/Dockerfile -t eazyhost-docker-agent:latest .
+docker build -f src/EazyHost.DockerAgent/Dockerfile -t bitengine/eazyhost-dockeragent:latest .
 ```
 
 Run on each Linux Docker Host (note the **matching host and container path** for `/opt/eazyhost/stacks` so relative bind mounts like `./data` resolve identically on the Docker daemon):
@@ -28,7 +28,7 @@ docker run -d \
   -v /opt/eazyhost/stacks:/opt/eazyhost/stacks \
   -e DockerAgent__ApiKey="YOUR-STRONG-RANDOM-API-KEY" \
   -e DockerAgent__StacksBasePath="/opt/eazyhost/stacks" \
-  eazyhost-docker-agent:latest
+  bitengine/eazyhost-dockeragent:latest
 ```
 
 Then register the host in EazyHost **Admin → Nodes & Hosts** as a **Docker Host** (port `8543` or set `Docker Agent URL` if the node also points to Portainer) with the same API key.

@@ -6,6 +6,8 @@
     var isSettingsRoute = isAdmin && (
         currentController.Equals("Clusters", StringComparison.OrdinalIgnoreCase)
         || currentController.Equals("Nodes", StringComparison.OrdinalIgnoreCase)
+        || currentController.Equals("DockerHosts", StringComparison.OrdinalIgnoreCase)
+        || currentController.Equals("DockerHost", StringComparison.OrdinalIgnoreCase)
         || currentController.Equals("Ipam", StringComparison.OrdinalIgnoreCase)
         || currentController.Equals("Plans", StringComparison.OrdinalIgnoreCase)
         || currentController.Equals("Templates", StringComparison.OrdinalIgnoreCase)

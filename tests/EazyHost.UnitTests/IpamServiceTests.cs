@@ -98,4 +98,63 @@ public class IpamServiceTests
         Assert.True(ok.Data!.IsReserved);
         Assert.False(dup.Success);
     }
+
+    [Fact]
+    public async Task AssignOrCreateIpAsync_CreatesNewIpMatchingCidrGroupAndReleasesPrevious()
+    {
+        await using var db = TestDbFactory.Create();
+        var cluster = new ProxmoxCluster { Name = "C1", Slug = "c1" };
+        var node = new ProxmoxNode { Name = "N1", Host = "10.0.0.10", NodeName = "pve1", ProxmoxClusterId = cluster.Id };
+        var group = new IpGroup { Name = "Prod", NetworkCidr = "172.18.5.0/24", CidrPrefix = 24, Gateway = "172.18.5.1", ProxmoxClusterId = cluster.Id };
+        var vm = new VirtualMachine { Hostname = "vm-1", ProxmoxNodeId = node.Id, UserId = "u1" };
+        var oldIp = new IpAddress { Address = "172.18.5.10", CidrPrefix = 24, Gateway = "172.18.5.1", VirtualMachineId = vm.Id };
+        db.AddRange(cluster, node, group, vm, oldIp);
+        await db.SaveChangesAsync();
+
+        var service = new IpamService(db);
+        var res = await service.AssignOrCreateIpAsync(vm.Id, "172.18.5.99");
+
+        Assert.True(res.Success);
+        Assert.Equal("172.18.5.99", res.Data!.Address);
+        Assert.Equal(group.Id, res.Data.IpGroupId);
+        Assert.Equal("172.18.5.1", res.Data.Gateway);
+        Assert.Equal(24, res.Data.CidrPrefix);
+        Assert.Equal(vm.Id, res.Data.VirtualMachineId);
+        Assert.Null(oldIp.VirtualMachineId);
+    }
+
+    [Fact]
+    public async Task AssignOrCreateIpAsync_RejectsIpAssignedToAnotherVm()
+    {
+        await using var db = TestDbFactory.Create();
+        var node = new ProxmoxNode { Name = "N1", Host = "10.0.0.10", NodeName = "pve1" };
+        var vm1 = new VirtualMachine { Hostname = "vm-1", ProxmoxNodeId = node.Id, UserId = "u1" };
+        var vm2 = new VirtualMachine { Hostname = "vm-2", ProxmoxNodeId = node.Id, UserId = "u1" };
+        var ip = new IpAddress { Address = "10.10.0.5", CidrPrefix = 24, Gateway = "10.10.0.1", VirtualMachineId = vm1.Id };
+        db.AddRange(node, vm1, vm2, ip);
+        await db.SaveChangesAsync();
+
+        var service = new IpamService(db);
+        var res = await service.AssignOrCreateIpAsync(vm2.Id, "10.10.0.5");
+
+        Assert.False(res.Success);
+    }
+
+    [Fact]
+    public async Task AssignOrCreateIpAsync_MovesReservedOrFreeExistingIpToVm()
+    {
+        await using var db = TestDbFactory.Create();
+        var node = new ProxmoxNode { Name = "N1", Host = "10.0.0.10", NodeName = "pve1" };
+        var vm = new VirtualMachine { Hostname = "vm-1", ProxmoxNodeId = node.Id, UserId = "u1" };
+        var reservedIp = new IpAddress { Address = "10.20.0.8", CidrPrefix = 24, Gateway = "10.20.0.1", IsReserved = true };
+        db.AddRange(node, vm, reservedIp);
+        await db.SaveChangesAsync();
+
+        var service = new IpamService(db);
+        var res = await service.AssignOrCreateIpAsync(vm.Id, "10.20.0.8");
+
+        Assert.True(res.Success);
+        Assert.Equal(vm.Id, res.Data!.VirtualMachineId);
+        Assert.False(res.Data.IsReserved);
+    }
 }

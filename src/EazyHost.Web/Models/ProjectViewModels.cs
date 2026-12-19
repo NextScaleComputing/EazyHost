@@ -24,5 +24,6 @@ public class ProjectDetailsViewModel
     public List<VirtualMachine> Vms { get; set; } = new();
     public List<DockerAppInstance> DockerApps { get; set; } = new();
     public List<ProjectMember> Members { get; set; } = new();
+    public List<ProjectVmSuffix> VmSuffixes { get; set; } = new();
     public List<VirtualMachine> AssignableVms { get; set; } = new();
 }

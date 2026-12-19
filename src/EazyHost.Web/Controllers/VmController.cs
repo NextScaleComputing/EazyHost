@@ -19,9 +19,11 @@ public class VmController : Controller
 {
     private readonly EazyHostDbContext _db;
     private readonly IVmService _vmService;
+    private readonly IIpamService _ipam;
     private readonly IWalletService _wallet;
     private readonly IProxmoxService _proxmox;
     private readonly IHyperVService _hyperV;
+    private readonly IDockerHostService _docker;
     private readonly IVmScriptService _vmScripts;
     private readonly GuacamoleProxyService _guac;
     private readonly IVmPdfExportService _pdfExport;
@@ -29,13 +31,15 @@ public class VmController : Controller
     private readonly ILogger<VmController> _logger;
     private static readonly TimeSpan LiveSpecsCacheTtl = TimeSpan.FromMinutes(5);
 
-    public VmController(EazyHostDbContext db, IVmService vmService, IWalletService wallet, IProxmoxService proxmox, IHyperVService hyperV, IVmScriptService vmScripts, GuacamoleProxyService guac, IVmPdfExportService pdfExport, IMemoryCache cache, ILogger<VmController> logger)
+    public VmController(EazyHostDbContext db, IVmService vmService, IIpamService ipam, IWalletService wallet, IProxmoxService proxmox, IHyperVService hyperV, IDockerHostService docker, IVmScriptService vmScripts, GuacamoleProxyService guac, IVmPdfExportService pdfExport, IMemoryCache cache, ILogger<VmController> logger)
     {
         _db = db;
         _vmService = vmService;
+        _ipam = ipam;
         _wallet = wallet;
         _proxmox = proxmox;
         _hyperV = hyperV;
+        _docker = docker;
         _vmScripts = vmScripts;
         _guac = guac;
         _pdfExport = pdfExport;
@@ -262,6 +266,29 @@ public class VmController : Controller
             validatedProjectId = model.ProjectId;
         }
 
+        var effectiveHostname = model.Hostname.Trim();
+        if (validatedProjectId.HasValue)
+        {
+            var projectSuffixes = await _db.ProjectVmSuffixes
+                .Where(s => s.ProjectId == validatedProjectId.Value)
+                .Select(s => s.Suffix)
+                .ToListAsync();
+
+            if (projectSuffixes.Count > 0)
+            {
+                var chosenSuffix = projectSuffixes.FirstOrDefault(s =>
+                    s.Equals((model.HostnameSuffix ?? string.Empty).Trim().TrimStart('.').TrimEnd('.'), StringComparison.OrdinalIgnoreCase));
+                if (chosenSuffix == null)
+                {
+                    ModelState.AddModelError(nameof(model.HostnameSuffix), "Please select a hostname suffix from the selected project.");
+                    await PopulateDeployListsAsync(model);
+                    return View(model);
+                }
+
+                effectiveHostname = ComposeHostnameWithSuffix(effectiveHostname, chosenSuffix, projectSuffixes);
+            }
+        }
+
         var result = await _vmService.DeployVmAsync(UserId, new VmDeployRequest
         {
             ClusterId = model.ClusterId,
@@ -271,7 +298,7 @@ public class VmController : Controller
             IpAddressId = model.IpAddressId,
             VmPlanId = model.VmPlanId,
             OsTemplateId = model.OsTemplateId,
-            Hostname = model.Hostname,
+            Hostname = effectiveHostname,
             Notes = model.Notes,
             RootUsername = model.RootUsername,
             RootPassword = model.RootPassword,
@@ -314,9 +341,30 @@ public class VmController : Controller
 
     private Task<List<EazyHost.Core.Entities.Project>> GetWritableProjectsAsync() =>
         _db.Projects
+            .Include(p => p.VmSuffixes)
             .Where(p => p.IsActive && (IsAdmin || p.Members.Any(m => m.UserId == UserId && m.Role >= ProjectRole.Operator)))
             .OrderBy(p => p.Name)
             .ToListAsync();
+
+    private static string ComposeHostnameWithSuffix(string rawName, string suffix, IEnumerable<string> knownSuffixes)
+    {
+        var name = rawName.Trim().TrimEnd('.');
+        var cleanSuffix = suffix.Trim().TrimStart('.').TrimEnd('.').ToLowerInvariant();
+        if (name.EndsWith("." + cleanSuffix, StringComparison.OrdinalIgnoreCase))
+            name = name[..^(cleanSuffix.Length + 1)];
+        else
+        {
+            foreach (var s in knownSuffixes.OrderByDescending(x => x.Length))
+            {
+                if (name.EndsWith("." + s, StringComparison.OrdinalIgnoreCase))
+                {
+                    name = name[..^(s.Length + 1)];
+                    break;
+                }
+            }
+        }
+        return $"{name}.{cleanSuffix}";
+    }
 
     [HttpGet("/Vms/{id:guid}")]
     [HttpGet("/Vm/Details/{id:guid}")]
@@ -404,6 +452,18 @@ public class VmController : Controller
             SnapshotBackupError = snapshotBackupError,
             ProvisioningScripts = await _vmScripts.GetScriptsAsync(activeOnly: true),
             ScriptExecutions = await _vmScripts.GetExecutionsAsync(vm.Id),
+            Notes = await _db.VmNotes
+                .Where(n => n.VirtualMachineId == vm.Id)
+                .OrderByDescending(n => n.NoteDateUtc)
+                .ThenByDescending(n => n.CreatedAtUtc)
+                .ToListAsync(),
+            ProjectSuffixes = vm.ProjectId.HasValue
+                ? await _db.ProjectVmSuffixes
+                    .Where(s => s.ProjectId == vm.ProjectId.Value)
+                    .OrderByDescending(s => s.IsDefault)
+                    .ThenBy(s => s.Suffix)
+                    .ToListAsync()
+                : new List<EazyHost.Core.Entities.ProjectVmSuffix>(),
             ProxmoxTargetNodes = vm.ProxmoxNode.HypervisorType == HypervisorType.HyperV
                 ? await _db.ProxmoxNodes
                     .Include(n => n.ProxmoxCluster)
@@ -596,15 +656,190 @@ public class VmController : Controller
         vm.ProjectId = projectId;
         vm.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+        await AddVmNoteAsync(id, "SetProject", projectId.HasValue ? $"Assigned VM to project ({projectId.Value})." : "Removed VM from project.");
 
         TempData["Success"] = projectId.HasValue ? "Updated VM project tag." : "Removed VM from project.";
         return RedirectToAction(nameof(Details), new { id });
     }
 
+    [HttpPost("/Vms/SetIpAddress")]
+    [Authorize(Roles = DbSeeder.AdminRole)]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SetIpAddress(Guid id, string ipAddress, string? gateway = null, int? cidrPrefix = null)
+    {
+        var vm = await _db.VirtualMachines.FirstOrDefaultAsync(v => v.Id == id);
+        if (vm == null) return NotFound();
+
+        var res = await _ipam.AssignOrCreateIpAsync(id, ipAddress, gateway, cidrPrefix);
+        if (!res.Success)
+        {
+            TempData["Error"] = res.Error;
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        vm.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        await AddVmNoteAsync(id, "SetIpAddress", $"Updated IPv4 address to {res.Data!.Address}.");
+
+        var groupNote = res.Data!.IpGroupId.HasValue ? " (matched IP group)" : "";
+        TempData["Success"] = $"Updated VM IP address to {res.Data.Address}{groupNote}.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpGet("/Vm/Details/{id:guid}/Docker")]
+    [HttpGet("/Vms/{id:guid}/Docker")]
+    [Authorize(Roles = DbSeeder.AdminRole)]
+    public async Task<IActionResult> Docker(Guid id)
+    {
+        var vm = await LoadVmForDockerAsync(id);
+        if (vm == null) return NotFound();
+
+        var dockerNode = await FindLinkedDockerHostNodeAsync(vm);
+        AdminNodeDetailsViewModel? dockerModel = null;
+
+        if (dockerNode != null)
+        {
+            var status = await _docker.TestConnectionAsync(dockerNode);
+            var overview = status.IsOnline ? await _docker.GetOverviewAsync(dockerNode) : null;
+            dockerModel = new AdminNodeDetailsViewModel
+            {
+                Node = dockerNode,
+                LiveStatus = status,
+                Vms = new List<EazyHost.Core.Entities.VirtualMachine>(),
+                Docker = overview
+            };
+        }
+
+        var vmDetails = new VmDetailsViewModel
+        {
+            Vm = vm,
+            IsOwnerOrAdmin = true
+        };
+
+        ViewData["Breadcrumbs"] = new List<BreadcrumbItem>
+        {
+            new("Virtual Machines", "/Vms"),
+            new(vm.Hostname, $"/Vms/{vm.Id}"),
+            new("Docker")
+        };
+
+        return View("~/Views/Vm/Docker.cshtml", new VmDockerViewModel
+        {
+            VmDetails = vmDetails,
+            DockerHostNode = dockerNode,
+            DockerHostModel = dockerModel
+        });
+    }
+
+    [HttpPost("/Vm/Details/{id:guid}/Docker/Enable")]
+    [HttpPost("/Vms/{id:guid}/Docker/Enable")]
+    [Authorize(Roles = DbSeeder.AdminRole)]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> EnableDockerHostRole(Guid id)
+    {
+        var vm = await LoadVmForDockerAsync(id);
+        if (vm == null) return NotFound();
+
+        var existing = await FindLinkedDockerHostNodeAsync(vm);
+        if (existing == null)
+        {
+            var host = !string.IsNullOrWhiteSpace(vm.AssignedIp?.Address) ? vm.AssignedIp.Address : vm.Hostname;
+            var keyBytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+            var apiKey = Convert.ToBase64String(keyBytes).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+
+            existing = new EazyHost.Core.Entities.ProxmoxNode
+            {
+                Name = vm.Hostname,
+                NodeName = vm.Hostname,
+                Host = host,
+                Port = 8543,
+                HypervisorType = HypervisorType.DockerHost,
+                ProxmoxClusterId = vm.ProxmoxNode?.ProxmoxClusterId,
+                DockerAgentUrl = $"http://{host}:8543",
+                DockerStacksPath = "/opt/eazyhost/stacks",
+                ApiTokenSecret = apiKey,
+                IsActive = true,
+                CreatedAt = DateTime.UtcNow
+            };
+            _db.ProxmoxNodes.Add(existing);
+            await _db.SaveChangesAsync();
+            TempData["Success"] = $"Enabled DockerHost role for '{vm.Hostname}'.";
+        }
+        else if (!existing.IsActive)
+        {
+            existing.IsActive = true;
+            await _db.SaveChangesAsync();
+            TempData["Success"] = $"Re-enabled DockerHost role for '{vm.Hostname}'.";
+        }
+
+        return Redirect($"/Vm/Details/{id}/Docker");
+    }
+
+    [HttpPost("/Vm/Details/{id:guid}/Docker/Disable")]
+    [HttpPost("/Vms/{id:guid}/Docker/Disable")]
+    [Authorize(Roles = DbSeeder.AdminRole)]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DisableDockerHostRole(Guid id)
+    {
+        var vm = await LoadVmForDockerAsync(id);
+        if (vm == null) return NotFound();
+
+        var existing = await FindLinkedDockerHostNodeAsync(vm);
+        if (existing != null)
+        {
+            var hasApps = await _db.DockerAppInstances.AnyAsync(a => a.DockerHostNodeId == existing.Id);
+            if (hasApps)
+            {
+                existing.IsActive = false;
+                TempData["Success"] = $"Disabled DockerHost '{existing.Name}' (kept record because Docker Apps are linked).";
+            }
+            else
+            {
+                _db.ProxmoxNodes.Remove(existing);
+                TempData["Success"] = $"Removed DockerHost role from '{vm.Hostname}'.";
+            }
+            await _db.SaveChangesAsync();
+        }
+
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    private Task<EazyHost.Core.Entities.VirtualMachine?> LoadVmForDockerAsync(Guid id) =>
+        _db.VirtualMachines
+            .Include(v => v.ProxmoxNode).ThenInclude(n => n.ProxmoxCluster)
+            .Include(v => v.AssignedIp)
+            .Include(v => v.OsTemplate)
+            .Include(v => v.VmPlan)
+            .Include(v => v.Project).ThenInclude(p => p!.Members)
+            .Include(v => v.Shares)
+            .FirstOrDefaultAsync(v => v.Id == id && v.Status != VmStatus.Deleted);
+
+    private async Task<EazyHost.Core.Entities.ProxmoxNode?> FindLinkedDockerHostNodeAsync(EazyHost.Core.Entities.VirtualMachine vm)
+    {
+        var ip = vm.AssignedIp?.Address?.Trim();
+        var host = vm.Hostname.Trim();
+
+        var nodes = await _db.ProxmoxNodes
+            .Where(n => n.HypervisorType == HypervisorType.DockerHost)
+            .ToListAsync();
+
+        if (!string.IsNullOrWhiteSpace(ip))
+        {
+            var byIp = nodes.FirstOrDefault(n =>
+                string.Equals(n.Host.Trim(), ip, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrWhiteSpace(n.DockerAgentUrl) && n.DockerAgentUrl.Contains(ip, StringComparison.OrdinalIgnoreCase)));
+            if (byIp != null) return byIp;
+        }
+
+        return nodes.FirstOrDefault(n =>
+            string.Equals(n.NodeName.Trim(), host, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(n.Name.Trim(), host, StringComparison.OrdinalIgnoreCase));
+    }
+
     [HttpPost("/Vms/Rename")]
     [HttpPost("/Vm/Rename")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Rename(Guid id, string hostname)
+    public async Task<IActionResult> Rename(Guid id, string hostname, string? hostnameSuffix = null)
     {
         if (string.IsNullOrWhiteSpace(hostname))
         {
@@ -613,14 +848,60 @@ public class VmController : Controller
         }
 
         var vm = await _db.VirtualMachines
+            .Include(v => v.ProxmoxNode)
             .FirstOrDefaultAsync(v => v.Id == id && (IsAdmin || v.UserId == UserId));
         if (vm == null) return NotFound();
 
-        vm.Hostname = hostname.Trim();
+        var oldHostname = vm.Hostname;
+        var newHostname = hostname.Trim();
+
+        if (vm.ProjectId.HasValue)
+        {
+            var projectSuffixes = await _db.ProjectVmSuffixes
+                .Where(s => s.ProjectId == vm.ProjectId.Value)
+                .Select(s => s.Suffix)
+                .ToListAsync();
+
+            if (projectSuffixes.Count > 0)
+            {
+                var chosenSuffix = projectSuffixes.FirstOrDefault(s =>
+                    s.Equals((hostnameSuffix ?? string.Empty).Trim().TrimStart('.').TrimEnd('.'), StringComparison.OrdinalIgnoreCase));
+                if (chosenSuffix == null)
+                {
+                    TempData["Error"] = "Please select a hostname suffix from the VM's project.";
+                    return RedirectToAction(nameof(Details), new { id });
+                }
+
+                newHostname = ComposeHostnameWithSuffix(newHostname, chosenSuffix, projectSuffixes);
+            }
+        }
+
+        vm.Hostname = newHostname;
         vm.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
 
-        TempData["Success"] = $"Renamed VM to '{vm.Hostname}'.";
+        string? proxmoxWarning = null;
+        if (vm.ProxmoxNode.HypervisorType == HypervisorType.Proxmox && vm.ProxmoxVmId.HasValue)
+        {
+            try
+            {
+                await _proxmox.UpdateVmConfigAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value, new Dictionary<string, string>
+                {
+                    ["name"] = newHostname
+                });
+                _cache.Remove(ClusterSpecsCacheKey(vm.ProxmoxNode.HypervisorType, vm.ProxmoxNode.ProxmoxClusterId, vm.ProxmoxNodeId));
+            }
+            catch (Exception ex)
+            {
+                proxmoxWarning = ex.Message;
+            }
+        }
+
+        await AddVmNoteAsync(id, "Rename", $"Renamed VM from '{oldHostname}' to '{newHostname}'.");
+
+        TempData["Success"] = proxmoxWarning == null
+            ? $"Renamed VM to '{vm.Hostname}'."
+            : $"Renamed VM in EazyHost to '{vm.Hostname}' (Proxmox rename warning: {proxmoxWarning}).";
         return RedirectToAction(nameof(Details), new { id });
     }
 
@@ -649,6 +930,7 @@ public class VmController : Controller
     public async Task<IActionResult> CreateSnapshot(Guid id, string name, string? description, bool includeRam = false)
     {
         var res = await _vmService.CreateSnapshotAsync(UserId, id, name, description, includeRam, IsAdmin);
+        if (res.Success) await AddVmNoteAsync(id, "Snapshot", $"Created snapshot '{name}'.");
         TempData[res.Success ? "Success" : "Error"] = res.Success ? $"Snapshot '{name}' created." : res.Error;
         return RedirectToAction(nameof(Details), new { id, tab = "backups" });
     }
@@ -658,7 +940,11 @@ public class VmController : Controller
     public async Task<IActionResult> RollbackSnapshot(Guid id, string snapshotName)
     {
         var res = await _vmService.RollbackSnapshotAsync(UserId, id, snapshotName, IsAdmin);
-        if (res.Success) await InvalidateVmSpecsCacheAsync(id);
+        if (res.Success)
+        {
+            await InvalidateVmSpecsCacheAsync(id);
+            await AddVmNoteAsync(id, "SnapshotRollback", $"Rolled back VM to snapshot '{snapshotName}'.");
+        }
         TempData[res.Success ? "Success" : "Error"] = res.Success ? $"Rolled back VM to snapshot '{snapshotName}'." : res.Error;
         return RedirectToAction(nameof(Details), new { id, tab = "backups" });
     }
@@ -668,6 +954,7 @@ public class VmController : Controller
     public async Task<IActionResult> DeleteSnapshot(Guid id, string snapshotName)
     {
         var res = await _vmService.DeleteSnapshotAsync(UserId, id, snapshotName, IsAdmin);
+        if (res.Success) await AddVmNoteAsync(id, "SnapshotDelete", $"Deleted snapshot '{snapshotName}'.");
         TempData[res.Success ? "Success" : "Error"] = res.Success ? $"Deleted snapshot '{snapshotName}'." : res.Error;
         return RedirectToAction(nameof(Details), new { id, tab = "backups" });
     }
@@ -677,6 +964,7 @@ public class VmController : Controller
     public async Task<IActionResult> CreateBackup(Guid id, string storage, string mode = "snapshot", string? notes = null)
     {
         var res = await _vmService.CreateBackupAsync(UserId, id, storage, mode, notes, IsAdmin);
+        if (res.Success) await AddVmNoteAsync(id, "Backup", $"Started backup to {storage} ({mode} mode).");
         TempData[res.Success ? "Success" : "Error"] = res.Success ? $"Backup started to {storage} ({mode} mode)." : res.Error;
         return RedirectToAction(nameof(Details), new { id, tab = "backups" });
     }
@@ -686,7 +974,11 @@ public class VmController : Controller
     public async Task<IActionResult> RestoreBackup(Guid id, string backupVolId)
     {
         var res = await _vmService.RestoreBackupAsync(UserId, id, backupVolId, IsAdmin);
-        if (res.Success) await InvalidateVmSpecsCacheAsync(id);
+        if (res.Success)
+        {
+            await InvalidateVmSpecsCacheAsync(id);
+            await AddVmNoteAsync(id, "BackupRestore", $"Restored VM from backup '{backupVolId}'.");
+        }
         TempData[res.Success ? "Success" : "Error"] = res.Success ? "VM restored from backup successfully. You can now start the VM." : res.Error;
         return RedirectToAction(nameof(Details), new { id, tab = "backups" });
     }
@@ -790,6 +1082,7 @@ public class VmController : Controller
         if (res.Success)
         {
             await InvalidateVmSpecsCacheAsync(id);
+            await AddVmNoteAsync(id, "Resize", $"Resized VM profile (autoReboot={autoReboot}).");
             TempData["Success"] = autoReboot
                 ? "VM resized to the selected hardware profile and rebooted to apply CPU/RAM."
                 : "VM resized to the selected hardware profile. CPU/RAM changes take effect on next power cycle.";
@@ -814,6 +1107,7 @@ public class VmController : Controller
         if (res.Success)
         {
             await InvalidateVmSpecsCacheAsync(id);
+            await AddVmNoteAsync(id, "Migrate", $"Queued {(online ? "live" : "offline")} migration to node {targetNodeId}.");
             TempData["Success"] = online
                 ? "Live VM migration queued. The VM will move to the selected node shortly."
                 : "Offline VM migration queued. The VM will shut down, migrate, and restart on the target node.";
@@ -866,6 +1160,141 @@ public class VmController : Controller
         }
 
         return RedirectToAction(nameof(Details), new { id, tab = "hardware" });
+    }
+
+    [HttpPost("/Vms/{id:guid}/Hardware/Resize")]
+    [HttpPost("/Vm/Details/{id:guid}/Hardware/Resize")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResizeHardwareModal(
+        Guid id,
+        int sockets,
+        int cores,
+        int memoryMb,
+        string? diskKey = null,
+        int diskAddGb = 0,
+        bool rebootNow = false)
+    {
+        var vm = await LoadProxmoxVmForHardwareEditAsync(id);
+        if (vm == null) return Forbid();
+
+        if (sockets is < 1 or > 8 || cores is < 1 or > 128 || memoryMb is < 256 or > 1048576)
+        {
+            TempData["Error"] = "Invalid CPU or Memory values (Sockets 1-8, Cores 1-128, Memory 256-1048576 MB).";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        if (diskAddGb is < 0 or > 4096)
+        {
+            TempData["Error"] = "Disk expansion is grow-only and must be between 0 GB and 4096 GB.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        try
+        {
+            var currentCfg = await _proxmox.GetVmHardwareConfigAsync(vm.ProxmoxNode, vm.ProxmoxVmId!.Value);
+            var oldVcpu = currentCfg.Sockets * currentCfg.Cores;
+            var newVcpu = sockets * cores;
+            var cpuChanged = sockets != currentCfg.Sockets || cores != currentCfg.Cores;
+            var memChanged = memoryMb != currentCfg.MemoryMb;
+            var diskChanged = diskAddGb > 0 && !string.IsNullOrWhiteSpace(diskKey);
+
+            if (!cpuChanged && !memChanged && !diskChanged)
+            {
+                TempData["Error"] = "No hardware changes detected.";
+                return RedirectToAction(nameof(Details), new { id });
+            }
+
+            if (memChanged && memoryMb > currentCfg.MemoryMb)
+            {
+                var nodeStatus = await _proxmox.TestConnectionAsync(vm.ProxmoxNode);
+                var requestedBytes = memoryMb * 1024L * 1024L;
+                if (nodeStatus.IsOnline && nodeStatus.MemoryTotalBytes > 0 && requestedBytes > nodeStatus.MemoryTotalBytes)
+                {
+                    var hostGb = nodeStatus.MemoryTotalBytes / (1024.0 * 1024.0 * 1024.0);
+                    TempData["Error"] = $"Requested memory ({memoryMb / 1024.0:0.#} GB) exceeds host '{vm.ProxmoxNode.NodeName}' total memory ({hostGb:0.#} GB).";
+                    return RedirectToAction(nameof(Details), new { id });
+                }
+            }
+
+            var changes = new List<string>();
+            if (cpuChanged || memChanged)
+            {
+                var parameters = new Dictionary<string, string>();
+                if (cpuChanged)
+                {
+                    parameters["sockets"] = sockets.ToString();
+                    parameters["cores"] = cores.ToString();
+                    changes.Add($"CPU: {oldVcpu} ({currentCfg.Sockets}×{currentCfg.Cores}) → {newVcpu} ({sockets}×{cores}) vCPU");
+                }
+                if (memChanged)
+                {
+                    parameters["memory"] = memoryMb.ToString();
+                    if (currentCfg.BalloonMb.HasValue && currentCfg.BalloonMb.Value > memoryMb)
+                        parameters["balloon"] = memoryMb.ToString();
+                    changes.Add($"Memory: {currentCfg.MemoryMb / 1024.0:0.#} GB → {memoryMb / 1024.0:0.#} GB");
+                }
+                await _proxmox.UpdateVmConfigAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value, parameters);
+            }
+
+            if (diskChanged)
+            {
+                var cleanKey = diskKey!.Trim();
+                await _proxmox.ResizeDiskByDeltaAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value, cleanKey, diskAddGb);
+                var oldDisk = currentCfg.Disks.FirstOrDefault(d => d.Key.Equals(cleanKey, StringComparison.OrdinalIgnoreCase))?.Size ?? "unknown";
+                changes.Add($"Disk {cleanKey}: {oldDisk} (+{diskAddGb} GB)");
+            }
+
+            var didReboot = false;
+            if ((cpuChanged || memChanged) && rebootNow && vm.Status == VmStatus.Running)
+            {
+                await _proxmox.PowerActionAsync(vm.ProxmoxNode, vm.ProxmoxVmId.Value, VmPowerAction.Reboot);
+                didReboot = true;
+            }
+
+            _cache.Remove(ClusterSpecsCacheKey(vm.ProxmoxNode.HypervisorType, vm.ProxmoxNode.ProxmoxClusterId, vm.ProxmoxNodeId));
+
+            var summary = string.Join("; ", changes);
+            _db.SystemLogs.Add(new EazyHost.Core.Entities.SystemLog
+            {
+                Level = "Info",
+                Category = "VM",
+                Action = "ResizeHardware",
+                Message = $"Resized hardware for {vm.Hostname}: {summary}",
+                Details = JsonSerializer.Serialize(new
+                {
+                    vmId = vm.Id,
+                    hostname = vm.Hostname,
+                    oldSockets = currentCfg.Sockets,
+                    oldCores = currentCfg.Cores,
+                    oldMemoryMb = currentCfg.MemoryMb,
+                    newSockets = sockets,
+                    newCores = cores,
+                    newMemoryMb = memoryMb,
+                    diskKey = diskChanged ? diskKey!.Trim() : null,
+                    diskAddGb,
+                    rebootTriggered = didReboot
+                }),
+                UserId = UserId,
+                UserName = User.Identity?.Name,
+                EntityType = "VirtualMachine",
+                EntityId = vm.Id.ToString(),
+                HttpMethod = "POST",
+                RequestPath = Request.Path,
+                Source = "Web"
+            });
+            await _db.SaveChangesAsync();
+            await AddVmNoteAsync(id, "ResizeHardware", $"Resized hardware: {summary}{(didReboot ? " (reboot triggered)" : "")}");
+
+            TempData["Success"] = didReboot
+                ? $"Updated hardware ({summary}) and sent reboot command."
+                : $"Updated hardware ({summary}).";
+        }
+        catch (Exception ex)
+        {
+            TempData["Error"] = $"Failed to resize hardware: {ex.Message}";
+        }
+
+        return RedirectToAction(nameof(Details), new { id });
     }
 
     [HttpPost("/Vms/Hardware/ResizeDisk")]
@@ -1000,7 +1429,10 @@ public class VmController : Controller
     {
         var res = await _vmService.ShareVmAsync(UserId, id, email, permission, IsAdmin);
         if (res.Success)
+        {
+            await AddVmNoteAsync(id, "Share", $"Shared VM with {email} ({permission}).");
             TempData["Success"] = $"Shared VM with {email} ({permission}).";
+        }
         else
             TempData["Error"] = res.Error;
 
@@ -1014,7 +1446,10 @@ public class VmController : Controller
     {
         var res = await _vmService.UnshareVmAsync(UserId, id, targetUserId, IsAdmin);
         if (res.Success)
+        {
+            await AddVmNoteAsync(id, "Unshare", $"Revoked shared access for user {targetUserId}.");
             TempData["Success"] = "Revoked shared access.";
+        }
         else
             TempData["Error"] = res.Error;
 
@@ -1112,6 +1547,7 @@ public class VmController : Controller
         if (res.Success)
         {
             await InvalidateVmSpecsCacheAsync(id);
+            await AddVmNoteAsync(id, action.ToString(), $"Power action: {action}.");
             TempData["Success"] = $"Sent '{action}' command to VM.";
         }
         else
@@ -1134,11 +1570,102 @@ public class VmController : Controller
         }, IsAdmin);
 
         if (res.Success)
+        {
+            await AddVmNoteAsync(id, "Rebuild", $"Queued OS rebuild (template {osTemplateId}).");
             TempData["Success"] = "OS Rebuild queued! Your VM will be freshly re-imaged with the same IP.";
+        }
         else
             TempData["Error"] = res.Error;
 
         return RedirectAfterVmAction(id, returnUrl);
+    }
+
+    [HttpPost("/Vms/{id:guid}/Notes/Add")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> AddNote(Guid id, string content, DateTime? noteDate = null)
+    {
+        if (!await CanManageVmNotesAsync(id)) return Forbid();
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            TempData["Error"] = "Note content cannot be empty.";
+            return RedirectToAction(nameof(Details), new { id, tab = "notes" });
+        }
+
+        await AddVmNoteAsync(id, "Manual", content.Trim(), isAutoGenerated: false, noteDateUtc: noteDate?.ToUniversalTime());
+        TempData["Success"] = "Added note.";
+        return RedirectToAction(nameof(Details), new { id, tab = "notes" });
+    }
+
+    [HttpPost("/Vms/{id:guid}/Notes/Edit")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> EditNote(Guid id, Guid noteId, string content, DateTime? noteDate = null)
+    {
+        if (!await CanManageVmNotesAsync(id)) return Forbid();
+        var note = await _db.VmNotes.FirstOrDefaultAsync(n => n.Id == noteId && n.VirtualMachineId == id);
+        if (note == null) return NotFound();
+
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            TempData["Error"] = "Note content cannot be empty.";
+            return RedirectToAction(nameof(Details), new { id, tab = "notes" });
+        }
+
+        note.Content = content.Trim();
+        if (noteDate.HasValue) note.NoteDateUtc = noteDate.Value.ToUniversalTime();
+        note.UpdatedAtUtc = DateTime.UtcNow;
+        note.UpdatedByUserId = UserId;
+        note.UpdatedByName = User.Identity?.Name ?? "User";
+        await _db.SaveChangesAsync();
+
+        TempData["Success"] = "Updated note.";
+        return RedirectToAction(nameof(Details), new { id, tab = "notes" });
+    }
+
+    [HttpPost("/Vms/{id:guid}/Notes/Delete")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteNote(Guid id, Guid noteId)
+    {
+        if (!await CanManageVmNotesAsync(id)) return Forbid();
+        var note = await _db.VmNotes.FirstOrDefaultAsync(n => n.Id == noteId && n.VirtualMachineId == id);
+        if (note != null)
+        {
+            _db.VmNotes.Remove(note);
+            await _db.SaveChangesAsync();
+            TempData["Success"] = "Deleted note.";
+        }
+        return RedirectToAction(nameof(Details), new { id, tab = "notes" });
+    }
+
+    private async Task<bool> CanManageVmNotesAsync(Guid vmId)
+    {
+        if (IsAdmin) return true;
+        var vm = await _db.VirtualMachines
+            .Include(v => v.Shares)
+            .Include(v => v.Project).ThenInclude(p => p!.Members)
+            .FirstOrDefaultAsync(v => v.Id == vmId);
+        if (vm == null) return false;
+        if (vm.UserId == UserId) return true;
+        var share = vm.Shares.FirstOrDefault(s => s.SharedWithUserId == UserId)?.Permission;
+        if (share is VmSharePermission.Operator or VmSharePermission.CoAdmin) return true;
+        var projRole = vm.Project?.Members.FirstOrDefault(m => m.UserId == UserId)?.Role;
+        return projRole >= ProjectRole.Operator;
+    }
+
+    private async Task AddVmNoteAsync(Guid vmId, string actionType, string content, bool isAutoGenerated = true, DateTime? noteDateUtc = null)
+    {
+        var now = DateTime.UtcNow;
+        _db.VmNotes.Add(new EazyHost.Core.Entities.VmNote
+        {
+            VirtualMachineId = vmId,
+            ActionType = actionType,
+            Content = content,
+            IsAutoGenerated = isAutoGenerated,
+            CreatedByUserId = UserId,
+            CreatedByName = User.Identity?.Name ?? "System",
+            NoteDateUtc = noteDateUtc ?? now,
+            CreatedAtUtc = now
+        });
+        await _db.SaveChangesAsync();
     }
 
     [HttpPost("/Vms/Delete")]

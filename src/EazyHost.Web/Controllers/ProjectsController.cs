@@ -55,6 +55,7 @@ public class ProjectsController : Controller
         var project = await _db.Projects
             .Include(p => p.CreatedByUser)
             .Include(p => p.Members).ThenInclude(m => m.User)
+            .Include(p => p.VmSuffixes)
             .FirstOrDefaultAsync(p => p.Id == id);
         if (project == null) return NotFound();
 
@@ -102,6 +103,7 @@ public class ProjectsController : Controller
             Vms = vms,
             DockerApps = dockerApps,
             Members = project.Members.OrderByDescending(m => m.Role).ThenBy(m => m.User.FullName).ToList(),
+            VmSuffixes = project.VmSuffixes.OrderByDescending(s => s.IsDefault).ThenBy(s => s.Suffix).ToList(),
             AssignableVms = assignableVms
         });
     }
@@ -318,6 +320,96 @@ public class ProjectsController : Controller
 
         return RedirectToAction(nameof(Details), new { id = projectId });
     }
+
+    [HttpPost("/Projects/{id:guid}/Suffixes/Add")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> AddSuffix(Guid id, string suffix, bool isDefault = false)
+    {
+        var (project, role) = await LoadProjectWithRoleAsync(id);
+        if (project == null) return NotFound();
+        if (!IsSystemAdmin && role is not (ProjectRole.Owner or ProjectRole.Admin)) return Forbid();
+
+        var clean = NormalizeSuffix(suffix);
+        if (string.IsNullOrWhiteSpace(clean) || !Regex.IsMatch(clean, @"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$"))
+        {
+            TempData["Error"] = "Please enter a valid domain suffix (e.g. customer.eazytrax.com).";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        var existing = await _db.ProjectVmSuffixes.Where(s => s.ProjectId == id).ToListAsync();
+        if (existing.Any(s => s.Suffix.Equals(clean, StringComparison.OrdinalIgnoreCase)))
+        {
+            TempData["Error"] = $"Suffix '{clean}' already exists in this project.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        if (isDefault || existing.Count == 0)
+        {
+            foreach (var s in existing) s.IsDefault = false;
+            isDefault = true;
+        }
+
+        _db.ProjectVmSuffixes.Add(new ProjectVmSuffix
+        {
+            ProjectId = id,
+            Suffix = clean,
+            IsDefault = isDefault,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync();
+        TempData["Success"] = $"Added VM suffix '{clean}'.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost("/Projects/{id:guid}/Suffixes/SetDefault")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SetDefaultSuffix(Guid id, Guid suffixId)
+    {
+        var (project, role) = await LoadProjectWithRoleAsync(id);
+        if (project == null) return NotFound();
+        if (!IsSystemAdmin && role is not (ProjectRole.Owner or ProjectRole.Admin)) return Forbid();
+
+        var all = await _db.ProjectVmSuffixes.Where(s => s.ProjectId == id).ToListAsync();
+        if (all.All(s => s.Id != suffixId)) return NotFound();
+
+        foreach (var s in all) s.IsDefault = s.Id == suffixId;
+        await _db.SaveChangesAsync();
+        TempData["Success"] = "Updated default VM suffix.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost("/Projects/{id:guid}/Suffixes/Delete")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteSuffix(Guid id, Guid suffixId)
+    {
+        var (project, role) = await LoadProjectWithRoleAsync(id);
+        if (project == null) return NotFound();
+        if (!IsSystemAdmin && role is not (ProjectRole.Owner or ProjectRole.Admin)) return Forbid();
+
+        var target = await _db.ProjectVmSuffixes.FirstOrDefaultAsync(s => s.Id == suffixId && s.ProjectId == id);
+        if (target != null)
+        {
+            var wasDefault = target.IsDefault;
+            _db.ProjectVmSuffixes.Remove(target);
+            await _db.SaveChangesAsync();
+
+            if (wasDefault)
+            {
+                var next = await _db.ProjectVmSuffixes.Where(s => s.ProjectId == id).OrderBy(s => s.CreatedAt).FirstOrDefaultAsync();
+                if (next != null)
+                {
+                    next.IsDefault = true;
+                    await _db.SaveChangesAsync();
+                }
+            }
+            TempData["Success"] = $"Removed VM suffix '{target.Suffix}'.";
+        }
+
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    private static string NormalizeSuffix(string? raw) =>
+        (raw ?? string.Empty).Trim().TrimStart('.').TrimEnd('.').ToLowerInvariant();
 
     private async Task<(Project? Project, ProjectRole? Role)> LoadProjectWithRoleAsync(Guid id)
     {

@@ -109,10 +109,18 @@ public class AdminNodeDetailsViewModel
     public ProxmoxNode Node { get; set; } = null!;
     public ProxmoxNodeStatus LiveStatus { get; set; } = new();
     public List<VirtualMachine> Vms { get; set; } = new();
+    public Dictionary<Guid, ProxmoxClusterVmInfo> LiveSpecs { get; set; } = new();
     public List<PbsBackupSnapshot> Backups { get; set; } = new();
     public DockerHostOverview? Docker { get; set; }
     public int FreeIpCount { get; set; }
     public int TotalIpCount { get; set; }
+}
+
+public class VmDockerViewModel
+{
+    public VmDetailsViewModel VmDetails { get; set; } = null!;
+    public ProxmoxNode? DockerHostNode { get; set; }
+    public AdminNodeDetailsViewModel? DockerHostModel { get; set; }
 }
 
 public class AdminStorageDetailsViewModel

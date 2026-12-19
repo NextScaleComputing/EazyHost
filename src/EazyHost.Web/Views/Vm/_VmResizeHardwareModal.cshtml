@@ -1,0 +1,201 @@
+@model EazyHost.Web.Models.VmDetailsViewModel
+@using EazyHost.Core.Enums
+@{
+    var vm = Model.Vm;
+    var hw = Model.HardwareConfig;
+    var origSockets = hw?.Sockets ?? 1;
+    var origCores = hw?.Cores ?? vm.VmPlan.CpuCores;
+    var origMemMb = hw?.MemoryMb ?? vm.VmPlan.MemoryMb;
+    var disks = hw?.Disks ?? new List<EazyHost.Core.Models.ProxmoxVmDiskInfo>();
+    var firstDiskKey = disks.FirstOrDefault()?.Key ?? "";
+    var isRunning = vm.Status == VmStatus.Running;
+    var disksJson = System.Text.Json.JsonSerializer.Serialize(disks.Select(d => new { key = d.Key, size = d.Size, storage = d.Storage }));
+}
+
+<div x-data="{
+         open: false,
+         tab: 'cpu',
+         origSockets: @origSockets,
+         origCores: @origCores,
+         origMemMb: @origMemMb,
+         sockets: @origSockets,
+         cores: @origCores,
+         memGb: @Math.Round(origMemMb / 1024.0, 2),
+         disks: @disksJson,
+         diskKey: '@firstDiskKey',
+         diskAddGb: 0,
+         rebootNow: false,
+         isRunning: @(isRunning ? "true" : "false"),
+         get memMb() { return Math.round((Number(this.memGb) || 0) * 1024); },
+         get cpuChanged() { return Number(this.sockets) !== this.origSockets || Number(this.cores) !== this.origCores; },
+         get memChanged() { return this.memMb !== this.origMemMb; },
+         get diskChanged() { return Boolean(this.diskKey) && Number(this.diskAddGb) > 0; },
+         get hasChanges() { return this.cpuChanged || this.memChanged || this.diskChanged; },
+         get oldVcpu() { return this.origSockets * this.origCores; },
+         get newVcpu() { return (Number(this.sockets) || 0) * (Number(this.cores) || 0); },
+         reset() {
+             this.sockets = this.origSockets;
+             this.cores = this.origCores;
+             this.memGb = Math.round((this.origMemMb / 1024) * 100) / 100;
+             this.diskAddGb = 0;
+             this.rebootNow = false;
+         }
+     }"
+     @@open-resize-hardware-modal.window="reset(); open = true"
+     @@keydown.escape.window="open = false"
+     x-show="open" x-cloak
+     class="fixed inset-0 z-50 flex items-center justify-center p-4">
+
+    <div class="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]" @@click="open = false"></div>
+
+    <div class="relative z-10 w-full max-w-xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+        <!-- Header -->
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div>
+                <h2 class="text-lg font-bold text-slate-900">Resize Hardware</h2>
+                <p class="text-xs font-mono text-slate-500 mt-0.5">@vm.Hostname · @vm.Status</p>
+            </div>
+            <button type="button" @@click="open = false" aria-label="Close"
+                    class="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 inline-flex items-center justify-center cursor-pointer text-xl leading-none">&times;</button>
+        </div>
+
+        <!-- Tabs -->
+        <div class="px-6 pt-3 border-b border-slate-200 flex items-center gap-1 text-sm bg-slate-50/70">
+            <button type="button" @@click="tab = 'cpu'"
+                    :class="tab === 'cpu' ? 'border-blue-600 text-blue-700 bg-white' : 'border-transparent text-slate-600 hover:text-slate-900'"
+                    class="px-4 py-2 font-semibold border-b-2 rounded-t-lg transition-colors cursor-pointer">
+                CPU
+                <span x-show="cpuChanged" class="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-blue-600 align-middle"></span>
+            </button>
+            <button type="button" @@click="tab = 'memory'"
+                    :class="tab === 'memory' ? 'border-blue-600 text-blue-700 bg-white' : 'border-transparent text-slate-600 hover:text-slate-900'"
+                    class="px-4 py-2 font-semibold border-b-2 rounded-t-lg transition-colors cursor-pointer">
+                Memory
+                <span x-show="memChanged" class="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-blue-600 align-middle"></span>
+            </button>
+            <button type="button" @@click="tab = 'disk'"
+                    :class="tab === 'disk' ? 'border-blue-600 text-blue-700 bg-white' : 'border-transparent text-slate-600 hover:text-slate-900'"
+                    class="px-4 py-2 font-semibold border-b-2 rounded-t-lg transition-colors cursor-pointer">
+                Disks
+                <span x-show="diskChanged" class="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-blue-600 align-middle"></span>
+            </button>
+        </div>
+
+        <form action="/Vms/@vm.Id/Hardware/Resize" method="post" class="flex-1 overflow-y-auto flex flex-col">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="memoryMb" :value="memMb" />
+
+            <div class="p-6 space-y-5 text-sm flex-1">
+                <!-- CPU Tab -->
+                <div x-show="tab === 'cpu'" class="space-y-4">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1.5">Sockets</label>
+                            <input name="sockets" type="number" min="1" max="8" required x-model.number="sockets"
+                                   class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1.5">Cores per Socket</label>
+                            <input name="cores" type="number" min="1" max="128" required x-model.number="cores"
+                                   class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        </div>
+                    </div>
+                    <div class="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 flex items-center justify-between">
+                        <span class="text-slate-600">Total vCPU</span>
+                        <span class="font-mono font-bold text-slate-900 tabular-nums">
+                            <span x-text="oldVcpu"></span> vCPU
+                            <template x-if="cpuChanged">
+                                <span class="text-blue-700"> &rarr; <span x-text="newVcpu"></span> vCPU</span>
+                            </template>
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Memory Tab -->
+                <div x-show="tab === 'memory'" x-cloak class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1.5">Memory (GB)</label>
+                        <input type="number" min="0.5" max="1024" step="0.5" required x-model.number="memGb"
+                               class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                        <p class="text-xs text-slate-500 mt-1.5">Allows both increase and decrease (validated against host total capacity).</p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        @foreach (var gb in new[] { 2, 4, 8, 16, 32, 64 })
+                        {
+                            <button type="button" @@click="memGb = @gb"
+                                    class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 text-xs font-mono font-semibold text-slate-700 cursor-pointer">@gb GB</button>
+                        }
+                    </div>
+                    <div class="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 flex items-center justify-between">
+                        <span class="text-slate-600">Allocated Memory</span>
+                        <span class="font-mono font-bold text-slate-900 tabular-nums">
+                            <span x-text="(origMemMb / 1024).toFixed(origMemMb % 1024 === 0 ? 0 : 1)"></span> GB (<span x-text="origMemMb"></span> MB)
+                            <template x-if="memChanged">
+                                <span class="text-blue-700"> &rarr; <span x-text="memGb"></span> GB (<span x-text="memMb"></span> MB)</span>
+                            </template>
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Disk Tab -->
+                <div x-show="tab === 'disk'" x-cloak class="space-y-4">
+                    <template x-if="disks.length === 0">
+                        <p class="text-sm text-slate-500">No attached disks detected from Proxmox hardware config. Open the Hardware tab to inspect disks.</p>
+                    </template>
+                    <template x-if="disks.length > 0">
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1.5">Select Assigned Disk</label>
+                                <select name="diskKey" x-model="diskKey"
+                                        class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none cursor-pointer">
+                                    <template x-for="d in disks" :key="d.key">
+                                        <option :value="d.key" x-text="`${d.key} — ${d.size} (${d.storage})`"></option>
+                                    </template>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1.5">Expand by (+ GB, grow-only)</label>
+                                <input name="diskAddGb" type="number" min="0" max="4096" step="1" x-model.number="diskAddGb"
+                                       class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                                <p class="text-xs text-slate-500 mt-1.5">Online expansion is supported while running. Shrinking is disabled.</p>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+
+                <!-- Running VM Hotplug Warning -->
+                <div x-show="isRunning && (cpuChanged || memChanged)" x-cloak
+                     class="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 space-y-2 text-amber-900">
+                    <p class="text-xs font-medium">
+                        VM is currently <strong>Running</strong>. Unless hotplug is enabled in Proxmox, CPU/Memory changes require a reboot to take effect.
+                    </p>
+                    <label class="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer select-none">
+                        <input type="checkbox" name="rebootNow" value="true" x-model="rebootNow"
+                               class="w-4 h-4 rounded border-amber-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+                        <span>Reboot VM now to apply CPU/Memory changes immediately</span>
+                    </label>
+                </div>
+
+                <!-- Change Summary -->
+                <div x-show="hasChanges" x-cloak class="rounded-xl bg-blue-50 border border-blue-200 px-4 py-3 space-y-1 text-xs text-blue-900">
+                    <div class="font-bold">Summary of changes</div>
+                    <div x-show="cpuChanged" class="font-mono">&bull; CPU: <span x-text="oldVcpu"></span> &rarr; <span x-text="newVcpu"></span> vCPU (<span x-text="sockets"></span>&times;<span x-text="cores"></span>)</div>
+                    <div x-show="memChanged" class="font-mono">&bull; Memory: <span x-text="(origMemMb / 1024).toFixed(origMemMb % 1024 === 0 ? 0 : 1)"></span> GB &rarr; <span x-text="memGb"></span> GB</div>
+                    <div x-show="diskChanged" class="font-mono">&bull; Disk <span x-text="diskKey"></span>: +<span x-text="diskAddGb"></span> GB</div>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2.5">
+                <button type="button" @@click="open = false"
+                        class="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer">
+                    Cancel
+                </button>
+                <button type="submit" :disabled="!hasChanges"
+                        class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold cursor-pointer">
+                    Save Changes
+                </button>
+            </div>
+        </form>
+    </div>
+</div>

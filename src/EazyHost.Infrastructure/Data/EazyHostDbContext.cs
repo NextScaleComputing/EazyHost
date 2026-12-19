@@ -27,6 +27,8 @@ public class EazyHostDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<ClusterStorageLink> ClusterStorageLinks => Set<ClusterStorageLink>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
+    public DbSet<ProjectVmSuffix> ProjectVmSuffixes => Set<ProjectVmSuffix>();
+    public DbSet<VmNote> VmNotes => Set<VmNote>();
     public DbSet<SystemLog> SystemLogs => Set<SystemLog>();
     public DbSet<DockerRegistry> DockerRegistries => Set<DockerRegistry>();
     public DbSet<DockerAppTemplate> DockerAppTemplates => Set<DockerAppTemplate>();

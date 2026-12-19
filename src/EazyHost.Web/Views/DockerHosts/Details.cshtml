@@ -1,0 +1,86 @@
+@model EazyHost.Web.Models.AdminNodeDetailsViewModel
+@using EazyHost.Core.Enums
+@{
+    var node = Model.Node;
+    var st = Model.LiveStatus;
+    var selfUrl = $"/DockerHosts/{node.Id}";
+    ViewData["Title"] = $"Docker: {node.Name}";
+}
+
+<div class="w-full px-5 sm:px-7 py-6 space-y-6">
+    <!-- Header -->
+    <div class="bg-white rounded-xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex items-start gap-4 min-w-0">
+            <div class="w-12 h-12 rounded-xl border bg-blue-50 border-blue-200 flex items-center justify-center shrink-0">
+                @UiIconHelper.HypervisorIcon(HypervisorType.DockerHost, "w-6 h-6")
+            </div>
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <h1 class="text-2xl font-bold text-slate-900 tracking-tight">@node.Name</h1>
+                    @UiIconHelper.HypervisorBadge(HypervisorType.DockerHost)
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[13px] font-semibold border @(st.IsOnline ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-rose-50 text-rose-700 border-rose-200")">
+                        <span class="w-2 h-2 rounded-full @(st.IsOnline ? "bg-emerald-500" : "bg-rose-500")"></span>
+                        @(st.IsOnline ? "Online" : "Offline")
+                    </span>
+                </div>
+                <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-mono text-slate-600">
+                    <span>@node.NodeName</span>
+                    <span class="text-slate-300">|</span>
+                    <span>@(node.Host.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? node.Host : $"https://{node.Host}:{node.Port}")</span>
+                    @if (!string.IsNullOrWhiteSpace(node.DockerBaseDomain))
+                    {
+                        <span class="text-slate-300">|</span>
+                        <span>Domain: <strong class="text-slate-800 font-semibold">@node.DockerBaseDomain</strong></span>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5 text-sm shrink-0">
+            <a href="/DockerHosts"
+               class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 transition-colors duration-150">
+                Back to Docker Hosts
+            </a>
+            <a href="@selfUrl"
+               class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors duration-150">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
+                Refresh telemetry
+            </a>
+            <div class="relative" x-data="{ moreOpen: false }" @@click.outside="moreOpen = false" @@keydown.escape.window="moreOpen = false">
+                <button type="button" @@click="moreOpen = !moreOpen"
+                        title="More actions"
+                        aria-label="Docker host actions"
+                        class="w-10 h-10 inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors duration-150 cursor-pointer">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <circle cx="12" cy="5" r="1.8" />
+                        <circle cx="12" cy="12" r="1.8" />
+                        <circle cx="12" cy="19" r="1.8" />
+                    </svg>
+                </button>
+                <div x-show="moreOpen" x-cloak x-transition
+                     class="absolute right-0 mt-2 w-52 rounded-xl bg-white border border-slate-200 shadow-lg py-1.5 z-40 text-sm">
+                    <form action="/DockerHosts/@node.Id/Delete" method="post"
+                          onsubmit="return confirm('Delete Docker host @node.Name? This cannot be undone.');">
+                        @Html.AntiForgeryToken()
+                        <button type="submit"
+                                class="w-full flex items-center gap-2.5 px-3.5 py-2 text-rose-700 hover:bg-rose-50 font-semibold text-left cursor-pointer">
+                            <svg class="w-4 h-4 text-rose-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /></svg>
+                            Delete Docker Host
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (st.IsOnline && Model.Docker != null)
+    {
+        <partial name="~/Views/Admin/_DockerHostDashboard.cshtml" model="Model" />
+    }
+    else if (!st.IsOnline)
+    {
+        <div class="rounded-xl bg-rose-50 border border-rose-200 px-5 py-4 text-sm text-rose-800 flex items-center gap-3">
+            <svg class="w-5 h-5 text-rose-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+            <div><strong class="font-semibold">Connection error:</strong> @(st.ErrorMessage ?? "Unable to reach Docker host.")</div>
+        </div>
+    }
+</div>

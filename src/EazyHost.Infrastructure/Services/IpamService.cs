@@ -88,6 +88,104 @@ public class IpamService : IIpamService
         return ServiceResult.Ok();
     }
 
+    public async Task<ServiceResult<IpAddress>> AssignOrCreateIpAsync(
+        Guid virtualMachineId,
+        string address,
+        string? gateway = null,
+        int? cidrPrefix = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(address) || !IPAddress.TryParse(address.Trim(), out var parsed) || parsed.GetAddressBytes().Length != 4)
+            return ServiceResult<IpAddress>.Fail("Please enter a valid IPv4 address.");
+
+        string? normalizedGateway = null;
+        if (!string.IsNullOrWhiteSpace(gateway))
+        {
+            if (!IPAddress.TryParse(gateway.Trim(), out var parsedGw) || parsedGw.GetAddressBytes().Length != 4)
+                return ServiceResult<IpAddress>.Fail("Please enter a valid IPv4 gateway address.");
+            normalizedGateway = parsedGw.ToString();
+        }
+
+        if (cidrPrefix.HasValue && cidrPrefix.Value is < 1 or > 32)
+            return ServiceResult<IpAddress>.Fail("CIDR prefix must be between 1 and 32.");
+
+        var normalized = parsed.ToString();
+        var vm = await _db.VirtualMachines
+            .Include(v => v.ProxmoxNode)
+            .FirstOrDefaultAsync(v => v.Id == virtualMachineId, ct);
+        if (vm == null) return ServiceResult<IpAddress>.Fail("Target virtual machine not found.");
+
+        var existing = await _db.IpAddresses.FirstOrDefaultAsync(x => x.Address == normalized, ct);
+        var previous = await _db.IpAddresses.FirstOrDefaultAsync(x => x.VirtualMachineId == virtualMachineId, ct);
+
+        if (existing != null)
+        {
+            if (existing.VirtualMachineId != null && existing.VirtualMachineId != virtualMachineId)
+                return ServiceResult<IpAddress>.Fail($"IP {normalized} is already assigned to another VM.");
+
+            if (previous != null && previous.Id != existing.Id)
+                previous.VirtualMachineId = null;
+
+            existing.VirtualMachineId = virtualMachineId;
+            existing.IsReserved = false;
+            if (normalizedGateway != null) existing.Gateway = normalizedGateway;
+            if (cidrPrefix.HasValue) existing.CidrPrefix = cidrPrefix.Value;
+            await _db.SaveChangesAsync(ct);
+            return ServiceResult<IpAddress>.Ok(existing);
+        }
+
+        var matchedGroup = await FindMatchingIpGroupAsync(parsed, vm.ProxmoxNode?.ProxmoxClusterId, ct);
+        var resolvedCidr = cidrPrefix ?? matchedGroup?.CidrPrefix ?? previous?.CidrPrefix ?? 24;
+        var resolvedGateway = normalizedGateway ?? matchedGroup?.Gateway ?? previous?.Gateway ?? string.Empty;
+
+        if (previous != null) previous.VirtualMachineId = null;
+
+        var entity = new IpAddress
+        {
+            Address = normalized,
+            CidrPrefix = resolvedCidr,
+            Gateway = resolvedGateway,
+            IpGroupId = matchedGroup?.Id,
+            ProxmoxClusterId = matchedGroup?.ProxmoxClusterId ?? vm.ProxmoxNode?.ProxmoxClusterId,
+            ProxmoxNodeId = vm.ProxmoxNodeId,
+            VirtualMachineId = virtualMachineId,
+            IsReserved = false,
+            Notes = matchedGroup != null ? $"Auto-added from VM ({vm.Hostname})" : $"Manually added from VM ({vm.Hostname})"
+        };
+
+        _db.IpAddresses.Add(entity);
+        await _db.SaveChangesAsync(ct);
+        return ServiceResult<IpAddress>.Ok(entity);
+    }
+
+    private async Task<IpGroup?> FindMatchingIpGroupAsync(IPAddress address, Guid? clusterId, CancellationToken ct)
+    {
+        var groups = await _db.IpGroups.ToListAsync(ct);
+        return groups
+            .Where(g => IsIpInCidr(address, g.NetworkCidr))
+            .OrderByDescending(g => g.IsActive)
+            .ThenByDescending(g => g.CidrPrefix)
+            .ThenByDescending(g => clusterId.HasValue && g.ProxmoxClusterId == clusterId.Value)
+            .FirstOrDefault();
+    }
+
+    private static bool IsIpInCidr(IPAddress address, string networkCidr)
+    {
+        var parts = networkCidr.Split('/');
+        if (parts.Length != 2) return false;
+        if (!IPAddress.TryParse(parts[0].Trim(), out var network)) return false;
+        if (!int.TryParse(parts[1].Trim(), out var prefix) || prefix is < 0 or > 32) return false;
+
+        var addrBytes = address.GetAddressBytes();
+        var netBytes = network.GetAddressBytes();
+        if (addrBytes.Length != 4 || netBytes.Length != 4) return false;
+
+        uint addrVal = ((uint)addrBytes[0] << 24) | ((uint)addrBytes[1] << 16) | ((uint)addrBytes[2] << 8) | addrBytes[3];
+        uint netVal = ((uint)netBytes[0] << 24) | ((uint)netBytes[1] << 16) | ((uint)netBytes[2] << 8) | netBytes[3];
+        uint mask = prefix == 0 ? 0u : uint.MaxValue << (32 - prefix);
+        return (addrVal & mask) == (netVal & mask);
+    }
+
     public async Task ReleaseIpAsync(Guid virtualMachineId, CancellationToken ct = default)
     {
         var ip = await _db.IpAddresses.FirstOrDefaultAsync(x => x.VirtualMachineId == virtualMachineId, ct);

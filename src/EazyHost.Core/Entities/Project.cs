@@ -15,6 +15,7 @@ public class Project
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public ICollection<ProjectMember> Members { get; set; } = new List<ProjectMember>();
+    public ICollection<ProjectVmSuffix> VmSuffixes { get; set; } = new List<ProjectVmSuffix>();
     public ICollection<VirtualMachine> VirtualMachines { get; set; } = new List<VirtualMachine>();
     public ICollection<DockerAppInstance> DockerAppInstances { get; set; } = new List<DockerAppInstance>();
 }

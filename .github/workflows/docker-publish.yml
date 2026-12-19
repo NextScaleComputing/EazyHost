@@ -55,3 +55,14 @@ jobs:
           tags: |
             bitengine/eazyhost-api:latest
             bitengine/eazyhost-api:${{ steps.meta.outputs.short_sha }}
+
+      - name: Build & push bitengine/eazyhost-dockeragent (linux/amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/EazyHost.DockerAgent/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            bitengine/eazyhost-dockeragent:latest
+            bitengine/eazyhost-dockeragent:${{ steps.meta.outputs.short_sha }}

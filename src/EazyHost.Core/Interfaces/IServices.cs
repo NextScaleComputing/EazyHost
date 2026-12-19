@@ -16,6 +16,7 @@ public interface IIpamService
 {
     Task<IpAddress?> AllocateIpAsync(Guid proxmoxNodeId, Guid virtualMachineId, Guid? ipGroupId = null, Guid? ipAddressId = null, CancellationToken ct = default);
     Task<ServiceResult> AssignIpToVmAsync(Guid ipAddressId, Guid virtualMachineId, CancellationToken ct = default);
+    Task<ServiceResult<IpAddress>> AssignOrCreateIpAsync(Guid virtualMachineId, string address, string? gateway = null, int? cidrPrefix = null, CancellationToken ct = default);
     Task ReleaseIpAsync(Guid virtualMachineId, CancellationToken ct = default);
     Task ReleaseIpByIdAsync(Guid ipAddressId, CancellationToken ct = default);
     Task<ServiceResult> ToggleReserveAsync(Guid ipAddressId, CancellationToken ct = default);

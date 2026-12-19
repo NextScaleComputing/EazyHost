@@ -291,15 +291,21 @@
                         <th class="px-5 py-3 text-left">Status</th>
                         <th class="px-5 py-3 text-left">Owner</th>
                         <th class="px-5 py-3 text-left">IPv4</th>
-                        <th class="px-5 py-3 text-left">Profile</th>
+                        <th class="px-5 py-3 text-right">vCPU</th>
+                        <th class="px-5 py-3 text-right">Memory</th>
                         <th class="px-5 py-3 text-right">Actions</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 bg-white">
+                    @{
+                        var totalVcpu = 0;
+                        var totalMemGb = 0.0;
+                        string FmtMemGb(double gb) => Math.Abs(gb - Math.Round(gb)) < 0.05 ? $"{Math.Round(gb):0} GB" : $"{gb:0.#} GB";
+                    }
                     @if (!Model.Vms.Any())
                     {
                         <tr>
-                            <td colspan="7" class="px-5 py-10 text-center">
+                            <td colspan="8" class="px-5 py-10 text-center">
                                 <img src="~/images/empty-cluster.jpg" alt="No VMs on host" class="w-40 h-28 object-contain mx-auto mb-3" />
                                 <p class="text-sm font-medium text-slate-600">No virtual machines hosted on this node.</p>
                             </td>
@@ -309,6 +315,11 @@
                     {
                         var isRunning = vm.Status == VmStatus.Running;
                         var badge = isRunning ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-200";
+                        Model.LiveSpecs.TryGetValue(vm.Id, out var spec);
+                        var vcpu = (spec?.MaxCpu ?? 0) > 0 ? spec!.MaxCpu : vm.VmPlan.CpuCores;
+                        var memGb = (spec?.MaxMemBytes ?? 0) > 0 ? spec!.MaxMemBytes / (1024.0 * 1024.0 * 1024.0) : vm.VmPlan.MemoryMb / 1024.0;
+                        totalVcpu += vcpu;
+                        totalMemGb += memGb;
                         <tr class="hover:bg-slate-50/80 transition-colors duration-150">
                             <td class="px-5 py-3.5 font-mono text-[13px] font-medium text-slate-600 tabular-nums whitespace-nowrap">@(vm.ProxmoxVmId?.ToString() ?? (vm.ExternalVmId != null ? vm.ExternalVmId[..Math.Min(8, vm.ExternalVmId.Length)] : "—"))</td>
                             <td class="px-5 py-3.5 font-semibold text-slate-900 whitespace-nowrap">
@@ -340,7 +351,8 @@
                                     <span class="text-slate-400">—</span>
                                 }
                             </td>
-                            <td class="px-5 py-3.5 text-slate-600 whitespace-nowrap tabular-nums">@vm.VmPlan.Name (@vm.VmPlan.CpuCores vCPU / @(vm.VmPlan.MemoryMb / 1024) GB)</td>
+                            <td class="px-5 py-3.5 text-right font-mono font-semibold text-slate-800 whitespace-nowrap tabular-nums" title="@(spec != null ? "Live assigned vCPU" : "Fallback from profile")">@vcpu</td>
+                            <td class="px-5 py-3.5 text-right font-mono font-semibold text-slate-800 whitespace-nowrap tabular-nums" title="@(spec != null ? "Live assigned Memory" : "Fallback from profile")">@FmtMemGb(memGb)</td>
                             <td class="px-5 py-3.5 text-right whitespace-nowrap">
                                 <div class="inline-flex items-center gap-1.5">
                                     @if (isHv && !string.IsNullOrWhiteSpace(vm.ExternalVmId) && isRunning)
@@ -363,6 +375,17 @@
                         </tr>
                     }
                 </tbody>
+                @if (Model.Vms.Any())
+                {
+                    <tfoot class="bg-slate-50 border-t border-slate-200 text-sm font-semibold text-slate-700">
+                        <tr>
+                            <td colspan="5" class="px-5 py-3 text-right">Total Allocated (@Model.Vms.Count VMs)</td>
+                            <td class="px-5 py-3 text-right font-mono tabular-nums text-slate-900">@totalVcpu</td>
+                            <td class="px-5 py-3 text-right font-mono tabular-nums text-slate-900">@FmtMemGb(totalMemGb)</td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                }
             </table>
         </div>
 

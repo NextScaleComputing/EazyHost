@@ -128,6 +128,11 @@
                         class="px-3.5 py-2 rounded-lg transition-colors cursor-pointer">
                     Project Members <span class="ml-1 text-[13px] text-slate-400 tabular-nums">@Model.Members.Count</span>
                 </button>
+                <button type="button" @@click="tab = 'suffixes'"
+                        :class="tab === 'suffixes' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                        class="px-3.5 py-2 rounded-lg transition-colors cursor-pointer">
+                    VM Suffixes <span class="ml-1 text-[13px] text-slate-400 tabular-nums">@Model.VmSuffixes.Count</span>
+                </button>
             </div>
 
             @if (Model.CanDeployVm)
@@ -359,6 +364,70 @@
                     }
                 </tbody>
             </table>
+        </div>
+
+        <!-- Tab 4: VM Hostname Suffixes -->
+        <div x-show="tab === 'suffixes'" x-cloak class="p-5 space-y-4 text-sm">
+            @if (Model.CanManageMembers)
+            {
+                <form action="/Projects/@p.Id/Suffixes/Add" method="post" class="flex flex-col sm:flex-row sm:items-center gap-3">
+                    @Html.AntiForgeryToken()
+                    <input name="suffix" type="text" required placeholder="e.g. customer.eazytrax.com"
+                           class="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 font-mono text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
+                    <label class="inline-flex items-center gap-2 text-slate-700 cursor-pointer select-none whitespace-nowrap">
+                        <input type="checkbox" name="isDefault" value="true" class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                        <span>Set as default</span>
+                    </label>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer whitespace-nowrap">
+                        Add Suffix
+                    </button>
+                </form>
+            }
+
+            @if (!Model.VmSuffixes.Any())
+            {
+                <p class="text-slate-500 py-4 text-center">No VM hostname suffixes configured for this project yet.</p>
+            }
+            else
+            {
+                <div class="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                    @foreach (var s in Model.VmSuffixes)
+                    {
+                        <div class="px-4 py-3 flex items-center justify-between gap-3 bg-white">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="font-mono font-semibold text-slate-900 truncate">*.@s.Suffix</span>
+                                @if (s.IsDefault)
+                                {
+                                    <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold">Default</span>
+                                }
+                            </div>
+                            @if (Model.CanManageMembers)
+                            {
+                                <div class="flex items-center gap-2 shrink-0">
+                                    @if (!s.IsDefault)
+                                    {
+                                        <form action="/Projects/@p.Id/Suffixes/SetDefault" method="post" class="inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="suffixId" value="@s.Id" />
+                                            <button type="submit" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer">
+                                                Set Default
+                                            </button>
+                                        </form>
+                                    }
+                                    <form action="/Projects/@p.Id/Suffixes/Delete" method="post" class="inline"
+                                          onsubmit="return confirm('Remove suffix @s.Suffix?');">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="suffixId" value="@s.Id" />
+                                        <button type="submit" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-rose-600 text-xs font-semibold cursor-pointer">
+                                            Delete
+                                        </button>
+                                    </form>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
         </div>
     </div>
 
